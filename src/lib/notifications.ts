@@ -95,7 +95,7 @@ async function sendApprovalCallViaYemot(phone: string, name: string) {
   }
 }
 
-export const CONTACT_EMAIL = "hakapsula@gmail.com";
+export const CONTACT_EMAIL = "info@caps.co.il";
 
 /**
  * התראה תפעולית להנהלה (למשל חריגת תשלום). נמען: PAYMENT_ALERT_EMAIL אם הוגדר, אחרת תיבת המערכת. זורקת אם SMTP
