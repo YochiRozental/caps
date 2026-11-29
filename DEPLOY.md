@@ -85,6 +85,26 @@ npx prisma migrate status      # צפוי: Database schema is up to date
   עד 6 שעות). תשלום נטוש נבדק בערך 20 פעמים בסך הכול. ריצה בלי תשלומים ממתינים לא פונה ל-Make כלל.
 - **לוג:** `[payments] recovery scanned=… checked=… backoff=… noRef=… transient=… errors=… outcomes=…` (מספרים בלבד).
 - **Staging ב-Render Free:** קריאת ה-Cron מעירה את השירות, ולכן הריצה הראשונה אחרי שינה עשויה להימשך עד דקה.
+- **ריצה אחת בכל רגע:** הנתיב תופס שורת `CronRun` (job = `payment-recovery`); הפעלה מקבילה מחזירה `DONE` עם
+  `skipped: ALREADY_RUNNING` (הצלחה מוגנת), וריצה שנתקעה מעל 30 דקות נלקחת.
+- **ממתין מעל 48 שעות:** כל תשלום כזה עובר אימות אחרון אחד דרך אותו finalize (הפעלה חד-פעמית אם שולם), ואם עדיין
+  ממתין מסומן פעם אחת לבירור (`PaymentAttempt.action = stale_48h`, יומן ביקורת `PAYMENT_PENDING_OVER_48H`). אין ביטול
+  או חיוב אוטומטי. רשימה למנהל: `GET /api/admin/finance/stale-payments`.
+
+### 4ב. הגדרת Cron ב-Render Staging (לביצוע ידני באישור; לא בוצע)
+
+שני שירותי Cron Job, שניהם על אותו ריפו והענף של Staging. **שים לב:** ב-Render, Cron Job הוא שירות בתשלום (אין Free
+tier ל-Cron). אין ליצור אותם בלי אישור.
+
+| שירות | Command | Schedule (UTC) | משתני סביבה |
+|---|---|---|---|
+| `caps-staging-payment-recovery` | `node scripts/cron-payment-recovery.mjs` | `*/15 * * * *` | `SITE_URL`, `CRON_SECRET`, `STAGING_GATE_SERVICE_KEY` |
+| `caps-staging-shift-billing` | `node scripts/cron-shift-billing.mjs` | `30 3 * * *` (≈05:30/06:30 בישראל) | `SITE_URL`, `CRON_SECRET`, `STAGING_GATE_SERVICE_KEY` |
+
+- Build Command: `npm ci`. `CRON_SECRET` זהה לזה שבשירות האתר (24 תווים לפחות). ב-Staging יש לוודא שהשער מתיר גם את
+  `/api/cron/shift-billing` למפתח השירות (כרגע מותר רק `/api/cron/payment-recovery`), או להריץ את חיוב הססיות ידנית.
+- בדיקה: Trigger Run ידני, קוד יציאה 0, ושורה חדשה ב-`CronRun` (`job` בהתאם). חיוב הססיות אינו מחייב כסף: הוא מסמן
+  איחור בתשלום ידני, מפעיל תקופת חסד של 7 ימים ומשעה אחריה, ומסיים ססיות שהסתיימו.
 
 ## 5. בדיקות תקינות אחרי הפריסה
 

@@ -23,6 +23,10 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
   let payBooking: typeof import("@/lib/payments/booking-payment");
   let booking: typeof import("@/lib/booking");
   let rooms: typeof import("@/lib/rooms-db");
+  let legal: typeof import("@/lib/legal");
+  let cronLock: typeof import("@/lib/cron-lock");
+  let stale: typeof import("@/lib/payments/stale-pending");
+  let pkgs: typeof import("@/lib/payments/packages");
   let MockPaymentProvider: typeof import("@/lib/payments/testing/mock-provider").MockPaymentProvider;
   let PrismaMockStore: typeof import("@/lib/payments/mock-store").PrismaMockStore;
   let provider: InstanceType<typeof MockPaymentProvider>;
@@ -31,6 +35,9 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
   const key = () => `pk-${Date.now()}-${n++}-abcdefgh`;
 
   async function wipe() {
+    await prisma.legalAcceptance.deleteMany({});
+    await prisma.legalDocumentVersion.deleteMany({});
+    await prisma.cronRun.deleteMany({});
     await prisma.manualRefundRecord.deleteMany({});
     await prisma.packageAdjustment.deleteMany({});
     await prisma.debtSettlement.deleteMany({});
@@ -56,6 +63,10 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     payBooking = await import("@/lib/payments/booking-payment");
     booking = await import("@/lib/booking");
     rooms = await import("@/lib/rooms-db");
+    legal = await import("@/lib/legal");
+    cronLock = await import("@/lib/cron-lock");
+    stale = await import("@/lib/payments/stale-pending");
+    pkgs = await import("@/lib/payments/packages");
     ({ MockPaymentProvider } = await import("@/lib/payments/testing/mock-provider"));
     ({ PrismaMockStore } = await import("@/lib/payments/mock-store"));
     await rooms.ensureRooms();
@@ -362,5 +373,58 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     await assert.rejects(cards.cancelPackageWithRefund({ packageId: other.id, adminId: ids.admin, refundAgorot: 1000, verifiedHourlyAgorot: 7500, reason: "בקשה", clientKey: key() }), /חריגה/);
     await cards.cancelPackageWithRefund({ packageId: other.id, adminId: ids.admin, refundAgorot: 1000, verifiedHourlyAgorot: 7500, reason: "בקשה", overrideReason: "הסכמה עם הלקוח", clientKey: key() });
     await assert.rejects(cards.cancelPackageWithRefund({ packageId: other.id, adminId: ids.admin, refundAgorot: 0, verifiedHourlyAgorot: 7500, reason: "שוב", clientKey: key() }), /כבר בוטלה/);
+  });
+
+  // ───────────── תשתיות: מסמכים משפטיים ומנגנונים מתוזמנים ─────────────
+
+  test("מסמכים משפטיים: בלי גרסה מפורסמת אין דרישת אישור; גרסה שלא פורסמה אינה ניתנת לאישור; אישור נשמר פעם אחת", async () => {
+    assert.equal(await legal.needsAcceptance({ userId: ids.a, kind: "TERMS", context: "REGISTRATION" }), false);
+    const draft = await prisma.legalDocumentVersion.create({ data: { kind: "TERMS", version: "draft-1" } });
+    assert.equal(await legal.needsAcceptance({ userId: ids.a, kind: "TERMS", context: "REGISTRATION" }), false);
+    await assert.rejects(legal.recordLegalAcceptance({ userId: ids.a, documentVersionId: draft.id, context: "REGISTRATION" }), /not_published/);
+    const v1 = await prisma.legalDocumentVersion.create({ data: { kind: "TERMS", version: "1.0", publishedAt: new Date(Date.now() - 1000) } });
+    assert.equal(await legal.needsAcceptance({ userId: ids.a, kind: "TERMS", context: "REGISTRATION" }), true);
+    const a1 = await legal.recordLegalAcceptance({ userId: ids.a, documentVersionId: v1.id, context: "REGISTRATION", method: "GOOGLE" });
+    const a2 = await legal.recordLegalAcceptance({ userId: ids.a, documentVersionId: v1.id, context: "REGISTRATION", method: "GOOGLE" });
+    assert.equal(a1.id, a2.id);
+    assert.equal(await legal.needsAcceptance({ userId: ids.a, kind: "TERMS", context: "REGISTRATION" }), false);
+    await assert.rejects(legal.recordLegalAcceptance({ userId: ids.a, documentVersionId: v1.id, context: "PURCHASE" }), /requires_reference/);
+    // גרסה חדשה שפורסמה: נדרש אישור מחדש
+    await prisma.legalDocumentVersion.create({ data: { kind: "TERMS", version: "1.1", publishedAt: new Date() } });
+    assert.equal(await legal.needsAcceptance({ userId: ids.a, kind: "TERMS", context: "REGISTRATION" }), true);
+  });
+
+  test("נעילת עבודה מתוזמנת: ריצה מקבילה נדחית, ריצה שנתקעה נלקחת", async () => {
+    const now = new Date();
+    const r1 = await cronLock.acquireCronRun(prisma, { job: "payment-recovery", period: "2026-11", trigger: "test", now });
+    assert.ok(r1);
+    assert.equal(await cronLock.acquireCronRun(prisma, { job: "payment-recovery", period: "2026-11", trigger: "test", now }), null);
+    const later = new Date(now.getTime() + 31 * 60_000);
+    const r3 = await cronLock.acquireCronRun(prisma, { job: "payment-recovery", period: "2026-11", trigger: "test", now: later });
+    assert.ok(r3 && r3.id !== r1!.id);
+    await cronLock.finishCronRun(prisma, r3!.id, "SUCCEEDED", { checked: 0 });
+    assert.equal((await prisma.cronRun.findUniqueOrThrow({ where: { id: r1!.id } })).status, "FAILED");
+  });
+
+  test("תשלום ממתין מעל 48 שעות: אימות אחרון אחד, סימון חד-פעמי לבירור, בלי ביטול ובלי הפעלת כרטיסייה", async () => {
+    const started = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider });
+    await prisma.payment.update({ where: { id: started.paymentId }, data: { createdAt: new Date(Date.now() - 49 * HOUR) } });
+    const s1 = await stale.handleStalePendingPayments({ provider });
+    assert.deepEqual(s1, { stale: 1, resolved: 0, flagged: 1, errors: 0 });
+    const s2 = await stale.handleStalePendingPayments({ provider });
+    assert.equal(s2.stale, 0);
+    assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: started.paymentId } })).status, "PENDING");
+    assert.equal(await prisma.hoursPackage.count({ where: { userId: ids.a } }), 0);
+    assert.equal((await stale.listStalePendingPayments()).length, 1);
+  });
+
+  test("תשלום ממתין מעל 48 שעות ששולם בפועל: האימות האחרון מפעיל את הכרטיסייה פעם אחת בלבד", async () => {
+    const started = await pkgs.startPackagePurchase({ userId: ids.b, hours: 5, clientKey: key(), provider });
+    await provider.completeCheckout(started.providerPaymentId!, "success");
+    await prisma.payment.update({ where: { id: started.paymentId }, data: { createdAt: new Date(Date.now() - 50 * HOUR) } });
+    const s = await stale.handleStalePendingPayments({ provider });
+    assert.equal(s.resolved, 1);
+    await stale.handleStalePendingPayments({ provider });
+    assert.equal(await prisma.hoursPackage.count({ where: { userId: ids.b } }), 1);
   });
 });

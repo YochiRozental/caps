@@ -949,3 +949,38 @@ model OAuthAccount {
   @@unique([provider, providerAccountId])
   @@unique([userId, provider])
 }
+
+// ───────────────────────── מסמכים משפטיים (תשתית בלבד) ─────────────────────────
+// אין כאן נוסח ואין חובת אישור: גרסה נחשבת פעילה רק אחרי שפורסמה (publishedAt). כל עוד אין גרסה מפורסמת, אף זרימה
+// אינה דורשת אישור ואף משתמש אינו נחסם. ההטמעה בעמודים ובתיבות האישור תיעשה במשימה נפרדת עם הנוסחים המאושרים.
+
+/// גרסת מסמך משפטי (למשל TERMS). version ייחודי לסוג. contentUrl/contentHash מזהים את הנוסח שפורסם בפועל
+model LegalDocumentVersion {
+  id          String            @id @default(cuid())
+  kind        String
+  version     String
+  contentUrl  String?
+  contentHash String?
+  publishedAt DateTime?
+  createdAt   DateTime          @default(now())
+  acceptances LegalAcceptance[]
+
+  @@unique([kind, version])
+  @@index([kind, publishedAt])
+}
+
+/// אישור של משתמש לגרסה: מועד, הקשר (REGISTRATION | PURCHASE), אמצעי ההרשמה (CREDENTIALS | GOOGLE), ושיוך לרכישה
+model LegalAcceptance {
+  id                String               @id @default(cuid())
+  userId            String
+  documentVersionId String
+  documentVersion   LegalDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  context           String
+  method            String?
+  paymentId         String?
+  appointmentId     String?
+  acceptedAt        DateTime             @default(now())
+
+  @@unique([userId, documentVersionId, context, paymentId])
+  @@index([userId, acceptedAt])
+}

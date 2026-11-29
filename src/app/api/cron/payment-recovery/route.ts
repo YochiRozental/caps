@@ -2,6 +2,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getFlowProvider } from "@/lib/payments/flow";
 import { recoveryLogLine, runPaymentRecovery } from "@/lib/payments/recovery";
+import { handleStalePendingPayments } from "@/lib/payments/stale-pending";
+import { acquireCronRun, finishCronRun } from "@/lib/cron-lock";
+import { prisma } from "@/lib/prisma";
+
+const PAYMENT_RECOVERY_JOB = "payment-recovery";
 
 /**
  * התאוששות תשלומים ממתינים (ראו recovery.ts), למתזמן חיצוני (למשל Render Cron כל 10-15 דקות). כמו shift-billing:
@@ -23,12 +28,21 @@ export async function POST(request: Request) {
   if (!timingSafeEqual(digest(presented), digest(secret))) return NextResponse.json({ error: "אין הרשאה" }, { status: 401 });
 
   const started = performance.now();
+  const now = new Date();
+  // ריצה אחת בכל רגע (CronRun): הפעלה כפולה של המתזמן לא מריצה במקביל. ריצה מקבילה מדווחת כהצלחה מוגנת
+  const run = await acquireCronRun(prisma, { job: PAYMENT_RECOVERY_JOB, period: now.toISOString().slice(0, 7), trigger: "cron", now });
+  if (!run) return NextResponse.json({ status: "DONE", skipped: "ALREADY_RUNNING" });
   try {
-    const summary = await runPaymentRecovery({ provider });
+    const summary = await runPaymentRecovery({ provider, now });
+    // תשלומים ממתינים מעל 48 שעות: אימות אחרון אחד וסימון לבירור מנהל (ללא ביטול או חיוב אוטומטי)
+    const stale = await handleStalePendingPayments({ provider, now });
     console.log(recoveryLogLine(summary, performance.now() - started));
-    return NextResponse.json({ status: "DONE", ...summary });
+    const failed = summary.errors > 0 || stale.errors > 0;
+    await finishCronRun(prisma, run.id, failed ? "PARTIAL" : "SUCCEEDED", { ...summary, stale });
+    return NextResponse.json({ status: "DONE", ...summary, stale });
   } catch (err) {
     console.error("[payments] recovery failed", err instanceof Error ? err.name : "unknown");
+    await finishCronRun(prisma, run.id, "FAILED", { error: err instanceof Error ? err.name : "unknown" }).catch(() => {});
     return NextResponse.json({ error: "הריצה נכשלה" }, { status: 500 });
   }
 }
