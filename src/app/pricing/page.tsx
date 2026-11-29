@@ -50,7 +50,7 @@ export default async function PricingPage() {
 
       {/* משמרות קבועות */}
       <section className="mb-10">
-        <SectionTitle index="1" hint="יום קבוע בחדר קבוע, פעם בשבוע — חיוב חודשי, התחייבות למינימום 3 חודשים">
+        <SectionTitle index="1" hint="יום קבוע בחדר קבוע, פעם בשבוע — 12 מפגשים, שלושה תשלומים מראש של 4 מפגשים כל אחד">
           משמרות קבועות
         </SectionTitle>
         <div className="card overflow-hidden">
@@ -81,7 +81,7 @@ export default async function PricingPage() {
             </table>
           </div>
         </div>
-        <p className="text-xs text-stone-500 mt-2">המחיר לשעה מחושב לפי ארבעה מפגשים בחודש. החיוב בפועל הוא מחיר חודשי קבוע.</p>
+        <p className="text-xs text-stone-500 mt-2">המחיר לשעה מחושב לפי ארבעה מפגשים לכל תשלום. התשלום קבוע לכל קבוצה של 4 מפגשים, גם בחודש עם חמישה מועדים. בקפסולה 1+2 המחיר כפול.</p>
       </section>
 
       {/* כרטיסיות לקפסולות */}
@@ -134,8 +134,8 @@ export default async function PricingPage() {
 
       {/* מבצע השקה */}
       <section>
-        <SectionTitle index="4" hint="שעת ניסיון ראשונה במחיר מבצע">
-          מבצע השקה — שעת ניסיון
+        <SectionTitle index="4" hint="הטבה אחת ללקוח: הזמנה ראשונה או כרטיסיית 5 שעות ראשונה">
+          מבצע השקה — הטבת התנסות
         </SectionTitle>
         <div className="card p-6 sm:p-7 max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
           <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />
@@ -147,7 +147,7 @@ export default async function PricingPage() {
             <span className="text-stone-400 line-through text-lg tabular-nums">{formatAgorot(singleHourAgorot)} ₪</span>
             <span className="font-display text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(trialAgorot)} ₪</span>
           </div>
-          <p className="text-sm text-stone-500 mt-2">לשעת ניסיון ראשונה בלבד</p>
+          <p className="text-sm text-stone-500 mt-2">להזמנה הראשונה, או לרכישה הראשונה של כרטיסייה רגילה של 5 שעות — אחת מהן בלבד</p>
         </div>
       </section>
     </div>

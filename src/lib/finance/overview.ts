@@ -332,7 +332,7 @@ export async function getCustomerFinance(userId: string, includeShifts = true, n
       noShowAt: a.noShowAt?.toISOString() ?? null,
       overrunMinutes: a.overrunMinutes,
       cancelledByCapsule: a.cancelledByCapsule,
-      isSession: !!a.shiftOccurrence,
+      isSession: !!a.shiftOccurrence || a.source === "SHIFT",
     })),
     balance,
     cancellationRequests: requests.map((r) => ({ id: r.id, packageId: r.packageId, status: r.status, reason: r.reason, createdAt: r.createdAt.toISOString(), decisionNote: r.decisionNote, refundAgorot: r.refundAgorot })),

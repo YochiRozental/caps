@@ -29,6 +29,8 @@ async function loadAppt(tx: Tx, appointmentId: string) {
   await lockAppointmentRow(tx, appointmentId);
   const appt = await tx.appointment.findUnique({ where: { id: appointmentId }, include: { room: true, shiftOccurrence: { select: { id: true } } } });
   if (!appt) throw new FinanceError("ההזמנה לא נמצאה", "NOT_FOUND");
+  // הזמנה של ססיה (גם כזו שבוטלה ונותקה מהמפגש) מנוהלת רק במסך הססיות: אין עליה חובות/העברות/ביטולי מדיניות
+  if (appt.shiftOccurrence || appt.source === "SHIFT") throw new FinanceError("זוהי הזמנה של ססיה; הטיפול בה נעשה במסך הססיות", "INVALID");
   return appt;
 }
 

@@ -91,7 +91,7 @@ const isStarted = (a: PolicyAppointment) => new Date(a.startTime).getTime() <= D
 const isOver = (a: PolicyAppointment) => new Date(a.endTime).getTime() <= Date.now();
 
 export function availableBookingActions(a: PolicyAppointment) {
-  if (a.isSession) return [] as string[];
+  if (a.isSession) return [] as string[]; // הזמנות ססיה מטופלות במסך הססיות בלבד
   const out: string[] = [];
   if (a.status === "CONFIRMED") {
     if (isStarted(a) && !a.noShowAt && !a.overrunMinutes) out.push("no-show", "overrun");

@@ -778,7 +778,7 @@ function BillingTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChanged: 
     await run(async () => {
       const res = await api<{ skipped?: number; makeupOwed?: number }>("/api/admin/shifts/close-day", { body: { date: closeDate, note: closeNote || undefined } });
       if (res.ok) {
-        tell("success", `היום נסגר. מפגשים שדולגו: ${res.data.skipped ?? 0}. הלקוחות זכאים לשעה חלופית (בלי החזר כספי).`);
+        tell("success", `היום נסגר. מפגשים שנדחו: ${res.data.skipped ?? 0}. הססיות הוארכו בשבוע לכל מועד שנדחה, ללא שינוי במחיר.`);
         onChanged();
       } else tell("error", res.data.error ?? "סגירת היום נכשלה");
     });

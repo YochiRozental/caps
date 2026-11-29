@@ -13,8 +13,8 @@ export function ShiftPriceTable({ windows }: { windows: ShiftWindowDef[] }) {
             <tr>
               <th>שעות המשמרת</th>
               <th>תדירות</th>
-              <th>מחיר לקפסולה</th>
-              <th>סה&quot;כ לשלושה חודשים</th>
+              <th>מחיר לקפסולה (4 מפגשים)</th>
+              <th>סה&quot;כ ל-12 מפגשים</th>
               <th>מחיר לחדר סדנאות</th>
               <th>תקופה</th>
             </tr>
@@ -39,9 +39,9 @@ export function ShiftPriceTable({ windows }: { windows: ShiftWindowDef[] }) {
                 <td className="tabular-nums">
                   <strong>{w.workshopMonthlyPriceAgorot / 100} ₪</strong>
                   <br />
-                  <span className="text-xs text-stone-500">{(w.workshopMonthlyPriceAgorot * 3) / 100} ₪ לשלושה חודשים</span>
+                  <span className="text-xs text-stone-500">{(w.workshopMonthlyPriceAgorot * 3) / 100} ₪ ל-12 מפגשים</span>
                 </td>
-                <td>3 חודשים מלאים</td>
+                <td>12 מפגשים (3 תשלומים)</td>
               </tr>
             ))}
           </tbody>
