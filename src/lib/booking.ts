@@ -7,6 +7,9 @@ import {
   MAX_DURATION_MINUTES,
 } from "@/lib/business-rules";
 import { BookingError } from "@/lib/booking-error";
+import { isAutoRefundEligible } from "@/lib/payments/policy";
+import { getRegularPricing } from "@/lib/payments/pricing-db";
+import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
 import type { BookingSource, Prisma, RoomKey } from "@/generated/prisma/client";
 
 export { BookingError } from "@/lib/booking-error";
@@ -176,9 +179,20 @@ export async function cancelAppointment(
   if (paid > 0 || appointment.paidFromBalanceMinutes > 0) {
     throw new BookingError("הזמנה ששולמה מבוטלת דרך מסלול הביטול עם החזר");
   }
-  return prisma.appointment.update({
-    where: { id: appointmentId },
-    data: { status: "CANCELLED" },
+  // מדיניות הביטול חלה גם על הזמנה שלא שולמה: ביטול מאושרת פחות מ-24 שעות לפני תחילתה יוצר חוב במחיר המלא (פעם אחת)
+  const now = new Date();
+  const late = appointment.status === "CONFIRMED" && !isAutoRefundEligible({ startTime: appointment.startTime, now });
+  const pricing = late ? await getRegularPricing() : null;
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.appointment.updateMany({
+      where: { id: appointmentId, status: { not: "CANCELLED" } },
+      data: { status: "CANCELLED" },
+    });
+    if (count === 1 && pricing) {
+      const room = await tx.room.findUniqueOrThrow({ where: { id: appointment.roomId }, select: { key: true } });
+      await createLateCancellationDebt(tx, { appt: { ...appointment, room }, actorId: requestingUser.id, pricing });
+    }
+    return tx.appointment.findUniqueOrThrow({ where: { id: appointmentId } });
   });
 }
 

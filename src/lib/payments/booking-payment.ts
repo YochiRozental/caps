@@ -4,6 +4,7 @@ import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
 import { isWorkshopRoom, regularPriceAgorot, splitBookingPrice, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
+import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import type { BookingSource, Payment, RoomKey } from "@/generated/prisma/client";
 import {
@@ -683,6 +684,8 @@ export type CancelOutcome =
   | "REFUNDED"
   | "MINUTES_RESTORED"
   | "CANCELLED_NO_REFUND"
+  /** ביטול מאוחר (פחות מ-24 שעות) של הזמנה מאושרת שלא שולמה: נוצר חוב במחיר המלא (ללא חיוב בכרטיס) */
+  | "CANCELLED_LATE_DEBT"
   | "CANCELLED_REFUND_PENDING";
 
 export interface CancelResult {
@@ -693,9 +696,11 @@ export interface CancelResult {
   creditedMinutes: number;
   /** חוב פתוח שבוטל בעקבות ביטול מוקדם */
   debtWaived: boolean;
+  /** חוב ביטול מאוחר שנוצר (אגורות; 0 = לא נוצר) */
+  lateCancelDebtAgorot?: number;
 }
 
-const noRestore = { minutesRestored: 0, creditedMinutes: 0, debtWaived: false };
+const noRestore: Omit<CancelResult, "outcome"> = { minutesRestored: 0, creditedMinutes: 0, debtWaived: false };
 
 /**
  * מבטל הזמנה. החזקה: מבוטלת והתשלום הממתין מבוטל (לא נוצל דבר, לכן אין מה להחזיר).
@@ -722,6 +727,7 @@ export async function cancelBooking(params: {
   }
 
   const eligible = isAutoRefundEligible({ startTime: appt.startTime, now, adminException: isAdmin && adminException });
+  const pricing = appt.status === "CONFIRMED" && !eligible ? await getRegularPricing() : null;
 
   const cancelled = await prisma.$transaction(async (tx) => {
     await lockRoomZone(tx, appt.room.key);
@@ -731,7 +737,12 @@ export async function cancelBooking(params: {
       data: { status: "CANCELLED", holdExpiresAt: null },
     });
     if (count !== 1) return null;
-    if (appt.status !== "CONFIRMED" || !eligible) return noRestore;
+    if (appt.status !== "CONFIRMED") return noRestore;
+    if (!eligible) {
+      // ביטול מאוחר: אין החזר ואין החזרת שעות. הזמנה שלא שולמה ואין לה חוב מקבלת חוב במחיר המלא (פעם אחת, בלי כפילות)
+      const debt = pricing ? await createLateCancellationDebt(tx, { appt, actorId: requester.id, pricing }) : null;
+      return { ...noRestore, lateCancelDebtAgorot: debt?.amountAgorot ?? 0 };
+    }
 
     // ההחזרה והביטול אטומיים: אם אחד נכשל שניהם מתבטלים, ואי אפשר להחזיר פעמיים
     await lockUserBalances(tx, appt.userId);
@@ -747,6 +758,7 @@ export async function cancelBooking(params: {
   }
 
   const paid = await prisma.payment.findFirst({ where: { appointmentId: appt.id, purpose: "BOOKING", status: "SUCCEEDED" } });
+  if (cancelled.lateCancelDebtAgorot) return { outcome: "CANCELLED_LATE_DEBT", ...cancelled };
   if (!paid && appt.paidFromBalanceMinutes === 0) return { outcome: "CANCELLED_NO_PAYMENT", ...cancelled };
   if (!eligible) return { outcome: "CANCELLED_NO_REFUND", ...cancelled };
   if (!paid) return { outcome: "MINUTES_RESTORED", ...cancelled };

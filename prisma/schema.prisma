@@ -143,6 +143,17 @@ model Appointment {
   /// כמה דקות שולמו מיתרת חבילות/זיכויים, וכמה שולם בכסף (אגורות). נקבעים באישור ההזמנה
   paidFromBalanceMinutes Int @default(0)
   paidCashAgorot         Int @default(0)
+  /// אי הגעה שתועדה ע"י מנהל (מועד ומנהל). חיוב, אם נדרש, נוצר כחוב מסוג NO_SHOW
+  noShowAt        DateTime?
+  noShowById      String?
+  /// חריגה מזמן השכירות בדקות שתועדה ע"י מנהל. חיוב יחסי (אם אושר) נוצר כחוב מסוג OVERRUN
+  overrunMinutes  Int?
+  overrunRecordedAt DateTime?
+  overrunRecordedById String?
+  /// ביטול ביוזמת הקפסולה (תקלה/צורך תפעולי): החזר מלא או החזרת שעות ללא קשר ל-24 שעות
+  cancelledByCapsule Boolean @default(false)
+  cancellationReason String?
+  cancelledById   String?
   payments  Payment[]
   paymentAuthorizations PaymentAuthorization[]
   shiftOccurrence ShiftOccurrence?
@@ -467,9 +478,14 @@ model Debt {
   paidAgorot    Int         @default(0)
   waivedAgorot  Int         @default(0)
   reviewNote    String?
+  /// סוג החוב: BOOKING (הזמנה שאושרה ללא תשלום), LATE_CANCEL, NO_SHOW, OVERRUN
+  kind          String      @default("BOOKING")
+  /// ההזמנה שבגינה נוצר חוב מדיניות (ביטול מאוחר / אי הגעה / חריגה). ייחודי לסוג: אין חיוב כפול על אותו אירוע
+  sourceAppointmentId String?
   settlements   DebtSettlement[]
   createdAt     DateTime    @default(now())
 
+  @@unique([sourceAppointmentId, kind])
   @@index([userId, status])
 }
 
