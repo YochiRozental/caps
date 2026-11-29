@@ -31,9 +31,17 @@ if (apply && !adminId) {
   process.exit(1);
 }
 
-const reports = await convertLegacyShifts({ apply, adminId });
-for (const r of reports) {
-  console.log(JSON.stringify({ shiftId: r.shiftId, outcome: r.outcome, reasons: r.reasons, before: r.before, after: r.after }));
+async function main() {
+  const reports = await convertLegacyShifts({ apply, adminId });
+  for (const r of reports) {
+    console.log(JSON.stringify({ shiftId: r.shiftId, outcome: r.outcome, reasons: r.reasons, before: r.before, after: r.after }));
+  }
+  console.log(`[convert-sessions] ${apply ? "APPLY" : "DRY-RUN"}`, JSON.stringify(conversionSummary(reports)));
 }
-console.log(`[convert-sessions] ${apply ? "APPLY" : "DRY-RUN"}`, JSON.stringify(conversionSummary(reports)));
-await prisma.$disconnect();
+
+main()
+  .catch((err) => {
+    console.error("[convert-sessions] failed", err instanceof Error ? err.message : "unknown");
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());
