@@ -127,3 +127,26 @@ tier ל-Cron). אין ליצור אותם בלי אישור.
 - ויתור מנהל על שעה חלופית: הדקות שנוצלו אינן חוזרות לשימוש בביטול (לא ליתרה ולא לזיכוי חדש).
 - אין שירות Cron עד שייווצר לפי סעיף 4: בלעדיו אין סימון איחורי תשלום ידני, השעיות וסיום משמרות. (אין חיוב אוטומטי בכלל: תשלומי משמרות מתועדים ידנית.)
 - התשלום מתבצע בדף המאובטח של Grow בלבד (כרגע Sandbox). אין באתר כרטיס שמור, חיוב טוקן או ספק מדומה.
+
+## 7. פריסת מדיניות עסקית ל-Staging (ענף feat/business-policy-staging) — לביצוע רק באישור
+
+**סדר המיגרציות בפועל:** `prisma migrate deploy` מחיל לפי סדר השמות. אם `20261126140000_remove_stored_card_data` טרם הוחלה
+ב-Staging, היא תוחל **ראשונה** ולפני כל המיגרציות החדשות — אי אפשר לדלג עליה (Prisma דורש רצף). היא הרסנית במכוון: מוחקת
+את `User.cardLast4/cardExpiry`, את טבלת `PaymentMethod` (טוקנים של כרטיס שמור), את `Shift.paymentMode/paymentMethodId`
+ואת הרשאות `PAY_CARD`. שש המיגרציות החדשות (20261129100000–20261130110000) מוסיפות בלבד.
+
+1. **גיבוי:** Branch ב-Neon (`pre-policy-<תאריך>`) + `pg_dump` של Staging. לוודא שהגיבוי ניתן לשחזור.
+2. **בדיקה מקדימה (קריאה בלבד):** `SELECT migration_name FROM "_prisma_migrations" ORDER BY finished_at;` — לוודא מה הוחל;
+   `SELECT count(*) FROM "PaymentMethod";` ו-`SELECT count(*) FROM "Shift" WHERE "paymentMode"='AUTO';` — אם יש ססיות AUTO,
+   הן יהפכו לתשלום ידני (כך מתוכנן הקוד מאז commit c3b7cab).
+3. **בדיקה מקומית שוב:** `node tools/test-db/migration-safety.mjs` (נתונים בדויים, ללא מסד מרוחק).
+4. **מיגרציות:** `npx prisma migrate deploy` מול Staging (אישור נפרד להרסנית).
+5. **משתני סביבה:** `POLICY_AUTO_DEBTS_ENABLED=true` ב-Staging בלבד לבדיקת חובות ביטול מאוחר (ב-Production להשאיר כבוי
+   עד הבדיקה המשפטית). שאר המשתנים ללא שינוי.
+6. **פריסת קוד** (Render, ענף Staging) ובדיקות ידניות.
+7. **המרת ססיות:** `npx tsx scripts/convert-sessions.ts` (dry-run) מול Staging → סקירה → רק באישור:
+   `npx tsx scripts/convert-sessions.ts --apply --admin=<id> --allow-remote`. ססיות שמסומנות לבדיקה ידנית אינן משתנות.
+
+**Rollback:** קוד — Rollback ב-Render לפריסה הקודמת: המיגרציות החדשות מוסיפות עמודות עם ברירות מחדל ואינן שוברות את הקוד
+הקודם. נתונים — שחזור מה-Branch/הגיבוי (הדרך היחידה להחזיר את מה שהמיגרציה ההרסנית מחקה). המרת ססיות — אין "down":
+לשחזר מהגיבוי שנלקח לפני `--apply`, ולכן לבצע אותה מיד אחרי גיבוי.
