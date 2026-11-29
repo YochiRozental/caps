@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Alert, Icon } from "@/components/ui";
+import { LegalNoticeText } from "@/components/legal/legal-text";
 import { shekel } from "@/lib/payments/client";
 import { CONFIRMATION_GRACE_MS, IFRAME_LOAD_TIMEOUT_MS, parseReturnMessage, type ReturnHint } from "@/lib/payments/embedded-checkout";
 
@@ -184,6 +185,12 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
                 <li className="flex gap-2">
                   <Icon name="check" className="w-4 h-4 mt-0.5 text-brand-600 shrink-0" />
                   השעות ייטענו לחשבון מיד לאחר קבלת אישור תשלום מאומת.
+                </li>
+                <li className="flex gap-2">
+                  <Icon name="info" className="w-4 h-4 mt-0.5 text-brand-600 shrink-0" />
+                  <span>
+                    <LegalNoticeText notice="packagePurchase" />
+                  </span>
                 </li>
               </ul>
               {phase === "creating" && (

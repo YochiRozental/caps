@@ -28,6 +28,7 @@ import {
 } from "@/lib/payments/client";
 import type { HoldDetails } from "@/lib/payments/views";
 import type { RoomKey } from "@/generated/prisma/client";
+import { LegalPolicyNotice } from "@/components/legal/legal-text";
 
 type Notice = { tone: "error" | "success" | "warn"; text: string };
 
@@ -493,6 +494,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
           <SectionTitle hint="הסכום והדקות מחושבים בשרת">
             אופן התשלום
           </SectionTitle>
+          <LegalPolicyNotice kind="booking" />
           {plan?.fullyCoveredByBalance ? (
             <>
               <p className="text-sm text-stone-600">

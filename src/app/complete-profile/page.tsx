@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getMissingBookingDetails } from "@/lib/profile";
 import { safeInternalPath } from "@/lib/safe-path";
+import { registrationAcceptanceRequired } from "@/lib/legal";
 import { CompleteProfileForm } from "./complete-profile-form";
 
 export default async function CompleteProfilePage({
@@ -21,14 +22,18 @@ export default async function CompleteProfilePage({
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   if (!user) redirect("/login");
 
+  // משתמש חדש שטרם אישר את התקנון ומדיניות הפרטיות (למשל אחרי הרשמה דרך Google). משתמשים קיימים - לא
+  const needsLegalAcceptance = await registrationAcceptanceRequired(user);
+
   // אין מה להשלים — חוזרים ישר לתהליך ההזמנה
-  if (!isEdit && getMissingBookingDetails(user).length === 0) redirect(nextPath);
+  if (!isEdit && !needsLegalAcceptance && getMissingBookingDetails(user).length === 0) redirect(nextPath);
 
   return (
     <CompleteProfileForm
       nextPath={nextPath}
       isEdit={isEdit}
       needsAdultDeclaration={user.role === "CLIENT" && !user.adultDeclaredAt}
+      needsLegalAcceptance={needsLegalAcceptance}
       initial={{
         firstName: user.firstName ?? "",
         lastName: user.lastName ?? "",

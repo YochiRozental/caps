@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, AuthShell, SectionTitle } from "@/components/ui";
+import { LegalNoticeText, PrivacyCollectionNotice } from "@/components/legal/legal-text";
 
 type Props = {
   nextPath: string;
@@ -16,6 +17,8 @@ type Props = {
   };
   /** למשתמש עדיין אין הצהרת 18+ מתועדת (למשל נרשם דרך Google): מוצגת תיבת הצהרה חובה */
   needsAdultDeclaration?: boolean;
+  /** משתמש חדש שטרם אישר את התקנון ומדיניות הפרטיות (נקבע בשרת): מוצגת תיבת אישור חובה */
+  needsLegalAcceptance?: boolean;
 };
 
 export function CompleteProfileForm({
@@ -23,10 +26,12 @@ export function CompleteProfileForm({
   isEdit = false,
   initial,
   needsAdultDeclaration = false,
+  needsLegalAcceptance = false,
 }: Props) {
   const router = useRouter();
   const [form, setForm] = useState(initial);
   const [adultDeclaration, setAdultDeclaration] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -39,7 +44,11 @@ export function CompleteProfileForm({
       const res = await fetch("/api/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(needsAdultDeclaration ? { ...form, adultDeclaration } : form),
+        body: JSON.stringify({
+          ...form,
+          ...(needsAdultDeclaration ? { adultDeclaration } : {}),
+          ...(needsLegalAcceptance ? { termsAccepted } : {}),
+        }),
       });
       const data = await res.json();
 
@@ -168,6 +177,18 @@ export function CompleteProfileForm({
             <span>אני מצהיר/ה שאני בן/בת 18 ומעלה *</span>
           </label>
         )}
+
+        {/* משתמש חדש (כולל אחרי הרשמה עם Google): אישור התקנון ומדיניות הפרטיות חובה, נאכף ונשמר בשרת. משתמשים קיימים - הודעה בלבד */}
+        {needsLegalAcceptance && (
+          <label className="flex items-start gap-2 text-sm text-stone-700">
+            <input type="checkbox" required checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} className="mt-1" />
+            <span>
+              <LegalNoticeText notice="accountAcknowledgment" />
+            </span>
+          </label>
+        )}
+
+        <PrivacyCollectionNotice variant="account" />
 
         {error && <Alert tone="error">{error}</Alert>}
 

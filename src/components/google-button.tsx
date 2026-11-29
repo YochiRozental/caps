@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getProviders, signIn } from "next-auth/react";
 
 function GoogleLogo() {
@@ -15,7 +15,7 @@ function GoogleLogo() {
 }
 
 /** כפתור ״המשך עם Google״ בהתאם להנחיות המיתוג של Google. מוצג רק כש-Google מוגדר בשרת */
-export function GoogleButton({ callbackUrl, label = "המשך עם Google" }: { callbackUrl: string; label?: string }) {
+export function GoogleButton({ callbackUrl, label = "המשך עם Google", notice }: { callbackUrl: string; label?: string; notice?: ReactNode }) {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -41,6 +41,7 @@ export function GoogleButton({ callbackUrl, label = "המשך עם Google" }: { 
         <GoogleLogo />
         {loading ? "מעביר ל-Google..." : label}
       </button>
+      {notice && <p className="text-xs text-stone-500 text-center mt-2 leading-relaxed">{notice}</p>}
       <div className="flex items-center gap-3 mt-6 text-xs text-stone-400" aria-hidden="true">
         <span className="flex-1 h-px bg-stone-200" />
         או

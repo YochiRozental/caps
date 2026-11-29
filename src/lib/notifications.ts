@@ -165,3 +165,53 @@ export async function sendContactMessage(msg: {
     text,
   });
 }
+
+/**
+ * בקשת "ביטול עסקה" מהטופס הציבורי (גם ללא התחברות) לתיבת המייל של המערכת. אין כאן ביטול או החזר בפועל: ההנהלה מטפלת
+ * בבקשה ידנית לפי מדיניות הביטולים. זורקת אם SMTP אינו מוגדר, כדי שהפונה יידע שהבקשה לא נמסרה.
+ */
+export async function sendCancellationRequest(req: {
+  reference: string;
+  receivedAt: Date;
+  name: string;
+  phone: string;
+  email?: string;
+  transactionType: string;
+  details: string;
+  reason?: string;
+  account?: { userId: string; email?: string | null };
+}) {
+  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !SMTP_FROM) throw new Error("smtp_not_configured");
+
+  const transport = nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: Number(SMTP_PORT) || 587,
+    secure: Number(SMTP_PORT) === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+  });
+  const oneLine = (s: string) => s.replace(/[\r\n]/g, " ");
+  const text = [
+    `מספר פנייה: ${req.reference}`,
+    `התקבלה: ${req.receivedAt.toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })} (שעון ישראל)`,
+    `שם: ${req.name}`,
+    `טלפון: ${req.phone}`,
+    req.email ? `אימייל: ${req.email}` : null,
+    req.account ? `משתמש מחובר: ${req.account.userId}${req.account.email ? ` (${req.account.email})` : ""}` : "משתמש לא מחובר",
+    `סוג העסקה: ${req.transactionType}`,
+    "",
+    "פרטי העסקה:",
+    req.details,
+    req.reason ? `\nסיבה / הערות:\n${req.reason}` : null,
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
+
+  await transport.sendMail({
+    from: SMTP_FROM,
+    to: CONTACT_EMAIL,
+    replyTo: req.email ? `"${req.name.replace(/["\r\n]/g, "")}" <${req.email}>` : undefined,
+    subject: `בקשת ביטול עסקה ${req.reference} - ${oneLine(req.name)}`,
+    text,
+  });
+}

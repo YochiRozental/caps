@@ -30,6 +30,7 @@ import {
   SectionTitle,
 } from "@/components/ui";
 import type { RoomKey } from "@/generated/prisma/client";
+import { LegalPolicyNotice } from "@/components/legal/legal-text";
 
 type BusyInterval = {
   startTime: string;
@@ -464,6 +465,8 @@ export default function BookingPage() {
             className="field"
           />
         </section>
+
+        <LegalPolicyNotice kind="booking" />
 
         {profileIncomplete && (
           <Alert tone="error">

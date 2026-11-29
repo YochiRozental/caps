@@ -396,6 +396,32 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     assert.equal(await legal.needsAcceptance({ userId: ids.a, kind: "TERMS", context: "REGISTRATION" }), true);
   });
 
+  test("אישור בהרשמה: משתמש קיים אינו נדרש; משתמש חדש (Google) נדרש, האישור נשמר לגרסה הנוכחית ואינו נדרש שוב בגרסה חדשה", async () => {
+    await prisma.legalAcceptance.deleteMany({});
+    await prisma.legalDocumentVersion.deleteMany({});
+    const existing = await prisma.user.findUniqueOrThrow({ where: { id: ids.a } });
+    const published = await legal.ensureCurrentLegalVersions(prisma, new Date(existing.createdAt.getTime() + 1));
+    const again = await legal.ensureCurrentLegalVersions(prisma);
+    assert.equal(again.TERMS.id, published.TERMS.id);
+    assert.equal(published.TERMS.version, legal.currentLegalVersionSpec("TERMS").version);
+    assert.equal(published.PRIVACY.contentHash, legal.currentLegalVersionSpec("PRIVACY").contentHash);
+
+    assert.equal(await legal.registrationAcceptanceRequired(existing), false);
+    const fresh = await prisma.user.create({ data: { name: "pol new google user", role: "CLIENT" } });
+    assert.equal(await legal.registrationAcceptanceRequired(fresh), true);
+    await prisma.$transaction((tx) => legal.recordRegistrationAcceptance({ userId: fresh.id, method: "GOOGLE" }, tx));
+    const rows = await prisma.legalAcceptance.findMany({ where: { userId: fresh.id }, include: { documentVersion: true } });
+    assert.deepEqual(rows.map((r) => r.documentVersion.kind).sort(), ["PRIVACY", "TERMS"]);
+    assert.ok(rows.every((r) => r.method === "GOOGLE" && r.context === "REGISTRATION" && r.acceptedAt instanceof Date));
+    assert.equal(await legal.registrationAcceptanceRequired(fresh), false);
+    // תקנון מעודכן: משתמש שכבר אישר אינו נדרש לאשר מחדש
+    await prisma.legalDocumentVersion.create({ data: { kind: "TERMS", version: "next", publishedAt: new Date() } });
+    assert.equal(await legal.registrationAcceptanceRequired(fresh), false);
+    assert.equal(await legal.registrationAcceptanceRequired({ ...existing, role: "ADMIN" }), false);
+    await prisma.legalAcceptance.deleteMany({ where: { userId: fresh.id } });
+    await prisma.user.delete({ where: { id: fresh.id } });
+  });
+
   test("נעילת עבודה מתוזמנת: ריצה מקבילה נדחית, ריצה שנתקעה נלקחת", async () => {
     const now = new Date();
     const r1 = await cronLock.acquireCronRun(prisma, { job: "payment-recovery", period: "2026-11", trigger: "test", now });

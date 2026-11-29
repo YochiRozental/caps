@@ -15,6 +15,7 @@ import {
 } from "@/lib/payments/client";
 import type { BalanceView, HistoryEntry, PackageView } from "@/lib/payments/views";
 import { SecureCheckoutModal, type CheckoutPhase } from "@/components/payments/secure-checkout-modal";
+import { LegalPolicyNotice } from "@/components/legal/legal-text";
 import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
 import {
   canReopenCheckout,
@@ -649,6 +650,8 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
           </div>
         </section>
       )}
+
+      <LegalPolicyNotice kind="packagePurchase" />
 
       {[false, true].map((workshop) => (
         <section key={workshop ? "workshop" : "regular"}>

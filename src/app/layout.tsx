@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { LEGAL_DOCUMENTS, LEGAL_FOOTER_ORDER } from "@/content/legal";
 import { Assistant, Frank_Ruhl_Libre } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
@@ -64,6 +66,22 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 </span>
                 <span>הבית שלך לפגישות עסקיות · מערכת ניהול קליניקות</span>
               </div>
+              <nav aria-label="מידע משפטי" className="max-w-7xl mx-auto px-4 sm:px-6 pb-6 -mt-2">
+                <ul className="flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2 text-xs">
+                  {LEGAL_FOOTER_ORDER.map((k) => (
+                    <li key={k}>
+                      <Link href={LEGAL_DOCUMENTS[k].path} className="text-stone-500 hover:text-brand-700 hover:underline underline-offset-2">
+                        {LEGAL_DOCUMENTS[k].footerLabel}
+                      </Link>
+                    </li>
+                  ))}
+                  <li>
+                    <Link href="/cancel-transaction" className="font-semibold text-brand-700 hover:underline underline-offset-2">
+                      ביטול עסקה
+                    </Link>
+                  </li>
+                </ul>
+              </nav>
             </footer>
           </Sidebar>
         </Providers>

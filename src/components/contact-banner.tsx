@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Alert, Icon, type IconName } from "@/components/ui";
+import { PrivacyCollectionNotice } from "@/components/legal/legal-text";
 
 const CONTACT_DETAILS: {
   icon: IconName;
@@ -144,6 +145,7 @@ export function ContactBanner() {
               בכל עת. אישור זה אינו חובה.
             </span>
           </label>
+          <PrivacyCollectionNotice variant="contact" tone="dark" />
           <input
             name="website"
             tabIndex={-1}

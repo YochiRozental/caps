@@ -8,6 +8,7 @@ import { Alert, AuthShell } from "@/components/ui";
 import { GoogleButton } from "@/components/google-button";
 import { googleErrorMessage } from "@/lib/google-errors";
 import { safeInternalPath } from "@/lib/safe-path";
+import { LegalNoticeText } from "@/components/legal/legal-text";
 
 function LoginForm() {
   const router = useRouter();
@@ -54,7 +55,10 @@ function LoginForm() {
         </div>
       )}
       {/* משתמש חדש מושלם בפרטי החובה במסך הקיים; מי שכבר שלם ממשיך ישר ליעד */}
-      <GoogleButton callbackUrl={`/complete-profile?next=${encodeURIComponent(safeInternalPath(callbackUrl, "/booking"))}`} />
+      <GoogleButton
+        callbackUrl={`/complete-profile?next=${encodeURIComponent(safeInternalPath(callbackUrl, "/booking"))}`}
+        notice={<LegalNoticeText notice="googleRegistration" />}
+      />
       <form onSubmit={handleSubmit} className="space-y-5">
         <div>
           <label htmlFor="login-email" className="field-label">

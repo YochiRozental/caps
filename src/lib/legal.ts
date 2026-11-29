@@ -1,13 +1,18 @@
+import { createHash } from "node:crypto";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
+import { isUniqueViolation } from "@/lib/payments/shared";
+import { LEGAL_DOCUMENTS, type LegalDocKey } from "@/content/legal";
 
 /**
- * תשתית לתיעוד אישורי מסמכים משפטיים (תקנון וכד'). אין כאן נוסח ואין אכיפה: כל עוד אין גרסה מפורסמת
- * (publishedAt), currentPublishedVersion מחזיר null, אף זרימה אינה דורשת אישור, ואף משתמש קיים אינו נחסם.
- * ההטמעה (עמודים, קישורים בפוטר, תיבות אישור) תיעשה במשימה נפרדת לאחר קבלת הנוסחים המאושרים.
+ * תיעוד אישורי מסמכים משפטיים. הנוסחים נמצאים ב-src/content/legal; כל נוסח מקבל גרסה לפי תאריך העדכון ו-hash של הטקסט,
+ * כך שעריכת טקסט יוצרת גרסה חדשה בלי שינוי קוד. הגרסה הנוכחית נרשמת (ומתפרסמת) בעליית השרת או בשימוש הראשון.
+ *
+ * אכיפה: רק משתמש חדש - שנוצר אחרי הפרסום הראשון של התקנון - נדרש לאשר בהרשמה או בהשלמת הפרטים (כולל הרשמה דרך Google).
+ * משתמשים קיימים אינם נדרשים לאשר, ומי שכבר אישר גרסה כלשהי אינו נדרש לאשר מחדש גרסה מעודכנת.
  */
 
-export type LegalDocumentKind = "TERMS";
+export type LegalDocumentKind = "TERMS" | "PRIVACY";
 export type LegalAcceptanceContext = "REGISTRATION" | "PURCHASE";
 export type LegalAcceptanceMethod = "CREDENTIALS" | "GOOGLE";
 
@@ -53,4 +58,57 @@ export async function recordLegalAcceptance(
       acceptedAt: now,
     },
   });
+}
+
+// ───────────── גרסאות הנוסחים הנוכחיים ואישור בהרשמה ─────────────
+
+/** המסמכים שמאושרים בהרשמה ובהשלמת פרטים */
+const REGISTRATION_DOCUMENTS: Record<LegalDocumentKind, LegalDocKey> = { TERMS: "terms", PRIVACY: "privacy" };
+
+export const LEGAL_ACCEPTANCE_ERROR = "יש לאשר את התקנון ותנאי השימוש ואת קריאת מדיניות הפרטיות";
+
+/** מזהה הגרסה של הנוסח הנוכחי: תאריך העדכון שבמסמך + קידומת ה-hash של הטקסט */
+export function currentLegalVersionSpec(kind: LegalDocumentKind) {
+  const entry = LEGAL_DOCUMENTS[REGISTRATION_DOCUMENTS[kind]];
+  const contentHash = createHash("sha256").update(entry.source.trim(), "utf8").digest("hex");
+  return { kind, version: `${entry.doc.updated ?? "undated"}-${contentHash.slice(0, 12)}`, contentHash, contentUrl: entry.path };
+}
+
+/** רושם ומפרסם את גרסת הנוסח הנוכחי אם טרם נרשמה (אידמפוטנטי, בטוח לריצה מקבילה) */
+export async function ensureCurrentLegalVersion(kind: LegalDocumentKind, db: Db = defaultDb, now: Date = new Date()) {
+  const spec = currentLegalVersionSpec(kind);
+  const where = { kind_version: { kind: spec.kind, version: spec.version } };
+  const existing = await db.legalDocumentVersion.findUnique({ where });
+  if (existing?.publishedAt) return existing;
+  if (existing) return db.legalDocumentVersion.update({ where: { id: existing.id }, data: { publishedAt: now } });
+  try {
+    return await db.legalDocumentVersion.create({ data: { ...spec, publishedAt: now } });
+  } catch (err) {
+    if (isUniqueViolation(err)) return db.legalDocumentVersion.findUniqueOrThrow({ where });
+    throw err;
+  }
+}
+
+export async function ensureCurrentLegalVersions(db: Db = defaultDb, now: Date = new Date()) {
+  return { TERMS: await ensureCurrentLegalVersion("TERMS", db, now), PRIVACY: await ensureCurrentLegalVersion("PRIVACY", db, now) };
+}
+
+/**
+ * האם המשתמש נדרש לאשר את התקנון ומדיניות הפרטיות: רק לקוח שנוצר אחרי הפרסום הראשון של התקנון ושטרם אישר אף גרסה
+ * בהרשמה. משתמשים שנוצרו לפני כן - לעולם לא (אין דרישת אישור מחדש למשתמשים קיימים).
+ */
+export async function registrationAcceptanceRequired(user: { id: string; createdAt: Date; role: string }, db: Db = defaultDb): Promise<boolean> {
+  if (user.role !== "CLIENT") return false;
+  const first = await db.legalDocumentVersion.findFirst({ where: { kind: "TERMS", publishedAt: { not: null } }, orderBy: { publishedAt: "asc" } });
+  if (!first?.publishedAt || user.createdAt.getTime() < first.publishedAt.getTime()) return false;
+  const accepted = await db.legalAcceptance.findFirst({ where: { userId: user.id, context: "REGISTRATION", documentVersion: { kind: "TERMS" } } });
+  return !accepted;
+}
+
+/** תיעוד אישור התקנון ומדיניות הפרטיות בגרסתם הנוכחית: מזהה משתמש, גרסה ומועד. ניתן להעביר טרנזקציה כ-db */
+export async function recordRegistrationAcceptance(params: { userId: string; method: LegalAcceptanceMethod }, db: Db = defaultDb, now: Date = new Date()) {
+  const versions = await ensureCurrentLegalVersions(db, now);
+  for (const kind of ["TERMS", "PRIVACY"] as const) {
+    await recordLegalAcceptance({ userId: params.userId, documentVersionId: versions[kind].id, context: "REGISTRATION", method: params.method }, db, now);
+  }
 }

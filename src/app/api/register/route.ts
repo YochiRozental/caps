@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { newPasswordSchema, passwordPolicyError } from "@/lib/password-policy";
 import { ADULT_DECLARATION_ERROR } from "@/lib/profile";
+import { ensureCurrentLegalVersions, LEGAL_ACCEPTANCE_ERROR, recordRegistrationAcceptance } from "@/lib/legal";
 import {
   findIdentityConflict,
   normalizeIdNumber,
@@ -22,6 +23,8 @@ const registerSchema = z.object({
   password: newPasswordSchema,
   /** הצהרת בן 18 ומעלה: חובה, נאכפת בשרת (לא רק בתיבת הסימון) */
   adultDeclaration: z.literal(true, { error: ADULT_DECLARATION_ERROR }),
+  /** אישור התקנון וקריאת מדיניות הפרטיות: חובה, נאכף ונשמר בשרת (גרסה, משתמש ומועד) */
+  termsAccepted: z.literal(true, { error: LEGAL_ACCEPTANCE_ERROR }),
 });
 
 export async function POST(request: Request) {
@@ -55,7 +58,10 @@ export async function POST(request: Request) {
   const passwordHash = await hashPassword(password);
 
   try {
-    const user = await prisma.user.create({
+    // הגרסאות נרשמות לפני הטרנזקציה, כך שבתוכה אין יצירה שעלולה להיכשל על ייחודיות
+    await ensureCurrentLegalVersions();
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
       data: {
         name: `${firstName} ${lastName}`,
         firstName,
@@ -67,6 +73,9 @@ export async function POST(request: Request) {
         adultDeclaredAt: new Date(),
         adultDeclarationSource: "REGISTER",
       },
+      });
+      await recordRegistrationAcceptance({ userId: created.id, method: "CREDENTIALS" }, tx);
+      return created;
     });
 
     return NextResponse.json({ id: user.id, email: user.email }, { status: 201 });

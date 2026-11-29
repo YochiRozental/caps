@@ -8,6 +8,7 @@ import { Alert, AuthShell } from "@/components/ui";
 import { GoogleButton } from "@/components/google-button";
 import { googleErrorMessage } from "@/lib/google-errors";
 import { safeInternalPath } from "@/lib/safe-path";
+import { LegalNoticeText, PrivacyCollectionNotice } from "@/components/legal/legal-text";
 
 const EMPTY_FORM = {
   firstName: "",
@@ -25,6 +26,8 @@ function RegisterForm() {
   const callbackUrl = searchParams.get("callbackUrl");
   const googleError = googleErrorMessage(searchParams.get("error"));
   const [form, setForm] = useState(EMPTY_FORM);
+  // אישור התקנון ומדיניות הפרטיות: חובה, נאכף ונשמר בשרת
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -37,7 +40,7 @@ function RegisterForm() {
       const res = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, termsAccepted }),
       });
       const data = await res.json();
 
@@ -78,6 +81,7 @@ function RegisterForm() {
       <GoogleButton
         label="הרשמה עם Google"
         callbackUrl={`/complete-profile?next=${encodeURIComponent(safeInternalPath(callbackUrl, "/account-status"))}`}
+        notice={<LegalNoticeText notice="googleRegistration" />}
       />
       <form onSubmit={handleSubmit} className="space-y-5">
         <div className="grid sm:grid-cols-2 gap-5">
@@ -173,6 +177,21 @@ function RegisterForm() {
           />
           <span>אני מצהיר/ה שאני בן/בת 18 ומעלה *</span>
         </label>
+
+        <label className="flex items-start gap-2 text-sm text-stone-700">
+          <input
+            type="checkbox"
+            required
+            checked={termsAccepted}
+            onChange={(e) => setTermsAccepted(e.target.checked)}
+            className="mt-1"
+          />
+          <span>
+            <LegalNoticeText notice="accountAcknowledgment" />
+          </span>
+        </label>
+
+        <PrivacyCollectionNotice variant="account" />
 
         {error && <Alert tone="error">{error}</Alert>}
 

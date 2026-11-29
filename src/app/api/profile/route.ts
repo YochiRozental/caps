@@ -9,6 +9,7 @@ import {
   normalizePhone,
   profileFieldSchemas as fields,
 } from "@/lib/profile";
+import { ensureCurrentLegalVersions, LEGAL_ACCEPTANCE_ERROR, recordRegistrationAcceptance, registrationAcceptanceRequired } from "@/lib/legal";
 
 // השלמת פרטים להזמנה: כל השדות חובה. אין כאן פרטי אשראי: התשלום מתבצע בדף המאובטח של Grow בלבד.
 // שדות כרטיס שנשלחים בידי לקוח ישן נזרקים ע"י הסכמה (z.object מסיר מפתחות לא מוכרים) ולא נשמרים.
@@ -20,6 +21,8 @@ const profileSchema = z.object({
   gender: fields.gender,
   /** הצהרת 18+: חובה רק למשתמש שעדיין לא הצהיר (ראו adultDeclarationUpdate) */
   adultDeclaration: z.boolean().optional(),
+  /** אישור התקנון ומדיניות הפרטיות: חובה רק למשתמש חדש שטרם אישר (ראו registrationAcceptanceRequired) */
+  termsAccepted: z.boolean().optional(),
 });
 
 export async function PUT(request: Request) {
@@ -39,7 +42,12 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
   }
 
-  const { firstName, lastName, phone, idNumber, gender, adultDeclaration } = parsed.data;
+  const { firstName, lastName, phone, idNumber, gender, adultDeclaration, termsAccepted } = parsed.data;
+  // משתמש חדש (כולל אחרי הרשמה דרך Google) מאשר את התקנון ומדיניות הפרטיות בהשלמת הפרטים. משתמשים קיימים אינם נדרשים
+  const legalRequired = await registrationAcceptanceRequired(user);
+  if (legalRequired && termsAccepted !== true) {
+    return NextResponse.json({ error: LEGAL_ACCEPTANCE_ERROR, code: "LEGAL_ACCEPTANCE_REQUIRED" }, { status: 400 });
+  }
   // השלמת פרטים של לקוח (כולל אחרי הרשמה דרך Google) מחייבת הצהרת 18+ אם טרם תועדה. מנהלים אינם עוברים במסך הזה
   const declaration = user.role === "CLIENT" ? adultDeclarationUpdate(user, adultDeclaration) : ({ ok: true, data: null } as const);
   if (!declaration.ok) return NextResponse.json({ error: declaration.error }, { status: 400 });
@@ -53,17 +61,22 @@ export async function PUT(request: Request) {
   }
 
   try {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        name: `${firstName} ${lastName}`,
-        firstName,
-        lastName,
-        phone: normalizedPhone,
-        idNumber: normalizedId,
-        gender,
-        ...(declaration.data ?? {}),
-      },
+    if (legalRequired) await ensureCurrentLegalVersions();
+    const method = (await prisma.oAuthAccount.count({ where: { userId: user.id, provider: "google" } })) > 0 ? "GOOGLE" : "CREDENTIALS";
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          name: `${firstName} ${lastName}`,
+          firstName,
+          lastName,
+          phone: normalizedPhone,
+          idNumber: normalizedId,
+          gender,
+          ...(declaration.data ?? {}),
+        },
+      });
+      if (legalRequired) await recordRegistrationAcceptance({ userId: user.id, method }, tx);
     });
     return NextResponse.json({ ok: true });
   } catch (error) {
