@@ -257,12 +257,16 @@ export interface Sessions12View {
   replacementsOwed: number;
   upcoming: { occurrenceId: string; number: number | null; date: string; startTime: string; endTime: string; kind: string }[];
   postponed: { date: string; reason: string | null }[];
+  /** מפגשים זכאים שכבר התחילו (לתיעוד נוכחות) */
+  past: { occurrenceId: string; number: number | null; date: string; attendance: string | null }[];
+  /** מפגשים שבוטלו ע"י הקפסולה / היעדרות מוצדקת / הארכה שלא התאפשרה — ממתינים לתיאום מפגש חלופי */
+  owed: { occurrenceId: string; date: string; note: string | null }[];
   endDate: string;
   groups: { key: string; index: number; dueDate: string | null; amountAgorot: number; status: string; sessionDates: string[]; chargeId: string }[];
   nextPayment: { key: string; dueDate: string | null; amountAgorot: number } | null;
 }
 
-type OccLike = { id: string; date: string; startTime: Date; endTime: Date; status: string; sessionNumber: number | null; kind: string; attendance: string | null; statusNote: string | null; month: string; makeupStatus: string | null };
+type OccLike = { id: string; date: string; startTime: Date; endTime: Date; status: string; sessionNumber: number | null; kind: string; attendance: string | null; statusNote: string | null; month: string; makeupStatus: string | null; makeupNote?: string | null };
 type ChargeLike = { id: string; month: string; dueDate: string | null; amountAgorot: number; status: string };
 
 export function sessions12ViewOf(shift: { endDate: string; sessionsTotal: number; status: string }, occurrences: OccLike[], charges: ChargeLike[], now: Date): Sessions12View {
@@ -284,6 +288,8 @@ export function sessions12ViewOf(shift: { endDate: string; sessionsTotal: number
       .slice(0, 12)
       .map((o) => ({ occurrenceId: o.id, number: o.sessionNumber, date: o.date, startTime: o.startTime.toISOString(), endTime: o.endTime.toISOString(), kind: o.kind })),
     postponed: occurrences.filter((o) => o.status === "SKIPPED_CLOSED_DAY").sort((a, b) => a.date.localeCompare(b.date)).map((o) => ({ date: o.date, reason: o.statusNote })),
+    past: live.filter((o) => o.startTime.getTime() <= now.getTime()).map((o) => ({ occurrenceId: o.id, number: o.sessionNumber, date: o.date, attendance: o.attendance })),
+    owed: occurrences.filter((o) => o.makeupStatus === "OWED").sort((a, b) => a.date.localeCompare(b.date)).map((o) => ({ occurrenceId: o.id, date: o.date, note: o.makeupNote ?? o.statusNote })),
     endDate: shift.endDate,
     groups,
     nextPayment: next ? { key: next.key, dueDate: next.dueDate, amountAgorot: next.amountAgorot } : null,

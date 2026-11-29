@@ -8,6 +8,7 @@ import { api } from "@/lib/payments/client";
 import { AUDIT_ACTION, LEDGER_TYPE, Money, PAYMENT_STATUS, PURPOSE_LABEL, fmtDate, fmtDateTime } from "@/components/finance/bits";
 import { DebtsTab, PackageRequestsTab, RefundsTab, UnknownTab } from "@/components/finance/finance-actions";
 import { PricingTab } from "@/components/finance/pricing-tab";
+import { ManualRefundsPanel } from "@/components/finance/policy-actions";
 import { monthLabel, SHIFT_STATUS_TEXT, windowLabel, WEEKDAY_NAMES } from "@/lib/shifts/labels";
 
 export interface Overview {
@@ -37,7 +38,7 @@ export interface Overview {
   unusualAdminActions: { action: string; count: number }[];
 }
 
-type Tab = "overview" | "pricing" | "debts" | "refunds" | "packages" | "unknown" | "shifts" | "audit";
+type Tab = "overview" | "pricing" | "debts" | "refunds" | "manualRefunds" | "packages" | "unknown" | "shifts" | "audit";
 
 export function FinanceAdmin() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -51,6 +52,7 @@ export function FinanceAdmin() {
     { id: "pricing", label: "ניהול תמחור" },
     { id: "debts", label: "חובות" },
     { id: "refunds", label: "החזרים" },
+    { id: "manualRefunds", label: "החזרים ידניים (Grow)" },
     { id: "packages", label: "ביטול חבילות" },
     { id: "unknown", label: "תור בירור" },
     { id: "shifts", label: "משמרות" },
@@ -81,6 +83,7 @@ export function FinanceAdmin() {
       {tab === "pricing" && <PricingTab onChanged={refresh} tell={tell} />}
       {tab === "debts" && <DebtsTab version={version} onChanged={refresh} tell={tell} />}
       {tab === "refunds" && <RefundsTab version={version} onChanged={refresh} tell={tell} />}
+      {tab === "manualRefunds" && <ManualRefundsPanel version={version} onChanged={refresh} tell={tell} />}
       {tab === "packages" && <PackageRequestsTab version={version} onChanged={refresh} tell={tell} />}
       {tab === "unknown" && <UnknownTab version={version} onChanged={refresh} tell={tell} />}
       {tab === "shifts" && <ShiftsFinanceTab version={version} />}

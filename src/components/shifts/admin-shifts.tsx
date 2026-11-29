@@ -1,5 +1,6 @@
 "use client";
 
+import { Sessions12Panel } from "@/components/shifts/sessions12-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
@@ -466,10 +467,15 @@ function ShiftDetailDialog({ id, version, onClose, onChanged, tell }: { id: stri
           <p>
             <strong>{shift.user.name}</strong> · {shift.room.name} · יום {WEEKDAY_NAMES[shift.weekday]} · {windowLabel(shift.windowId)}
             <span className="block text-stone-500">
-              {dateLabel(shift.startDate)} – {dateLabel(shift.endDate)} · {shift.monthlyPriceAgorot > 0 ? `${shekel(shift.monthlyPriceAgorot)} לחודש (סה"כ ${shekel(shift.totalAgorot)})` : `${shekel(shift.occurrencePriceAgorot)} למופע`} · {SHIFT_STATUS_TEXT[shift.status]?.label ?? shift.status} · תשלום ידני
+              {dateLabel(shift.startDate)} – {dateLabel(shift.endDate)} · {shift.sessions ? `${shekel(shift.monthlyPriceAgorot)} לכל 4 מפגשים (סה"כ ${shekel(shift.totalAgorot)} ל-12 מפגשים)` : shift.monthlyPriceAgorot > 0 ? `${shekel(shift.monthlyPriceAgorot)} לחודש (סה"כ ${shekel(shift.totalAgorot)})` : `${shekel(shift.occurrencePriceAgorot)} למופע`} · {SHIFT_STATUS_TEXT[shift.status]?.label ?? shift.status} · תשלום ידני
             </span>
           </p>
           {shift.status === "SUSPENDED" && <Alert tone="error">מושעית: {suspensionText(shift.suspensionReason)}</Alert>}
+          {shift.sessions ? (
+            <Sessions12Panel sessions={shift.sessions} admin shiftId={shift.id} onChanged={onChanged} tell={tell} />
+          ) : (
+            <p className="text-xs text-stone-500">ססיה במודל הישן (שלושה חודשים) עד להמרה למודל 12 המפגשים.</p>
+          )}
 
           <div>
             <h3 className="font-semibold mb-1">חיובים</h3>

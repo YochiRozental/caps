@@ -8,6 +8,7 @@ import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { DEBT_STATUS, Money, PAYMENT_STATUS, PURPOSE_LABEL, fmtDate, fmtDateTime } from "@/components/finance/bits";
 import { DebtBookingDialog, DebtDialog, RefundDialog, type DebtView } from "@/components/finance/finance-actions";
 import { SHIFT_STATUS_TEXT, WEEKDAY_NAMES, monthLabel, windowLabel } from "@/lib/shifts/labels";
+import { BOOKING_ACTION_LABEL, BookingPolicyDialog, ManualPurchaseDialog, PackagePolicyDialog, availableBookingActions, type PolicyAppointment, type PolicyPackage } from "@/components/finance/policy-actions";
 
 interface Card {
   user: { id: string; name: string; email: string | null; phone: string | null; status: string; canBookShifts: boolean };
@@ -15,7 +16,8 @@ interface Card {
   payments: { id: string; purpose: string; status: string; amountAgorot: number; createdAt: string; paidAt: string | null }[];
   refunds: { id: string; paymentId: string; status: string; amountAgorot: number; reason: string | null; createdAt: string }[];
   debts: DebtView[];
-  packages: { id: string; hours: number; pricePaidAgorot: number; minutesRemaining: number; minutesTotal: number; expiresAt: string; expired: boolean; cancelledAt: string | null }[];
+  packages: PolicyPackage[];
+  appointments: PolicyAppointment[];
   balance: { totalMinutes: number; credits: { id: string; minutesRemaining: number; expiresAt: string }[] };
   cancellationRequests: { id: string; packageId: string; status: string; reason: string | null; createdAt: string; decisionNote: string | null; refundAgorot: number }[];
   shifts: { id: string; room: string; weekday: number; windowId: string; status: string; suspensionReason: string | null; charges: { id: string; month: string; status: string; amountAgorot: number; failureCode: string | null }[] }[];
@@ -31,6 +33,9 @@ export function CustomerFinance({ id }: { id: string }) {
   const [refund, setRefund] = useState<{ paymentId: string; max: number } | null>(null);
   const [booking, setBooking] = useState(false);
   const [blockDlg, setBlockDlg] = useState(false);
+  const [bookingAction, setBookingAction] = useState<{ appt: PolicyAppointment; action: string } | null>(null);
+  const [pkgOpen, setPkgOpen] = useState<PolicyPackage | null>(null);
+  const [manualBuy, setManualBuy] = useState(false);
 
   const load = useCallback(async () => {
     const r = await api<Card>(`/api/admin/finance/customers/${id}`);
@@ -63,11 +68,50 @@ export function CustomerFinance({ id }: { id: string }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setBooking(true)} disabled={card.user.status !== "APPROVED"}>אישור הזמנה עם חוב</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setManualBuy(true)} disabled={card.user.status !== "APPROVED"}>רכישה ידנית</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBlockDlg(true)} disabled={card.user.status === "PENDING"}>
             {card.blocked ? "שחרור חסימה" : "חסימה מהזמנות"}
           </button>
         </div>
       </div>
+
+      <section>
+        <SectionTitle hint="אי הגעה, חריגה, ביטול ע״י הקפסולה, העברת חדר וחוב ביטול מאוחר. כל חיוב הוא חוב פתוח בלבד">הזמנות</SectionTitle>
+        {card.appointments.length === 0 ? (
+          <EmptyState icon="list">אין הזמנות.</EmptyState>
+        ) : (
+          <div className="card overflow-x-auto mt-3">
+            <table className="table-base" data-testid="customer-bookings">
+              <thead><tr><th>מועד</th><th>חדר</th><th>מצב</th><th>מחיר שסוכם</th><th>פעולות</th></tr></thead>
+              <tbody>
+                {card.appointments.map((a) => {
+                  const actions = availableBookingActions(a);
+                  return (
+                    <tr key={a.id}>
+                      <td className="text-xs tabular-nums">{fmtDateTime(a.startTime)}</td>
+                      <td>{a.room.name}{a.isSession ? " · ססיה" : ""}</td>
+                      <td className="text-xs">
+                        {a.status === "CANCELLED" ? (a.cancelledByCapsule ? "בוטלה ע״י הקפסולה" : "בוטלה") : "מאושרת"}
+                        {a.noShowAt ? " · אי הגעה" : ""}
+                        {a.overrunMinutes ? ` · חריגה ${a.overrunMinutes} דק׳` : ""}
+                        {a.paidFromBalanceMinutes ? ` · ${a.paidFromBalanceMinutes} דק׳ מהיתרה` : ""}
+                      </td>
+                      <td>{a.agreedPriceAgorot != null ? <Money agorot={a.agreedPriceAgorot} /> : <span className="text-xs text-stone-400">לא שמור</span>}</td>
+                      <td>
+                        <span className="flex flex-wrap gap-1">
+                          {actions.map((act) => (
+                            <button key={act} type="button" className="btn btn-secondary btn-sm" onClick={() => setBookingAction({ appt: a, action: act })}>{BOOKING_ACTION_LABEL[act]}</button>
+                          ))}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section>
         <SectionTitle hint="חוב פתוח אינו חוסם הזמנות; רק חסימה מפורשת">חובות</SectionTitle>
@@ -138,8 +182,9 @@ export function CustomerFinance({ id }: { id: string }) {
           <ul className="card divide-y divide-cream-100 mt-3 text-sm">
             {card.packages.map((p) => (
               <li key={p.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
-                <span>חבילת {p.hours} שעות · נותרו {p.minutesRemaining}/{p.minutesTotal} דק׳ · עד {fmtDate(p.expiresAt)}</span>
+                <span>{p.workshop ? "כרטיסיית סדנאות" : "חבילת"} {p.hours} שעות · נותרו {p.minutesRemaining}/{p.minutesTotal} דק׳ · עד {fmtDate(p.expiresAt)}{p.source === "TRANSFER" ? " · התקבלה בהעברה" : p.source.startsWith("MANUAL") ? " · רכישה ידנית" : ""}</span>
                 <span className="flex items-center gap-2">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPkgOpen(p)}>פעולות והיסטוריה</button>
                   <Money agorot={p.pricePaidAgorot} />
                   <ToneBadge tone={p.cancelledAt ? "neutral" : p.expired ? "neutral" : p.minutesRemaining > 0 ? "ok" : "pending"}>{p.cancelledAt ? "בוטלה" : p.expired ? "פגה" : p.minutesRemaining > 0 ? "פעילה" : "נוצלה"}</ToneBadge>
                 </span>
@@ -217,6 +262,9 @@ export function CustomerFinance({ id }: { id: string }) {
       {debt && <DebtDialog debt={debt} onClose={() => setDebt(null)} onDone={(t) => { setDebt(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
       {refund && <RefundDialog paymentId={refund.paymentId} maxAgorot={refund.max} onClose={() => setRefund(null)} onDone={(t) => { setRefund(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
       {booking && <DebtBookingDialog presetUser={{ id: card.user.id, name: card.user.name }} onClose={() => setBooking(false)} onDone={(t) => { setBooking(false); done(t); }} />}
+      {bookingAction && <BookingPolicyDialog appt={bookingAction.appt} action={bookingAction.action} onClose={() => setBookingAction(null)} onDone={(t) => { setBookingAction(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
+      {pkgOpen && <PackagePolicyDialog pkg={pkgOpen} onClose={() => setPkgOpen(null)} onDone={(t) => { setPkgOpen(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
+      {manualBuy && <ManualPurchaseDialog userId={card.user.id} onClose={() => setManualBuy(false)} onDone={(t) => { setManualBuy(false); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
       {blockDlg && <BlockDialog blocked={card.blocked} userId={card.user.id} onClose={() => setBlockDlg(false)} onDone={(t) => { setBlockDlg(false); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
     </div>
   );

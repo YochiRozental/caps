@@ -1,5 +1,6 @@
 "use client";
 
+import { Sessions12Panel } from "@/components/shifts/sessions12-panel";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge, jerusalemTime } from "@/components/shifts/bits";
@@ -96,7 +97,9 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
           </p>
           <p className="text-sm text-stone-500 mt-1">
             {dateLabel(shift.startDate)} עד {dateLabel(shift.endDate)} ·{" "}
-            {shift.monthlyPriceAgorot > 0
+            {shift.sessions
+              ? `${shekel(shift.monthlyPriceAgorot)} לכל 4 מפגשים, ${shekel(shift.totalAgorot)} ל-12 מפגשים (כולל מע"מ)`
+              : shift.monthlyPriceAgorot > 0
               ? `${shekel(shift.monthlyPriceAgorot)} לחודש, ${shekel(shift.totalAgorot)} לשלושה חודשים (כולל מע"מ)`
               : `${shekel(shift.occurrencePriceAgorot)} למופע`}
           </p>
@@ -134,6 +137,8 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
           )}
         </div>
       )}
+
+      {shift.sessions && <Sessions12Panel sessions={shift.sessions} />}
 
       <div className="overflow-x-auto">
         <table className="table-base">

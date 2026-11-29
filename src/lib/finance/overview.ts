@@ -278,7 +278,7 @@ export async function searchCustomers(q: string) {
 export async function getCustomerFinance(userId: string, includeShifts = true, now: Date = new Date()) {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, phone: true, status: true, role: true, canBookShifts: true } });
   if (!user || user.role !== "CLIENT") return null;
-  const [payments, refunds, debts, packages, requests, shifts, audit, balance] = await Promise.all([
+  const [payments, refunds, debts, packages, requests, shifts, audit, balance, appointments, adjustments] = await Promise.all([
     prisma.payment.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.refund.findMany({ where: { payment: { userId } }, orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.debt.findMany({
@@ -286,13 +286,16 @@ export async function getCustomerFinance(userId: string, includeShifts = true, n
       include: { user: { select: { id: true, name: true, email: true, phone: true, status: true } }, appointment: { include: { room: { select: { name: true } } } }, settlements: { orderBy: { createdAt: "asc" } } },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.hoursPackage.findMany({ where: { userId }, orderBy: { purchasedAt: "desc" } }),
+    prisma.hoursPackage.findMany({ where: { userId }, orderBy: { purchasedAt: "desc" }, include: { payment: { select: { provider: true, manualMethod: true, discountAgorot: true } } } }),
     prisma.packageCancellationRequest.findMany({ where: { userId }, orderBy: { createdAt: "desc" } }),
     includeShifts
       ? prisma.shift.findMany({ where: { userId }, include: { room: { select: { name: true } }, charges: { orderBy: { month: "asc" } } }, orderBy: { createdAt: "desc" } })
       : Promise.resolve([]),
     listAudit({ userId, take: 50 }),
     getBalanceView(userId, now),
+    // הזמנות אחרונות ועתידיות (לפעולות מנהל: אי הגעה, חריגה, ביטול ע"י הקפסולה, העברת חדר, חוב ביטול מאוחר)
+    prisma.appointment.findMany({ where: { userId, status: { in: ["CONFIRMED", "CANCELLED"] } }, include: { room: { select: { key: true, name: true } }, shiftOccurrence: { select: { id: true } } }, orderBy: { startTime: "desc" }, take: 60 }),
+    prisma.packageAdjustment.findMany({ where: { package: { userId } }, orderBy: { createdAt: "desc" }, take: 200 }),
   ]);
   return {
     user,
@@ -309,6 +312,27 @@ export async function getCustomerFinance(userId: string, includeShifts = true, n
       expiresAt: p.expiresAt.toISOString(),
       expired: p.expiresAt.getTime() <= now.getTime(),
       cancelledAt: p.cancelledAt?.toISOString() ?? null,
+      workshop: p.workshop,
+      hasPayment: !!p.paymentId,
+      hasHourlySnapshot: p.regularHourlyAgorotAtPurchase != null,
+      transferredFromPackageId: p.transferredFromPackageId,
+      source: p.transferredFromPackageId ? "TRANSFER" : p.payment?.provider === "manual" ? `MANUAL_${p.payment.manualMethod ?? ""}` : "ONLINE",
+      discountAgorot: p.payment?.discountAgorot ?? 0,
+      history: adjustments.filter((a) => a.packageId === p.id).map((a) => ({ id: a.id, kind: a.kind, reason: a.reason, minutes: a.minutes, previousExpiresAt: a.previousExpiresAt?.toISOString() ?? null, newExpiresAt: a.newExpiresAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString() })),
+    })),
+    appointments: appointments.map((a) => ({
+      id: a.id,
+      room: a.room,
+      startTime: a.startTime.toISOString(),
+      endTime: a.endTime.toISOString(),
+      status: a.status,
+      paymentStatus: a.paymentStatus,
+      paidFromBalanceMinutes: a.paidFromBalanceMinutes,
+      agreedPriceAgorot: a.agreedPriceAgorot,
+      noShowAt: a.noShowAt?.toISOString() ?? null,
+      overrunMinutes: a.overrunMinutes,
+      cancelledByCapsule: a.cancelledByCapsule,
+      isSession: !!a.shiftOccurrence,
     })),
     balance,
     cancellationRequests: requests.map((r) => ({ id: r.id, packageId: r.packageId, status: r.status, reason: r.reason, createdAt: r.createdAt.toISOString(), decisionNote: r.decisionNote, refundAgorot: r.refundAgorot })),
