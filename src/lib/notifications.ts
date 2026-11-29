@@ -1,4 +1,10 @@
 import nodemailer from "nodemailer";
+import { isIndexableSite } from "@/lib/site";
+
+/** סימון בנושא המייל כשהוא נשלח מסביבה שאינה Production (Staging / פיתוח), כדי שבדיקות לא ייראו כפניות אמיתיות */
+export function nonProductionSubjectTag(): string {
+  return isIndexableSite() ? "" : "[Staging] ";
+}
 
 /**
  * הודעה שנשלחת למשתמש כשהחשבון שלו עובר לסטטוס "מאושר" (מהרשמה ראשונית, או ביטול חסימה).
@@ -155,15 +161,16 @@ export async function sendContactMessage(msg: {
     .filter((line) => line !== null)
     .join("\n");
 
-  await transport.sendMail({
+  const info = await transport.sendMail({
     from: SMTP_FROM,
     to: CONTACT_EMAIL,
     replyTo: msg.email
       ? `"${(msg.name ?? "").replace(/["\r\n]/g, "")}" <${msg.email}>`
       : undefined,
-    subject: `פנייה חדשה מהאתר${msg.name ? ` - ${msg.name.replace(/[\r\n]/g, " ")}` : msg.phone ? ` - ${msg.phone.replace(/[\r\n]/g, " ")}` : ""}`,
+    subject: `${nonProductionSubjectTag()}פנייה חדשה מהאתר${msg.name ? ` - ${msg.name.replace(/[\r\n]/g, " ")}` : msg.phone ? ` - ${msg.phone.replace(/[\r\n]/g, " ")}` : ""}`,
     text,
   });
+  return { messageId: info.messageId as string | undefined };
 }
 
 /**
@@ -207,11 +214,12 @@ export async function sendCancellationRequest(req: {
     .filter((line) => line !== null)
     .join("\n");
 
-  await transport.sendMail({
+  const info = await transport.sendMail({
     from: SMTP_FROM,
     to: CONTACT_EMAIL,
     replyTo: req.email ? `"${req.name.replace(/["\r\n]/g, "")}" <${req.email}>` : undefined,
-    subject: `בקשת ביטול עסקה ${req.reference} - ${oneLine(req.name)}`,
+    subject: `${nonProductionSubjectTag()}בקשת ביטול עסקה ${req.reference} - ${oneLine(req.name)}`,
     text,
   });
+  return { messageId: info.messageId as string | undefined };
 }

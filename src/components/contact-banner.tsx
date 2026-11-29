@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Icon, type IconName } from "@/components/ui";
 import { PrivacyCollectionNotice } from "@/components/legal/legal-text";
 
@@ -29,32 +29,48 @@ const CONTACT_DETAILS: {
   },
 ];
 
+const CONTACT_FALLBACK_ERROR =
+  "ההודעה לא נשלחה. ניתן לנסות שוב בעוד מספר דקות, או לפנות אלינו ישירות בטלפון או בדוא\"ל המופיעים כאן.";
+
 const inputClass =
   "w-full rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-bronze-300/60";
 
 export function ContactBanner() {
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
+  // מניעת שליחה כפולה (גם לחיצה כפולה לפני רינדור) ורגע פתיחת הטופס להגנה מפני שליחה אוטומטית
+  const sendingRef = useRef(false);
+  const startedAtRef = useRef(0);
+  useEffect(() => {
+    startedAtRef.current = Date.now();
+  }, []);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     const form = e.currentTarget;
     setStatus("sending");
     setError("");
 
-    const res = await fetch("/api/contact", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Object.fromEntries(new FormData(form))),
-    }).catch(() => null);
+    try {
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), startedAt: startedAtRef.current }),
+      }).catch(() => null);
 
-    if (res?.ok) {
-      form.reset();
-      setStatus("sent");
-    } else {
-      const data = await res?.json().catch(() => null);
-      setError(data?.error ?? "שליחת ההודעה נכשלה, נסו שוב");
-      setStatus("idle");
+      // הצלחה מוצגת רק כשהשרת אישר שהמייל נשלח
+      if (res?.ok) {
+        form.reset();
+        setStatus("sent");
+      } else {
+        const data = await res?.json().catch(() => null);
+        setError(data?.error ?? CONTACT_FALLBACK_ERROR);
+        setStatus("idle");
+      }
+    } finally {
+      sendingRef.current = false;
     }
   }
 

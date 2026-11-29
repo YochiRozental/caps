@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { sendCancellationRequest } from "@/lib/notifications";
 import { isJsonRequest, isSameOriginRequest } from "@/lib/same-origin";
 import { CANCEL_TRANSACTION_TYPES } from "@/lib/cancel-request";
+import { checkPublicForm } from "@/lib/form-guard";
 
 /**
  * טופס "ביטול עסקה" הציבורי. פתוח גם למשתמש שאינו מחובר. מעביר את הבקשה להנהלה בדוא"ל ומחזיר לפונה מספר פנייה ומועד
@@ -20,6 +21,8 @@ const schema = z.object({
   reason: z.string().trim().max(1000, "הטקסט ארוך מדי").optional(),
   // שדה פיתיון נגד בוטים - משתמש אמיתי לא ימלא אותו
   website: z.string().optional(),
+  // רגע פתיחת הטופס בדפדפן (הגנה מפני שליחה אוטומטית מהירה)
+  startedAt: z.number().optional(),
 });
 
 export async function POST(request: Request) {
@@ -30,17 +33,19 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "נתונים לא תקינים" }, { status: 400 });
   }
-  const { website, ...data } = parsed.data;
+  const { website, startedAt, ...data } = parsed.data;
+  const guard = checkPublicForm(request, { form: "cancel-request", honeypot: website, startedAt });
+  if (!guard.ok && !guard.bot) return NextResponse.json({ error: guard.error }, { status: guard.status });
   const receivedAt = new Date();
   const reference = `C-${receivedAt.toISOString().slice(0, 10).replace(/-/g, "")}-${randomBytes(3).toString("hex").toUpperCase()}`;
-  if (website) return NextResponse.json({ reference, receivedAt: receivedAt.toISOString() });
+  if (!guard.ok) return NextResponse.json({ reference, receivedAt: receivedAt.toISOString() });
 
   // זיהוי משתמש מחובר הוא תוספת בלבד: כשל בו לא מונע מסירת בקשת ביטול
   const session = await Promise.resolve()
     .then(() => auth())
     .catch(() => null);
   try {
-    await sendCancellationRequest({
+    const { messageId } = await sendCancellationRequest({
       ...data,
       email: data.email || undefined,
       reason: data.reason || undefined,
@@ -48,6 +53,8 @@ export async function POST(request: Request) {
       receivedAt,
       account: session?.user?.id ? { userId: session.user.id, email: session.user.email } : undefined,
     });
+    // לאיתור הפנייה: מספר הפנייה מופיע בנושא המייל ובשורה הזו ביומן השרת (בלי פרטים אישיים)
+    console.info(`[cancel-request] sent ${reference} at ${receivedAt.toISOString()} message ${messageId ?? "(no id)"}`);
   } catch (error) {
     console.error("[cancel-request] failed to send:", error);
     return NextResponse.json(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui";
 import { PrivacyCollectionNotice } from "@/components/legal/legal-text";
 import { LEGAL_NOTICES } from "@/content/legal/notices";
@@ -14,25 +14,36 @@ export function CancelRequestForm({ defaults }: { defaults: { name: string; phon
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // מניעת שליחה כפולה ורגע פתיחת הטופס (הגנה מפני שליחה אוטומטית)
+  const sendingRef = useRef(false);
+  const startedAtRef = useRef(0);
+  useEffect(() => {
+    startedAtRef.current = Date.now();
+  }, []);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm({ ...form, [k]: e.target.value });
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setError(null);
     setBusy(true);
     try {
       const res = await fetch("/api/cancel-request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, startedAt: startedAtRef.current }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) setError(data.error ?? "שליחת הבקשה נכשלה. ניתן למסור את הודעת הביטול בטלפון, בוואטסאפ או בדוא\"ל.");
-      else setReceipt({ reference: data.reference, receivedAt: data.receivedAt });
+      // מספר פנייה ומועד מסירה מוצגים רק אחרי שהשרת אישר שהבקשה נשלחה
+      else if (data.reference && data.receivedAt) setReceipt({ reference: data.reference, receivedAt: data.receivedAt });
+      else setError("שליחת הבקשה נכשלה. ניתן למסור את הודעת הביטול בטלפון, בוואטסאפ או בדוא\"ל.");
     } catch {
       setError("שליחת הבקשה נכשלה. ניתן למסור את הודעת הביטול בטלפון, בוואטסאפ או בדוא\"ל.");
     } finally {
+      sendingRef.current = false;
       setBusy(false);
     }
   }
