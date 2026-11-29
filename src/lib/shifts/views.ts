@@ -2,6 +2,7 @@ import type { PrismaClient, Prisma } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { billingDueDates, billingMonths } from "@/lib/shifts/calendar";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
+import { sessions12ViewOf, type Sessions12View } from "@/lib/shifts/sessions12";
 
 /** תצוגות משמרות ללקוח ולמנהל. כל החישובים (סכומים, ספירות, מועדים) בשרת; הדפדפן רק מציג. תצוגת לקוח מוגבלת למשתמש עצמו */
 
@@ -130,6 +131,10 @@ export interface ShiftView {
   nextCharge: { month: string; dueDate: string | null; amountAgorot: number } | null;
   requests: ShiftRequestView[];
   openRequest: ShiftRequestView | null;
+  /** מודל הססיה. SESSIONS_12 = המודל המאושר (12 מפגשים, 3 קבוצות תשלום) */
+  sessionModel: string;
+  /** פירוט מודל 12 המפגשים: נוצלו/נותרו, מועדים, דחיות, קבוצות ותשלום הבא. null במודל הישן */
+  sessions: Sessions12View | null;
 }
 
 type ShiftWithAll = Prisma.ShiftGetPayload<{ include: { room: true; occurrences: true; charges: true; requests: true } }>;
@@ -159,13 +164,15 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
   const today = jerusalemTodayIso(now);
   const dueDates = billingDueDates(shift.startDate);
 
-  const months: ShiftMonthView[] = billingMonths(shift.startDate).map((month, index) => {
+  const v2 = shift.sessionModel === "SESSIONS_12";
+  const monthKeys = v2 ? ["S1", "S2", "S3"] : billingMonths(shift.startDate);
+  const months: ShiftMonthView[] = monthKeys.map((month, index) => {
     const occ = scheduled.filter((o) => o.month === month);
     const charge = shift.charges.find((c) => c.month === month);
     return {
       month,
       // החיוב הראשון נקבע בעת ההזמנה (שורת החיוב), והשני והשלישי לפי תאריך ההתחלה
-      dueDate: shift.monthlyPriceAgorot > 0 ? charge?.dueDate ?? dueDates[index] : null,
+      dueDate: v2 ? charge?.dueDate ?? null : shift.monthlyPriceAgorot > 0 ? charge?.dueDate ?? dueDates[index] : null,
       count: occ.length,
       // משמרת עם מחיר חודשי קבוע: תמיד הסכום הקבוע. משמרת ישנה: סכום המופעים
       amountAgorot: shift.monthlyPriceAgorot > 0 ? shift.monthlyPriceAgorot : occ.reduce((n, o) => n + o.priceAgorot, 0),
@@ -178,7 +185,7 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
     };
   });
   // החיוב הבא: הראשון שטרם שולם ושמועדו עוד לא עבר (או הגיע היום)
-  const next = shift.status === "ACTIVE" ? months.find((m) => m.chargeStatus !== "PAID" && m.chargeStatus !== "WAIVED" && (m.dueDate ?? `${m.month}-01`) >= today) : undefined;
+  const next = shift.status === "ACTIVE" ? months.find((m) => m.chargeStatus !== "PAID" && m.chargeStatus !== "WAIVED" && (v2 || (m.dueDate ?? `${m.month}-01`) >= today)) : undefined;
   const makeups = shift.occurrences
     .filter((o) => o.makeupStatus !== null)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -230,6 +237,8 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
     nextCharge: next ? { month: next.month, dueDate: next.dueDate, amountAgorot: next.amountAgorot } : null,
     requests,
     openRequest: requests.find((r) => r.status === "PENDING") ?? null,
+    sessionModel: shift.sessionModel,
+    sessions: v2 ? sessions12ViewOf(shift, shift.occurrences, shift.charges, now) : null,
   };
 }
 

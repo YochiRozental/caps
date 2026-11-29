@@ -137,7 +137,8 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
   type Over = Partial<Parameters<typeof svc.createShift>[0]>;
   /** יצירה ע"י מנהל (הדרך היחידה ליצור משמרת): תשלום ידני, אין חיוב אוטומטי. היום נגזר מתאריך ההתחלה (ברירת מחדל: שני 15.2) */
   const create = (userId: string, over: Over = {}) =>
-    svc.createShift({ userId, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW, ...over });
+    // ססיות המודל הישן (שלושה חודשים): רגרסיה לססיות שקיימות עד ההמרה. המודל החדש נבדק ב-sessions12.test.ts
+    svc.createShift({ userId, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW, legacyModel: true, ...over });
   /** מנהל מתעד שהתשלום של תקופה התקבל (בסכום המדויק, בתאריך המועד) */
   async function pay(shiftId: string, month: string) {
     const charge = await chargeOf(shiftId, month);

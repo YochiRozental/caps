@@ -760,6 +760,15 @@ model Shift {
   resumedById    String?
   cancelledAt    DateTime?
   cancelReason   String?
+  /// מודל הססיה: SESSIONS_12 (המודל המאושר: 12 מפגשים זכאים בשלוש קבוצות של 4, שלושה תשלומים מראש) או MONTHS_3
+  /// (מודל ישן של שלושה חודשים קלנדריים; נשאר רק עד ההמרה). קבוצות התשלום ב-SESSIONS_12 הן ShiftCharge.month = S1..S3
+  sessionModel   String        @default("MONTHS_3")
+  sessionsTotal  Int           @default(12)
+  /// חידוש: הססיה הקודמת שממנה נוצרה תקופה זו (באישור מפורש)
+  renewedFromShiftId String?
+  /// המרה מהמודל הישן: מועד ותיעוד (או סיבת העברה לבדיקה ידנית)
+  convertedAt    DateTime?
+  conversionNote String?
   occurrences    ShiftOccurrence[]
   charges        ShiftCharge[]
   requests       ShiftChangeRequest[]
@@ -801,6 +810,14 @@ model ShiftOccurrence {
   makeupNote    String?
   makeupUpdatedAt DateTime?
   makeupUpdatedById String?
+  /// SESSIONS_12: מספר המפגש הזכאי (1..12). null = מועד שנדחה (חג), בוטל, או היעדרות מוצדקת
+  sessionNumber Int?
+  /// REGULAR | REPLACEMENT (מפגש חלופי במקום מפגש שבוטל ע"י הקפסולה / היעדרות מוצדקת)
+  kind          String                @default("REGULAR")
+  /// נוכחות שתועדה ע"י מנהל: ATTENDED | ABSENT (נחשב כמנוצל) | ABSENT_EXCUSED (חריג מנהל: אינו נחשב, מתואם חלופי)
+  attendance    String?
+  attendanceById String?
+  attendanceAt  DateTime?
   /// הזיכוי (Credit) שניתן בדקות על המפגש שבוטל: משך המפגש המלא. זיכוי אחד לכל היותר, ויתרתו מנוהלת במנגנון היתרות הקיים
   makeupCreditId String? @unique
   createdAt     DateTime              @default(now())

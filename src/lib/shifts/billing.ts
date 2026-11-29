@@ -116,7 +116,8 @@ export async function runMonthlyShiftBilling(params: { trigger: string; now?: Da
     // 4) סיום: משמרת שתקופתה חלפה וכל חודשיה שולמו/אופסו
     const finished = await db.shift.findMany({ where: { status: "ACTIVE", endDate: { lt: todayIso } }, include: { charges: true } });
     for (const shift of finished) {
-      const months = billingMonths(shift.startDate);
+      // מודל 12 המפגשים: שלוש קבוצות התשלום S1..S3. מודל ישן: שלושת החודשים
+      const months = shift.sessionModel === "SESSIONS_12" ? ["S1", "S2", "S3"] : billingMonths(shift.startDate);
       const settled = months.every((m) => {
         const c = shift.charges.find((x) => x.month === m);
         return c && (c.status === "PAID" || c.status === "WAIVED");

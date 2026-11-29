@@ -80,6 +80,8 @@ export function suspensionText(reason: string | null | undefined): string {
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 export function monthLabel(month: string): string {
+  // מודל 12 המפגשים: קבוצות תשלום S1..S3 (4 מפגשים לכל תשלום)
+  if (/^S[1-9]$/.test(month)) return `תשלום ${month.slice(1)} (מפגשים ${(Number(month.slice(1)) - 1) * 4 + 1}-${Number(month.slice(1)) * 4})`;
   const [y, m] = month.split("-").map(Number);
   return y && m ? `${MONTHS[m - 1]} ${y}` : month;
 }

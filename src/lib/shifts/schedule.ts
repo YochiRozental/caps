@@ -21,6 +21,8 @@ import {
   SHIFT_WEEKDAYS,
 } from "@/lib/shifts/calendar";
 import { requireActiveWindow } from "@/lib/shifts/windows-db";
+import { groupKey, planSessions12, SESSIONS_MODEL } from "@/lib/shifts/sessions12";
+import { addDays as addDaysIso } from "@/lib/shifts/calendar";
 import { windowPriceFor, type ShiftWindowDef } from "@/lib/shifts/windows";
 import { abortPendingShift, grantMakeupCredits } from "@/lib/shifts/billing";
 import { writeAudit } from "@/lib/finance/audit";
@@ -42,8 +44,10 @@ export interface PlannedOccurrence {
   startTime: Date;
   endTime: Date;
   priceAgorot: number;
-  /** יום שנסגר במפורש ע"י ההנהלה: המופע מדולג והלקוח זכאי לשעה חלופית (אין החזר כספי) */
+  /** יום שנסגר במפורש ע"י ההנהלה (חג): במודל 12 המפגשים המועד נדחה ואינו נספר */
   skipReason?: string;
+  /** מודל 12 המפגשים: מספר המפגש הזכאי (1..12) */
+  sessionNumber?: number;
 }
 
 export interface ShiftPlan {
@@ -74,15 +78,35 @@ export interface PlanInput {
    * מפורש למשבצת אחרת ממשיך לתמחר לפי המחיר שהלקוח כבר התחייב אליו, גם אם מחיר המשבצת עצמה נערך מאז.
    */
   priceOverrideAgorot?: number;
+  /**
+   * פנימי בלבד (לא נחשף בשום נתיב): תכנון לפי המודל הישן של שלושה חודשים קלנדריים, לבדיקות הרגרסיה של ססיות ישנות
+   * שעדיין לא הומרו. כל ססיה חדשה באתר נוצרת במודל 12 המפגשים.
+   */
+  legacyModel?: boolean;
 }
 
-/** תכנון הלוח של משמרת חדשה: מאמת את הקלט, ומתכנן מתאריך ההתחלה ועד סוף שלושת החודשים. לא כולל זמינות החדר (ראו findRoomConflicts) */
+/**
+ * תכנון ססיה חדשה במודל המאושר: 12 מפגשים זכאים מתאריך ההתחלה, בשלוש קבוצות של 4 ושלושה תשלומים קבועים מראש.
+ * התשלום הראשון היום (באישור), השני והשלישי במועד המפגש הראשון בקבוצתם. חג נדחה ומאריך את הססיה. לא כולל זמינות החדר.
+ */
 export async function buildPlan(input: PlanInput, db: PrismaClient = defaultDb): Promise<ShiftPlan> {
   const { startDate, now = new Date() } = input;
-  const startError = validateStartDate(startDate, jerusalemTodayIso(now));
+  const today = jerusalemTodayIso(now);
+  const startError = validateStartDate(startDate, today);
   if (startError) throw new ShiftError(startError, "INVALID");
-  const planned = await planOccurrences({ ...input, from: startDate, to: shiftEndDate(startDate), startDate }, db);
-  return { ...summarize(planned.occurrences, startDate, planned.window, jerusalemTodayIso(now)), conflicts: planned.conflicts };
+  if (input.legacyModel) {
+    const legacy = await planOccurrences({ ...input, from: startDate, to: shiftEndDate(startDate), startDate }, db);
+    return { ...summarize(legacy.occurrences, startDate, legacy.window, today), conflicts: legacy.conflicts };
+  }
+  const planned = await planSessions12({ userId: input.userId, roomKey: input.roomKey, weekday: input.weekday, windowId: input.windowId, from: startDate, allowInactiveWindow: input.allowInactiveWindow, priceOverrideAgorot: input.priceOverrideAgorot }, db);
+  const price = planned.window.monthlyPriceAgorot;
+  const occurrences: PlannedOccurrence[] = planned.occurrences.map((o) => ({ date: o.date, month: o.month, startTime: o.startTime, endTime: o.endTime, priceAgorot: o.priceAgorot, skipReason: o.skipReason, sessionNumber: o.sessionNumber }));
+  const live = occurrences.filter((o) => !o.skipReason);
+  const months = [1, 2, 3].map((g) => {
+    const dates = live.filter((o) => o.month === groupKey(g));
+    return { month: groupKey(g), dueDate: g === 1 ? today : dates[0].date, count: dates.length, amountAgorot: price, isFirst: g === 1 };
+  });
+  return { occurrences, conflicts: planned.conflicts, startDate, endDate: planned.endDate, monthlyPriceAgorot: price, months, firstChargeAgorot: price, totalAgorot: price * months.length };
 }
 
 /**
@@ -235,7 +259,7 @@ export function shiftWeekdayForStart(startDate: string, requested?: number): num
 }
 
 export async function createShift(
-  params: Omit<PlanInput, "weekday"> & { weekday?: number; clientKey: string; createdById: string; db?: PrismaClient }
+  params: Omit<PlanInput, "weekday"> & { weekday?: number; clientKey: string; createdById: string; renewedFromShiftId?: string; db?: PrismaClient }
 ): Promise<CreateShiftResult> {
   const { userId, roomKey, windowId, startDate, clientKey, createdById, now = new Date(), db = defaultDb } = params;
   const weekday = shiftWeekdayForStart(startDate, params.weekday);
@@ -256,7 +280,8 @@ export async function createShift(
   const openShifts = await db.shift.count({ where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } } });
   if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError("הגעת למספר המשמרות המרבי", "CONFLICT");
 
-  const plan = await buildPlan({ userId, roomKey, weekday, windowId, startDate, now }, db);
+  const legacyModel = params.legacyModel === true;
+  const plan = await buildPlan({ userId, roomKey, weekday, windowId, startDate, now, legacyModel }, db);
   if (plan.conflicts.length > 0) throw new ShiftError("לא ניתן ליצור את המשמרת בגלל התנגשויות", "CONFLICT", { conflicts: plan.conflicts });
 
   const room = await db.room.findUniqueOrThrow({ where: { key: roomKey } });
@@ -286,6 +311,9 @@ export async function createShift(
           status: "ACTIVE",
           occurrencePriceAgorot: Math.round(plan.monthlyPriceAgorot / 4),
           monthlyPriceAgorot: plan.monthlyPriceAgorot,
+          sessionModel: legacyModel ? "MONTHS_3" : SESSIONS_MODEL,
+          sessionsTotal: 12,
+          renewedFromShiftId: params.renewedFromShiftId ?? null,
           idempotencyKey,
           createdById,
         },
@@ -308,7 +336,8 @@ export async function createShift(
               priceAgorot: occ.priceAgorot,
               status: "SKIPPED_CLOSED_DAY",
               statusNote: occ.skipReason,
-              makeupStatus: "OWED",
+              // מודל ישן: זכאות לשעה חלופית. מודל 12 המפגשים: המועד נדחה והססיה מתארכת (בלי זיכוי)
+              ...(legacyModel ? { makeupStatus: "OWED" as const } : {}),
             },
           });
           continue;
@@ -317,7 +346,7 @@ export async function createShift(
           data: { userId, roomId: room.id, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "משמרת קבועה" },
         });
         await tx.shiftOccurrence.create({
-          data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id },
+          data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, sessionNumber: occ.sessionNumber ?? null },
         });
       }
       return shift.id;
@@ -340,4 +369,21 @@ export async function createShift(
   await writeAudit(db, { action: "shift.create_manual", adminId: createdById, userId, entityType: "Shift", entityId: shiftId, outcome: "ok", after: { monthlyPriceAgorot: plan.monthlyPriceAgorot, startDate, windowId, weekday } });
   await grantMakeupCredits(db, now, { shiftId });
   return { status: "ACTIVE", shiftId, firstChargeAgorot: plan.firstChargeAgorot };
+}
+
+// ───────────────────────────── חידוש ─────────────────────────────
+
+/**
+ * חידוש ססיה לתקופה נוספת: רק באישור מפורש של מנהל (confirm), באותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה הנוכחית
+ * (או מתאריך שהמנהל בחר), במחיר הנוכחי של המשבצת. אין חידוש אוטומטי. אידמפוטנטי לפי clientKey (כמו יצירה).
+ */
+export async function renewShift(params: { shiftId: string; adminId: string; clientKey: string; confirm: unknown; startDate?: string; now?: Date; db?: PrismaClient }) {
+  const { shiftId, adminId, clientKey, now = new Date(), db = defaultDb } = params;
+  if (params.confirm !== true) throw new ShiftError("חידוש ססיה דורש אישור מפורש", "INVALID");
+  const shift = await db.shift.findUnique({ where: { id: shiftId }, include: { room: true } });
+  if (!shift) throw new ShiftError("הססיה לא נמצאה", "NOT_FOUND");
+  if (shift.status === "CANCELLED") throw new ShiftError("ססיה שבוטלה אינה ניתנת לחידוש", "CONFLICT");
+  let startDate = params.startDate ?? addDaysIso(shift.endDate, 7);
+  if (!params.startDate) while (weekdayOf(startDate) !== shift.weekday) startDate = addDaysIso(startDate, 1);
+  return createShift({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, weekday: shift.weekday, clientKey, createdById: adminId, renewedFromShiftId: shift.id, now, db });
 }

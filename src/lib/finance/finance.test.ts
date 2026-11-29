@@ -1737,6 +1737,7 @@ describe(
       });
       const NOW = new Date("2027-02-15T09:00:00Z");
       const res = await shiftSvc.createShift({
+        legacyModel: true,
         userId: ids.a,
         roomKey: "ROOM3",
         weekday: 1,
@@ -1846,6 +1847,7 @@ describe(
         data: { canBookShifts: true },
       });
       const manual = await shiftSvc.createShift({
+        legacyModel: true,
         userId: ids.b,
         roomKey: "ROOM4",
         weekday: 1,

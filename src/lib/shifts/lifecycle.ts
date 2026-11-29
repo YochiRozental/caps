@@ -12,6 +12,7 @@ import {
   parseIso,
   periodKeyOf,
   SHIFT_WEEKDAYS,
+  weekdayOf,
 } from "@/lib/shifts/calendar";
 import { windowPriceFor } from "@/lib/shifts/windows";
 import { requireActiveWindow } from "@/lib/shifts/windows-db";
@@ -21,6 +22,7 @@ import { lockUserBalances } from "@/lib/payments/shared";
 import { BookingError } from "@/lib/booking-error";
 import type { RoomKey } from "@/generated/prisma/client";
 import { ShiftError } from "@/lib/shifts/errors";
+import { extendSessions12, planSessions12, rebalanceSessions12, SESSIONS_MODEL } from "@/lib/shifts/sessions12";
 import { MAX_NOTE_LENGTH, MAX_REASON_LENGTH } from "@/lib/shifts/policy";
 import { abortPendingShift, findRoomConflicts, planOccurrences } from "@/lib/shifts/schedule";
 import { isUniqueViolation } from "@/lib/payments/shared";
@@ -215,9 +217,23 @@ export async function applyDayClosure(params: { date: string; adminId: string; n
 
   const live = await db.shiftOccurrence.findMany({
     where: { date, status: "SCHEDULED", shift: { status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } } },
+    include: { shift: { select: { sessionModel: true } } },
   });
   let skipped = 0;
-  for (const occ of live) {
+  // מודל 12 המפגשים: חג/סגירה = המועד נדחה (אינו נספר כמפגש שנוצל) והססיה מתארכת בשבוע, בלי זיכוי ובלי תוספת מחיר
+  for (const occ of live.filter((o) => o.shift.sessionModel === SESSIONS_MODEL)) {
+    const postponed = await db.$transaction(async (tx) => {
+      const { count } = await tx.shiftOccurrence.updateMany({ where: { id: occ.id, status: "SCHEDULED" }, data: { status: "SKIPPED_CLOSED_DAY", statusNote: `closed_day:${date}` } });
+      if (count === 1 && occ.appointmentId) await tx.appointment.updateMany({ where: { id: occ.appointmentId, status: "CONFIRMED" }, data: { status: "CANCELLED" } });
+      if (count === 1) await rebalanceSessions12(tx, occ.shiftId);
+      return count === 1;
+    });
+    if (postponed) {
+      skipped++;
+      await extendSessions12({ shiftId: occ.shiftId, reason: `closed_day:${date}`, adminId, now, db, postponedOccurrenceId: occ.id });
+    }
+  }
+  for (const occ of live.filter((o) => o.shift.sessionModel !== SESSIONS_MODEL)) {
     await db.$transaction(async (tx) => {
       const { count } = await tx.shiftOccurrence.updateMany({
         where: { id: occ.id, status: "SCHEDULED" },
@@ -496,6 +512,9 @@ export async function decideShiftRequest(params: {
     return { requestId, status: "APPROVED", appliedFrom: from, cancelledOccurrences: cancelled, adjust };
   }
 
+  // CHANGE במודל 12 המפגשים: המפגשים העתידיים מועברים לחדר/יום/שעה החדשים באותו מספר, והקבוצות והתשלומים מתעדכנים
+  if (shift.sessionModel === SESSIONS_MODEL) return changeSessions12({ request, shift, from, future, adminId, decisionNote, now, db });
+
   // CHANGE
   // לא משנים חודש שכבר חויב: מחיר/כמות המופעים בו כבר נגבו. שינוי בחודש כזה מחייב ביטול מפורש עם החזר, לא שינוי שקט
   if (shift.charges.some((c) => c.status === "PAID" && c.month >= periodKeyOf(shift.startDate, from))) {
@@ -574,4 +593,68 @@ export async function decideShiftRequest(params: {
 
   await grantMakeupCredits(db, now, { shiftId: shift.id });
   return { requestId, status: "APPROVED", appliedFrom: from, cancelledOccurrences: future.length, createdOccurrences: created };
+}
+
+/**
+ * שינוי חדר/יום/שעה לססיה במודל 12 המפגשים (באישור מנהל ובהתאם לזמינות): אותו מספר מפגשים עתידיים נקבע מחדש מהתאריך
+ * שנבחר, בבדיקת התנגשויות תחת נעילת החדר. מחיר שסוכם נשמר, אלא אם הבקשה כוללת מעבר מפורש למשבצת אחרת או לסוג חדר
+ * אחר (סדנאות / 1+2) — אז תשלומים שטרם שולמו מתעדכנים למחיר החל. תשלום ששולם אינו משתנה.
+ */
+async function changeSessions12(p: {
+  request: { id: string; proposedRoomKey: string | null; proposedWeekday: number | null; proposedWindowId: string | null };
+  shift: { id: string; userId: string; weekday: number; windowId: string; monthlyPriceAgorot: number; room: { key: string } };
+  from: string;
+  future: ShiftOccurrence[];
+  adminId: string;
+  decisionNote: string | null;
+  now: Date;
+  db: PrismaClient;
+}): Promise<DecisionResult> {
+  const { request, shift, from, future, adminId, decisionNote, now, db } = p;
+  const newRoomKey = (request.proposedRoomKey ?? shift.room.key) as RoomKey;
+  const newWeekday = request.proposedWeekday ?? shift.weekday;
+  const newWindow = request.proposedWindowId ?? shift.windowId;
+  if (newRoomKey === shift.room.key && newWeekday === shift.weekday && newWindow === shift.windowId) throw new ShiftError("הבקשה אינה משנה דבר", "INVALID");
+  const windowDef = await requireActiveWindow(newWindow, db, { allowInactive: newWindow === shift.windowId });
+  const priceClass = (k: string) => (k === "WORKSHOP" ? "W" : k === "ROOM1_2" ? "C" : "R");
+  const repriced = request.proposedWindowId !== null || priceClass(newRoomKey) !== priceClass(shift.room.key);
+  const price = repriced ? windowPriceFor(windowDef, newRoomKey) : shift.monthlyPriceAgorot;
+  const remaining = future.filter((o) => o.sessionNumber !== null).length;
+  let startFrom = from;
+  while (weekdayOf(startFrom) !== newWeekday) startFrom = addDays(startFrom, 1);
+  const planned = remaining > 0
+    ? await planSessions12({ userId: shift.userId, roomKey: newRoomKey, weekday: newWeekday, windowId: newWindow, from: startFrom, count: remaining, allowInactiveWindow: newWindow === shift.windowId, priceOverrideAgorot: price }, db)
+    : { occurrences: [], conflicts: [] };
+  if (planned.conflicts.length > 0) throw new ShiftError("לא ניתן להחיל את השינוי בגלל התנגשויות", "CONFLICT", { conflicts: planned.conflicts });
+  const newRoom = await db.room.findUniqueOrThrow({ where: { key: newRoomKey } });
+
+  const created = await db.$transaction(async (tx) => {
+    await lockRoomZone(tx, newRoomKey);
+    const claimed = await tx.shiftChangeRequest.updateMany({ where: { id: request.id, status: "PENDING" }, data: { status: "APPROVED", decidedAt: now, decidedById: adminId, decisionNote, appliedFrom: from } });
+    if (claimed.count === 0) throw new ShiftError("הבקשה כבר טופלה", "CONFLICT");
+    await tx.appointment.updateMany({ where: { id: { in: future.map((o) => o.appointmentId).filter((x): x is string => !!x) }, status: "CONFIRMED" }, data: { status: "CANCELLED" } });
+    await tx.shiftOccurrence.updateMany({ where: { id: { in: future.map((o) => o.id) } }, data: { status: "CANCELLED", statusNote: "replaced_by_change_request", sessionNumber: null } });
+    const conflicts = await findRoomConflicts(tx, newRoomKey, planned.occurrences, now);
+    if (conflicts.length > 0) throw new ShiftError("החדר תפוס באחד או יותר מהמפגשים החדשים", "CONFLICT", { conflicts });
+    let n = 0;
+    for (const occ of planned.occurrences) {
+      const existing = await tx.shiftOccurrence.findUnique({ where: { shiftId_date: { shiftId: shift.id, date: occ.date } } });
+      if (existing && existing.status === "SCHEDULED") continue;
+      if (occ.skipReason) {
+        if (!existing) await tx.shiftOccurrence.create({ data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: 0, status: "SKIPPED_CLOSED_DAY", statusNote: occ.skipReason } });
+        continue;
+      }
+      const appointment = await tx.appointment.create({ data: { userId: shift.userId, roomId: newRoom.id, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "ססיה קבועה" } });
+      const data = { startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, status: "SCHEDULED" as const, statusNote: "changed_by_request", refundedAgorot: 0, month: occ.month };
+      if (existing) await tx.shiftOccurrence.update({ where: { id: existing.id }, data });
+      else await tx.shiftOccurrence.create({ data: { shiftId: shift.id, date: occ.date, ...data } });
+      n++;
+    }
+    await tx.shift.update({ where: { id: shift.id }, data: { roomId: newRoom.id, weekday: newWeekday, windowId: newWindow, occurrencePriceAgorot: Math.round(price / 4), monthlyPriceAgorot: price } });
+    if (repriced) await tx.shiftCharge.updateMany({ where: { shiftId: shift.id, status: { in: ["PENDING", "FAILED"] } }, data: { amountAgorot: price } });
+    await rebalanceSessions12(tx, shift.id);
+    await writeAudit(tx, { action: "shift.change_applied", adminId, userId: shift.userId, entityType: "Shift", entityId: shift.id, outcome: "ok", reason: decisionNote, after: { roomKey: newRoomKey, weekday: newWeekday, windowId: newWindow, from, sessionsMoved: n, priceAgorot: price } });
+    return n;
+  });
+  return { requestId: request.id, status: "APPROVED", appliedFrom: from, cancelledOccurrences: future.length, createdOccurrences: created };
 }
