@@ -6,6 +6,7 @@ import { HoursCenter } from "@/components/payments/hours-center";
 import { getFlowProvider } from "@/lib/payments/flow";
 import { isPackagePingAvailable } from "@/lib/payments/make-diagnostics";
 import { packageSavingsAgorot } from "@/lib/payments/pricing";
+import { isOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import { getRegularPricing, hourlyAgorotFor, packageOptionsFor } from "@/lib/payments/pricing-db";
 
 /**
@@ -27,8 +28,10 @@ export default async function HoursPage() {
   if (!user) redirect("/login");
 
   const pricing = await getRegularPricing();
+  const provider = getFlowProvider();
+  // מוצגות לרכישה רק כרטיסיות שבהיקף התשלום המקוון (בהשקה: כרטיסייה רגילה של 5 שעות). השרת אוכף שוב בכל רכישה
   const packages = [false, true].flatMap((workshop) =>
-    packageOptionsFor(pricing, workshop).map((p) => ({
+    packageOptionsFor(pricing, workshop).filter((p) => !provider || isOnlinePackageAllowed(provider, p.hours, workshop)).map((p) => ({
       ...p,
       workshop,
       savingsAgorot: packageSavingsAgorot(p, hourlyAgorotFor(pricing, workshop ? "WORKSHOP" : "ROOM1")),

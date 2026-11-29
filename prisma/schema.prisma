@@ -249,6 +249,11 @@ model Payment {
   anomalies         PaymentAnomaly[]
   failureCode       String?
   paidAt            DateTime?
+  /// תשלום ידני (provider = "manual", ללא עסקת Grow): אמצעי (CASH | BANK_TRANSFER), מועד הקבלה (YYYY-MM-DD), אסמכתה ומנהל
+  manualMethod      String?
+  manualPaidOn      String?
+  manualReference   String?
+  manualRecordedById String?
   attempts          PaymentAttempt[]
   refunds           Refund[]
   createdAt         DateTime           @default(now())
@@ -361,10 +366,50 @@ model HoursPackage {
   /// התשלום שרכש את החבילה
   paymentId        String?        @unique
   payment          Payment?       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// תמונת מצב של מחיר שעה רגילה (לפי סוג החלל) במועד הרכישה, לחישוב החזר על ניצול חלקי. null = כרטיסייה ישנה ללא נתון
+  regularHourlyAgorotAtPurchase Int?
+  /// כרטיסייה שנוצרה מהעברת יתרה: כרטיסיית המקור (התשלום והבעלות עליו נשארים במקור; כאן paymentId = null)
+  transferredFromPackageId String?
   usages           PackageUsage[]
   cancellationRequests PackageCancellationRequest[]
+  adjustments      PackageAdjustment[]
 
   @@index([userId, expiresAt])
+  @@index([transferredFromPackageId])
+}
+
+/// היסטוריית פעולות מנהל על כרטיסייה (נוספות בלבד): הארכת תוקף, העברת יתרה, הפעלה ידנית, ביטול עם החזר
+model PackageAdjustment {
+  id                   String       @id @default(cuid())
+  packageId            String
+  package              HoursPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  /// EXTEND | TRANSFER_OUT | TRANSFER_IN | MANUAL_ACTIVATION | CANCEL_REFUND
+  kind                 String
+  adminId              String
+  reason               String
+  previousExpiresAt    DateTime?
+  newExpiresAt         DateTime?
+  minutes              Int?
+  counterpartPackageId String?
+  counterpartUserId    String?
+  /// מפתח אידמפוטנטיות (העברה/הפעלה): בקשה חוזרת לא מבצעת פעמיים
+  idempotencyKey       String?      @unique
+  createdAt            DateTime     @default(now())
+
+  @@index([packageId, createdAt])
+}
+
+/// תיעוד החזר שבוצע ידנית במערכת Grow (Make אינו תומך בהחזרים): סכום, מועד ואסמכתה. אחד לכל החזר
+model ManualRefundRecord {
+  id           String   @id @default(cuid())
+  refundId     String   @unique
+  amountAgorot Int
+  /// YYYY-MM-DD: מועד ביצוע ההחזר בפועל ב-Grow
+  refundedOn   String
+  reference    String
+  adminId      String
+  note         String?
+  createdAt    DateTime @default(now())
 }
 
 enum CancellationRequestStatus {

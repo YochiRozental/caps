@@ -27,6 +27,7 @@ const SUITES = {
   PACKAGES_TEST_DATABASE_URL: { db: "clinics_packages_test", files: ["src/lib/payments/packages.test.ts"] },
   AUTHZ_TEST_DATABASE_URL: { db: "clinics_authz_test", files: ["src/lib/payments/ivr-authorization.test.ts"] },
   FINANCE_TEST_DATABASE_URL: { db: "clinics_finance_test", files: ["src/lib/finance/finance.test.ts"] },
+  POLICY_TEST_DATABASE_URL: { db: "clinics_policy_test", files: ["src/lib/finance/policy.test.ts"] },
   SHIFTS_TEST_DATABASE_URL: { db: "clinics_shifts_test", files: ["src/lib/shifts/shifts.test.ts"] },
   GOOGLE_TEST_DATABASE_URL: { db: "clinics_google_test", files: ["src/lib/google-auth.test.ts"] },
   PIN_TEST_DATABASE_URL: { db: "clinics_pin_test", files: ["src/lib/ivr-pin/ivr-pin.test.ts"] },

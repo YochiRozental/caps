@@ -5,6 +5,7 @@ import { isWorkshopRoom, regularPriceAgorot, splitBookingPrice, trialDiscountAgo
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
+import { assertOnlineBookingPaymentAllowed } from "@/lib/payments/online-scope";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import type { BookingSource, Payment, RoomKey } from "@/generated/prisma/client";
 import {
@@ -198,6 +199,8 @@ export async function startBookingPayment(params: {
   // מסתירים קיום הזמנה של אחרים
   if (!appt || appt.userId !== userId) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
   assertActiveHold(appt, now);
+  // היקף ההשקה: אין תשלום מקוון בכסף על הזמנה (ראו online-scope.ts)
+  assertOnlineBookingPaymentAllowed(provider);
 
   const plan = await planFor(appt, userId, now, useBalance);
   if (plan.fullyCoveredByBalance) {

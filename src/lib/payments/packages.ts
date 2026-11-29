@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { findHoursPackage, packageExpiry, packageMinutes } from "@/lib/payments/pricing";
 import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db";
+import { assertOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/lib/payments/provider";
 import { recordPaymentAnomaly } from "@/lib/payments/anomalies";
 import { timeStep } from "@/lib/payments/timing";
@@ -54,6 +55,7 @@ export async function startPackagePurchase(params: {
   const pricing = await timeStep("db.pricing", () => getRegularPricing());
   const option = findHoursPackage(hours, packageOptionsFor(pricing, workshop));
   if (!option) throw new PaymentFlowError("חבילה לא קיימת", "INVALID");
+  assertOnlinePackageAllowed(provider, option.hours, workshop);
   if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError("מפתח הבקשה אינו תקין", "INVALID");
 
   const idempotencyKey = `package:${userId}:${clientKey}`;
@@ -285,6 +287,10 @@ export async function finalizePackagePayment(params: {
 
   await beforeApply?.();
 
+  // snapshot של מחיר השעה הרגילה (לפי סוג החלל) במועד הרכישה, לחישוב החזר עתידי על ניצול חלקי
+  const pricingNow = await getRegularPricing();
+  const hourlySnapshot = payment.packageWorkshop ? pricingNow.workshopHourlyAgorot : pricingNow.hourlyAgorot;
+
   try {
     const pkg = await prisma.$transaction(async (tx) => {
       await lockPaymentRow(tx, payment.id);
@@ -309,6 +315,7 @@ export async function finalizePackagePayment(params: {
           purchasedAt: now,
           expiresAt: packageExpiry(now),
           paymentId: payment.id,
+          regularHourlyAgorotAtPurchase: hourlySnapshot,
         },
       });
       return { id: created.id, created: true };
