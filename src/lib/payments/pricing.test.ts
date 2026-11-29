@@ -144,3 +144,15 @@ test("קפסולה 1+2: מחיר שעה כפול ממחיר חדר רגיל, מ�
   // שינוי מחיר במסד משפיע מיד גם על 1+2 (אין קבוע קשיח)
   assert.equal(hourlyAgorotFor({ ...p, hourlyAgorot: 8000 }, "ROOM1_2"), 16000);
 });
+
+test("קפסולה 1+2: שעת שכירות מנכה שעתיים מהיתרה, וססיה במחיר כפול; חדרים אחרים ללא שינוי", async () => {
+  const { balanceMinutesFor } = await import("@/lib/payments/pricing");
+  const { windowPriceFor } = await import("@/lib/shifts/windows");
+  assert.equal(balanceMinutesFor("ROOM1_2", 60), 120);
+  assert.equal(balanceMinutesFor("ROOM1", 60), 60);
+  assert.equal(balanceMinutesFor("WORKSHOP", 60), 60);
+  const w = { monthlyPriceAgorot: 48000, workshopMonthlyPriceAgorot: 96000 };
+  assert.equal(windowPriceFor(w, "ROOM1_2"), 96000);
+  assert.equal(windowPriceFor(w, "ROOM3"), 48000);
+  assert.equal(windowPriceFor(w, "WORKSHOP"), 96000);
+});

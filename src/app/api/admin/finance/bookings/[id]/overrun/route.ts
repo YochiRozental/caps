@@ -13,6 +13,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       charge: body.charge,
       confirm: body.confirm,
       expectedAmountAgorot: body.expectedAmountAgorot,
+      verifiedPriceAgorot: body.verifiedPriceAgorot,
       reason: body.reason,
     });
     return NextResponse.json(res);

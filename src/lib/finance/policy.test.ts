@@ -57,6 +57,7 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
   before(async () => {
     assertLocalTestDatabase(testUrl!);
     process.env.DATABASE_URL = testUrl;
+    process.env.POLICY_AUTO_DEBTS_ENABLED = "true";
     ({ prisma } = (await import("@/lib/prisma")) as { prisma: PrismaClient });
     charges = await import("@/lib/finance/booking-charges");
     cards = await import("@/lib/finance/package-admin");
@@ -81,7 +82,7 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     await prisma.user.deleteMany({ where: { name: { startsWith: "pol " } } });
     provider = new MockPaymentProvider(SECRET, new PrismaMockStore(prisma));
     const mk = async (k: string, extra: Record<string, unknown> = {}) => {
-      ids[k] = (await prisma.user.create({ data: { name: `pol ${k}`, email: `pol-${k}@test.local`, gender: "MALE", status: "APPROVED", trialDiscountUsedAt: new Date("2020-01-01"), ...extra } as never })).id;
+      ids[k] = (await prisma.user.create({ data: { name: `pol ${k}`, email: `pol-${k}@test.local`, gender: "MALE", status: "APPROVED", trialDiscountUsedAt: new Date("2020-01-01"), adultDeclaredAt: new Date("2020-01-01"), ...extra } as never })).id;
     };
     await mk("a");
     await mk("b");
@@ -104,9 +105,9 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     const startTime = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 7 + (k % 8)));
     return { startTime, endTime: new Date(startTime.getTime() + HOUR) };
   }
-  async function confirmedUnpaid(userId: string, roomKey: RoomKey = "ROOM3", s = slot()) {
+  async function confirmedUnpaid(userId: string, roomKey: RoomKey = "ROOM3", s = slot(), agreed: number | null = roomKey === "ROOM1_2" ? 15000 : 7500) {
     const room = await prisma.room.findUniqueOrThrow({ where: { key: roomKey } });
-    return prisma.appointment.create({ data: { userId, roomId: room.id, ...s, status: "CONFIRMED", source: "ADMIN" } });
+    return prisma.appointment.create({ data: { userId, roomId: room.id, ...s, status: "CONFIRMED", source: "ADMIN", agreedListPriceAgorot: agreed, agreedPriceAgorot: agreed } });
   }
   async function activePackage(userId: string, opts: { hours?: number; price?: number; minutesRemaining?: number; expiresAt?: Date; paid?: boolean; providerName?: string } = {}) {
     const hours = opts.hours ?? 5;
@@ -117,8 +118,8 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
       data: { userId, hours, pricePaidAgorot: opts.price ?? 30000, minutesTotal: hours * 60, minutesRemaining: opts.minutesRemaining ?? hours * 60, expiresAt: opts.expiresAt ?? new Date("2050-01-01T00:00:00Z"), paymentId: payment?.id },
     });
   }
-  async function balanceBooking(userId: string, s = slot()) {
-    const hold = await payBooking.holdRoom({ userId, roomKey: "ROOM4", ...s, source: "ADMIN" });
+  async function balanceBooking(userId: string, s = slot(), roomKey: RoomKey = "ROOM4") {
+    const hold = await payBooking.holdRoom({ userId, roomKey, ...s, source: "ADMIN" });
     await payBooking.confirmBookingFromBalance({ appointmentId: hold.id, userId, provider });
     return prisma.appointment.findUniqueOrThrow({ where: { id: hold.id } });
   }
@@ -169,7 +170,7 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     // מסלול הביטול הישן (DELETE /api/appointments/:id): ההזמנה מתחילה בעוד פחות מ-24 שעות
     const room = await prisma.room.findUniqueOrThrow({ where: { key: "ROOM3" } });
     const soon = new Date(Math.ceil((Date.now() + 5 * HOUR) / HOUR) * HOUR);
-    const legacy = await prisma.appointment.create({ data: { userId: ids.b, roomId: room.id, startTime: soon, endTime: new Date(soon.getTime() + HOUR), status: "CONFIRMED", source: "ADMIN" } });
+    const legacy = await prisma.appointment.create({ data: { userId: ids.b, roomId: room.id, startTime: soon, endTime: new Date(soon.getTime() + HOUR), status: "CONFIRMED", source: "ADMIN", agreedPriceAgorot: 7500 } });
     await booking.cancelAppointment(legacy.id, { id: ids.b, role: "CLIENT" });
     const d = await prisma.debt.findMany({ where: { sourceAppointmentId: legacy.id } });
     assert.equal(d.length, 1);
@@ -182,7 +183,8 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     const unpaid = await confirmedUnpaid(ids.a);
     await assert.rejects(charges.recordNoShow({ appointmentId: unpaid.id, adminId: ids.admin, now: new Date(unpaid.startTime.getTime() - HOUR) }), /לפני תחילת/);
     const after = new Date(unpaid.endTime.getTime() + HOUR);
-    const r1 = await charges.recordNoShow({ appointmentId: unpaid.id, adminId: ids.admin, now: after });
+    await assert.rejects(charges.recordNoShow({ appointmentId: unpaid.id, adminId: ids.admin, now: after }), /לאשר במפורש/);
+    const r1 = await charges.recordNoShow({ appointmentId: unpaid.id, adminId: ids.admin, confirm: true, expectedAmountAgorot: 7500, now: after });
     assert.equal(r1.chargedAgorot, 7500);
     const r2 = await charges.recordNoShow({ appointmentId: unpaid.id, adminId: ids.admin, now: after });
     assert.equal(r2.replayed, true);
@@ -426,5 +428,144 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     assert.equal(s.resolved, 1);
     await stale.handleStalePendingPayments({ provider });
     assert.equal(await prisma.hoursPackage.count({ where: { userId: ids.b } }), 1);
+  });
+
+  // ───────────── F: 1+2 ביתרה, מחיר מקורי בחיובים, מתג, הנחת כרטיסייה, הצהרת גיל ─────────────
+
+  test("קפסולה 1+2 בכרטיסייה: שעת שכירות מנכה שעתיים; ביטול מזכה מחזיר את שתי השעות; השלמה בכסף במחיר כפול", async () => {
+    await activePackage(ids.a); // 300 דקות
+    const combo = await balanceBooking(ids.a, slot(), "ROOM1_2");
+    assert.equal(combo.paidFromBalanceMinutes, 120);
+    assert.equal((await prisma.hoursPackage.findFirstOrThrow({ where: { userId: ids.a } })).minutesRemaining, 180);
+    const r = await payBooking.cancelBooking({ appointmentId: combo.id, requester: { id: ids.a, role: "CLIENT" }, provider, now: new Date(combo.startTime.getTime() - 30 * HOUR) });
+    assert.equal(r.minutesRestored, 120);
+    assert.equal((await prisma.hoursPackage.findFirstOrThrow({ where: { userId: ids.a } })).minutesRemaining, 300);
+
+    // יתרה חלקית (שעה אחת) לשעת 1+2: שעה מהיתרה + השלמה בכסף של שעת חדר רגיל; בלי יתרה — מחיר כפול מלא
+    await prisma.hoursPackage.updateMany({ where: { userId: ids.a }, data: { minutesRemaining: 60 } });
+    const hold = await payBooking.holdRoom({ userId: ids.a, roomKey: "ROOM1_2", ...slot(), source: "ADMIN" });
+    const partial = await payBooking.quoteHold({ appointmentId: hold.id, userId: ids.a });
+    assert.equal(partial.packageMinutes, 60);
+    assert.equal(partial.cashAgorot, 7500);
+    const cash = await payBooking.quoteHold({ appointmentId: hold.id, userId: ids.a, useBalance: false });
+    assert.equal(cash.cashAgorot, 15000);
+    // יתרה לא מספקת לאישור מיתרה בלבד: נדחה בלי ניכוי חלקי
+    await assert.rejects(payBooking.confirmBookingFromBalance({ appointmentId: hold.id, userId: ids.a, provider }), /אין מספיק יתרה/);
+    assert.equal((await prisma.hoursPackage.findFirstOrThrow({ where: { userId: ids.a } })).minutesRemaining, 60);
+  });
+
+  test("שינוי מחירון אחרי ההזמנה אינו משנה את החיוב: חוב אי הגעה לפי המחיר שנשמר בהזמנה", async () => {
+    const hold = await payBooking.holdRoom({ userId: ids.a, roomKey: "ROOM3", ...slot(), source: "ADMIN" });
+    const snap = await prisma.appointment.findUniqueOrThrow({ where: { id: hold.id } });
+    assert.equal(snap.agreedPriceAgorot, 7500);
+    await prisma.appointment.update({ where: { id: hold.id }, data: { status: "CONFIRMED", holdExpiresAt: null } });
+    await prisma.regularPricing.update({ where: { id: "default" }, data: { hourlyAgorot: 9000 } });
+    try {
+      const q = await charges.quoteNoShow({ appointmentId: hold.id });
+      assert.equal(q.amountAgorot, 7500);
+      const r = await charges.recordNoShow({ appointmentId: hold.id, adminId: ids.admin, confirm: true, expectedAmountAgorot: 7500, now: new Date(snap.endTime.getTime() + HOUR) });
+      assert.equal(r.chargedAgorot, 7500);
+    } finally {
+      await prisma.regularPricing.update({ where: { id: "default" }, data: { hourlyAgorot: 7500 } });
+    }
+  });
+
+  test("חוב לפי המחיר הכולל הנחה: אי הגעה במחיר הסופי, חריגה יחסית לתעריף המוזל", async () => {
+    const a1 = await confirmedUnpaid(ids.a, "ROOM3", slot(), 5625);
+    await prisma.appointment.update({ where: { id: a1.id }, data: { agreedListPriceAgorot: 7500, agreedDiscountAgorot: 1875 } });
+    assert.equal((await charges.quoteNoShow({ appointmentId: a1.id })).amountAgorot, 5625);
+    const a2 = await confirmedUnpaid(ids.a, "ROOM3", slot(), 5625);
+    const q = await charges.quoteOverrun({ appointmentId: a2.id, minutes: 20 });
+    assert.equal(q.amountAgorot, 1875); // 20/60 × 5625
+    const r = await charges.recordOverrun({ appointmentId: a2.id, adminId: ids.admin, minutes: 20, charge: true, confirm: true, expectedAmountAgorot: 1875, reason: "חריגה", now: new Date(a2.endTime.getTime() + HOUR) });
+    assert.equal(r.chargedAgorot, 1875);
+  });
+
+  test("הזמנה ישנה בלי מחיר שמור: אין ניחוש — חיוב רק עם מחיר שהמנהל הזין ואישר; ביטול מאוחר אוטומטי לא נוצר", async () => {
+    const old = await confirmedUnpaid(ids.a, "ROOM3", slot(), null);
+    await assert.rejects(charges.quoteNoShow({ appointmentId: old.id }), /אין מחיר היסטורי/);
+    const q = await charges.quoteNoShow({ appointmentId: old.id, verifiedPriceAgorot: 7000 });
+    assert.equal(q.priceSource, "ADMIN_VERIFIED");
+    const r = await charges.recordNoShow({ appointmentId: old.id, adminId: ids.admin, confirm: true, expectedAmountAgorot: 7000, verifiedPriceAgorot: 7000, now: new Date(old.endTime.getTime() + HOUR) });
+    assert.equal(r.chargedAgorot, 7000);
+
+    const old2 = await confirmedUnpaid(ids.a, "ROOM3", slot(), null);
+    const c = await payBooking.cancelBooking({ appointmentId: old2.id, requester: { id: ids.a, role: "CLIENT" }, provider, now: new Date(old2.startTime.getTime() - HOUR) });
+    assert.equal(c.outcome, "CANCELLED_NO_PAYMENT");
+    assert.equal(await prisma.debt.count({ where: { sourceAppointmentId: old2.id } }), 0);
+    const m = await charges.createLateCancelDebtManually({ appointmentId: old2.id, adminId: ids.admin, verifiedPriceAgorot: 7000, confirm: true, expectedAmountAgorot: 7000, reason: "מחיר מאומת מול הלקוח" });
+    assert.equal(m.amountAgorot, 7000);
+    await assert.rejects(charges.createLateCancelDebtManually({ appointmentId: old2.id, adminId: ids.admin, verifiedPriceAgorot: 7000, confirm: true, expectedAmountAgorot: 7000, reason: "שוב" }), /מכוסה|כבר קיים/);
+  });
+
+  test("מתג חובות אוטומטיים כבוי: ביטול מאוחר אינו יוצר חוב (מנהל יכול ליצור ידנית)", async () => {
+    delete process.env.POLICY_AUTO_DEBTS_ENABLED;
+    try {
+      const late = await confirmedUnpaid(ids.a);
+      const r = await payBooking.cancelBooking({ appointmentId: late.id, requester: { id: ids.a, role: "CLIENT" }, provider, now: new Date(late.startTime.getTime() - HOUR) });
+      assert.equal(r.outcome, "CANCELLED_NO_PAYMENT");
+      assert.equal(await prisma.debt.count({ where: { sourceAppointmentId: late.id } }), 0);
+    } finally {
+      process.env.POLICY_AUTO_DEBTS_ENABLED = "true";
+    }
+  });
+
+  test("הנחת התנסות לכרטיסיית 5 שעות ראשונה: 300 -> 225 מהמחיר במסד; פעם אחת; לא על 10 שעות או סדנאות; רכישה שנכשלה/ננטשה אינה מבזבזת את ההטבה", async () => {
+    await prisma.user.update({ where: { id: ids.a }, data: { trialDiscountUsedAt: null } });
+    const ten = await pkgs.startPackagePurchase({ userId: ids.a, hours: 10, clientKey: key(), provider });
+    assert.equal(ten.discountAgorot, 0);
+    const ws = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, workshop: true, clientKey: key(), provider });
+    assert.equal(ws.discountAgorot, 0);
+
+    const k1 = key();
+    const first = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: k1, provider });
+    assert.equal(first.listPriceAgorot, 30000);
+    assert.equal(first.discountAgorot, 7500);
+    assert.equal(first.amountAgorot, 22500);
+    const replay = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: k1, provider });
+    assert.equal(replay.paymentId, first.paymentId);
+
+    // רכישה שנכשלה: ההטבה משתחררת
+    await provider.completeCheckout(first.providerPaymentId!, "failure");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: first.paymentId, provider })).outcome, "PAYMENT_FAILED");
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: ids.a } })).trialDiscountReservedPaymentId, null);
+
+    // רכישה שננטשה (נשארה ממתינה): ברכישה הבאה הקודמת מבוטלת אחרי אימות שלא שולמה, וההטבה עוברת לחדשה
+    const abandoned = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider });
+    assert.equal(abandoned.discountAgorot, 7500);
+    const next = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider });
+    assert.equal(next.discountAgorot, 7500);
+    assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: abandoned.paymentId } })).status, "CANCELLED");
+
+    await provider.completeCheckout(next.providerPaymentId!, "success");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: next.paymentId, provider })).outcome, "PACKAGE_ACTIVATED");
+    const pkg = await prisma.hoursPackage.findFirstOrThrow({ where: { paymentId: next.paymentId } });
+    assert.equal(pkg.pricePaidAgorot, 22500); // הסכום ששולם בפועל, לחישובי החזר וקבלות
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: ids.a } });
+    assert.ok(user.trialDiscountUsedAt);
+    assert.equal(user.trialDiscountReservedPaymentId, null);
+    // הטבה אחת ללקוח: לא בכרטיסייה נוספת
+    assert.equal((await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider })).discountAgorot, 0);
+    assert.equal((await cards.quotePackageRefund({ packageId: pkg.id })).paidAgorot, 22500);
+  });
+
+  test("הנחת כרטיסייה: רכישות מקבילות אינן מקבלות את ההטבה פעמיים", async () => {
+    await prisma.user.update({ where: { id: ids.b }, data: { trialDiscountUsedAt: null } });
+    await Promise.allSettled([1, 2, 3].map(() => pkgs.startPackagePurchase({ userId: ids.b, hours: 5, clientKey: key(), provider })));
+    const live = await prisma.payment.count({ where: { userId: ids.b, purpose: "PACKAGE", status: "PENDING", discountAgorot: { gt: 0 } } });
+    assert.ok(live <= 1, "discounted pending payments: " + live);
+  });
+
+  test("הצהרת גיל: משתמש ותיק בלי הצהרה אינו יכול לרכוש או להזמין עד שיצהיר, אך יכול לבטל הזמנה קיימת", async () => {
+    const { getMissingBookingDetails } = await import("@/lib/profile");
+    await prisma.user.update({ where: { id: ids.a }, data: { adultDeclaredAt: null } });
+    await assert.rejects(pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider }), /18/);
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: ids.a } });
+    assert.ok(getMissingBookingDetails(u).includes("adultDeclaration"));
+    const appt = await confirmedUnpaid(ids.a);
+    const c = await payBooking.cancelBooking({ appointmentId: appt.id, requester: { id: ids.a, role: "CLIENT" }, provider, now: new Date(appt.startTime.getTime() - 30 * HOUR) });
+    assert.equal(c.outcome, "CANCELLED_NO_PAYMENT");
+    await prisma.user.update({ where: { id: ids.a }, data: { adultDeclaredAt: new Date(), adultDeclarationSource: "PRE_ACTION" } });
+    assert.ok((await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider })).paymentId);
   });
 });

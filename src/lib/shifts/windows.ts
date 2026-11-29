@@ -18,8 +18,10 @@ export interface ShiftWindowDef {
 }
 
 /** המחיר החודשי של המשבצת לפי החדר: חדר סדנאות במחיר נפרד */
+/** מחיר ססיה לפי חדר: חדר סדנאות במחיר נפרד; קפסולה 1+2 (שני חדרים) במחיר כפול מחדר רגיל */
 export function windowPriceFor(w: Pick<ShiftWindowDef, "monthlyPriceAgorot" | "workshopMonthlyPriceAgorot">, roomKey: string): number {
-  return roomKey === "WORKSHOP" ? w.workshopMonthlyPriceAgorot : w.monthlyPriceAgorot;
+  if (roomKey === "WORKSHOP") return w.workshopMonthlyPriceAgorot;
+  return roomKey === "ROOM1_2" ? w.monthlyPriceAgorot * 2 : w.monthlyPriceAgorot;
 }
 
 export const SHIFT_WINDOW_STEP_MINUTES = 15;

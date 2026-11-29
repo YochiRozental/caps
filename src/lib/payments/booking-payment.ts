@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { BookingError, blockingAppointmentWhere, createBookingHold, lockRoomZone } from "@/lib/booking";
 import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
-import { isWorkshopRoom, regularPriceAgorot, splitBookingPrice, trialDiscountAgorot } from "@/lib/payments/pricing";
+import { balanceMinutesFor, isWorkshopRoom, regularPriceAgorot, splitBookingPrice, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
@@ -38,6 +38,11 @@ export type { FlowErrorCode } from "@/lib/payments/shared";
 
 function durationOf(appt: { startTime: Date; endTime: Date }): number {
   return (appt.endTime.getTime() - appt.startTime.getTime()) / 60_000;
+}
+
+/** דקות יתרה שהזמנה מנכה: קפסולה 1+2 מנכה כפול (שעת שכירות = שעתיים מהכרטיסייה), כמו המחיר הכפול בכסף */
+function balanceMinutesOf(appt: { startTime: Date; endTime: Date; room: { key: string } }): number {
+  return balanceMinutesFor(appt.room.key, durationOf(appt));
 }
 
 function priceFor(appt: { startTime: Date; endTime: Date }, hourlyAgorot: number): number {
@@ -112,8 +117,10 @@ export interface BookingPlan {
  * הטבת 25% להזמנה ראשונה בכסף: תנאי זכאות (ראו TRIAL_DISCOUNT_PERCENT ב-pricing.ts).
  * זכאי = לא ניצל בעבר (trialDiscountUsedAt), ואין "מקום" בהטבה שמור כרגע להזמנה אחרת של אותו משתמש.
  */
-function trialDiscountEligible(user: { trialDiscountUsedAt: Date | null; trialDiscountReservedAppointmentId: string | null }, appointmentId: string): boolean {
+function trialDiscountEligible(user: { trialDiscountUsedAt: Date | null; trialDiscountReservedAppointmentId: string | null; trialDiscountReservedPaymentId: string | null }, appointmentId: string): boolean {
   if (user.trialDiscountUsedAt) return false;
+  // הטבה אחת ללקוח: אם היא שמורה לרכישת כרטיסייה בתהליך, אין הנחה נוספת להזמנה
+  if (user.trialDiscountReservedPaymentId) return false;
   if (user.trialDiscountReservedAppointmentId && user.trialDiscountReservedAppointmentId !== appointmentId) return false;
   return true;
 }
@@ -123,7 +130,7 @@ async function previewTrialDiscount(userId: string, appointmentId: string, baseC
   if (packageMinutesUsed > 0 || baseCashAgorot <= 0) return 0;
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { trialDiscountUsedAt: true, trialDiscountReservedAppointmentId: true },
+    select: { trialDiscountUsedAt: true, trialDiscountReservedAppointmentId: true, trialDiscountReservedPaymentId: true },
   });
   if (!user || !trialDiscountEligible(user, appointmentId)) return 0;
   return trialDiscountAgorot(baseCashAgorot);
@@ -138,6 +145,9 @@ async function planFor(
   const durationMinutes = durationOf(appt);
   const pricing = await getRegularPricing();
   const hourlyAgorot = hourlyAgorotFor(pricing, appt.room.key);
+  // היתרה נמדדת ב"דקות חדר רגיל": ב-1+2 כל דקה מנכה 2, והשלמה בכסף לפי מחיר חדר רגיל לדקת יתרה (= מחיר כפול לדקת 1+2)
+  const balanceMinutes = balanceMinutesOf(appt);
+  const unitHourlyAgorot = isWorkshopRoom(appt.room.key) ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot;
   const fullPrice = priceFor(appt, hourlyAgorot); // מוודא שהמשך ניתן לתמחור
   if (!useBalance) {
     const discount = await previewTrialDiscount(userId, appt.id, fullPrice, 0);
@@ -145,7 +155,7 @@ async function planFor(
   }
   // יתרות חדר סדנאות מנוצלות רק בחדר סדנאות, ויתרות רגילות רק בחדרים הרגילים
   const sources = await loadUsableBalances(prisma, userId, now, isWorkshopRoom(appt.room.key));
-  const split = splitBookingPrice(durationMinutes, sources.map(toPackageBalance), now, hourlyAgorot);
+  const split = splitBookingPrice(balanceMinutes, sources.map(toPackageBalance), now, unitHourlyAgorot);
   const discount = await previewTrialDiscount(userId, appt.id, split.regularPriceAgorot, split.packageMinutes);
   return {
     durationMinutes,
@@ -382,7 +392,7 @@ export async function confirmBookingFromBalance(params: {
   const { appointmentId, userId, provider, now = new Date() } = params;
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
   if (!appt || appt.userId !== userId) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
-  const minutes = durationOf(appt);
+  const minutes = balanceMinutesOf(appt);
   priceFor(appt, hourlyAgorotFor(await getRegularPricing(), appt.room.key)); // מוודא שהמשך ניתן לתמחור
 
   if (appt.status === "CONFIRMED" && appt.paidFromBalanceMinutes === minutes && appt.paidCashAgorot === 0) {
@@ -571,6 +581,10 @@ export async function finalizeBookingPayment(params: {
           paymentStatus: "PAID",
           paidFromBalanceMinutes: pay.packageMinutes,
           paidCashAgorot: pay.amountAgorot,
+          // המחיר הסופי שסוכם כולל ההנחה שניתנה בפועל (בסיס לחיובי מדיניות עתידיים)
+          ...(appt.agreedListPriceAgorot != null && pay.discountAgorot > 0
+            ? { agreedDiscountAgorot: pay.discountAgorot, agreedPriceAgorot: Math.max(0, appt.agreedListPriceAgorot - pay.discountAgorot) }
+            : {}),
         },
       });
       if (pay.discountAgorot > 0) await markTrialDiscountUsedTx(tx, appt.userId);
@@ -730,7 +744,6 @@ export async function cancelBooking(params: {
   }
 
   const eligible = isAutoRefundEligible({ startTime: appt.startTime, now, adminException: isAdmin && adminException });
-  const pricing = appt.status === "CONFIRMED" && !eligible ? await getRegularPricing() : null;
 
   const cancelled = await prisma.$transaction(async (tx) => {
     await lockRoomZone(tx, appt.room.key);
@@ -743,7 +756,7 @@ export async function cancelBooking(params: {
     if (appt.status !== "CONFIRMED") return noRestore;
     if (!eligible) {
       // ביטול מאוחר: אין החזר ואין החזרת שעות. הזמנה שלא שולמה ואין לה חוב מקבלת חוב במחיר המלא (פעם אחת, בלי כפילות)
-      const debt = pricing ? await createLateCancellationDebt(tx, { appt, actorId: requester.id, pricing }) : null;
+      const debt = await createLateCancellationDebt(tx, { appt, actorId: requester.id });
       return { ...noRestore, lateCancelDebtAgorot: debt?.amountAgorot ?? 0 };
     }
 

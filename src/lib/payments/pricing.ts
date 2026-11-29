@@ -33,6 +33,11 @@ export function roomPriceMultiplier(roomKey: string): number {
   return roomKey === "ROOM1_2" ? 2 : 1;
 }
 
+/** דקות יתרה (כרטיסייה/זיכוי) שהזמנה בחדר מנכה: משך × כפולת המחיר (1+2 = פי 2). החזרה בביטול מחזירה בדיוק את מה שנוכה */
+export function balanceMinutesFor(roomKey: string, durationMinutes: number): number {
+  return durationMinutes * roomPriceMultiplier(roomKey);
+}
+
 /** מחיר רגיל להזמנה לפי משך בדקות ומחיר שעה (באגורות) נוכחי. מעוגל לאגורה הקרובה */
 export function regularPriceAgorot(minutes: number, hourlyAgorot: number): number {
   assertQuarterHours(minutes);

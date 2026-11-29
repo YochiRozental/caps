@@ -3,10 +3,12 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui";
 import { HoursCenter } from "@/components/payments/hours-center";
+import { AdultDeclarationGate } from "@/components/adult-declaration-gate";
 import { getFlowProvider } from "@/lib/payments/flow";
 import { isPackagePingAvailable } from "@/lib/payments/make-diagnostics";
 import { packageSavingsAgorot } from "@/lib/payments/pricing";
 import { isOnlinePackageAllowed } from "@/lib/payments/online-scope";
+import { isTrialCardOffer, previewTrialCardDiscount } from "@/lib/payments/packages";
 import { getRegularPricing, hourlyAgorotFor, packageOptionsFor } from "@/lib/payments/pricing-db";
 
 /**
@@ -24,7 +26,7 @@ export default async function HoursPage() {
   if (session.user.role === "ADMIN") redirect("/admin");
 
   // הרשאת הרכישה נקבעת לפי המסד ולא לפי ה-session; השרת אוכף אותה שוב בכל רכישה
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { status: true, role: true } });
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { status: true, role: true, adultDeclaredAt: true } });
   if (!user) redirect("/login");
 
   const pricing = await getRegularPricing();
@@ -38,10 +40,22 @@ export default async function HoursPage() {
     }))
   );
 
+  // הנחת התנסות לכרטיסייה רגילה ראשונה של 5 שעות (תצוגה; השרת אוכף את הזכאות שוב ברכישה)
+  for (const p of packages) {
+    if (isTrialCardOffer(p.hours, p.workshop) && user.role === "CLIENT") {
+      const discount = await previewTrialCardDiscount(session.user.id, p.priceAgorot);
+      if (discount > 0) Object.assign(p, { trialDiscountAgorot: discount });
+    }
+  }
+
+  // משתמש ותיק שטרם הצהיר 18+: היתרה וההיסטוריה זמינות; רכישה חדשה רק אחרי ההצהרה (נאכף גם בשרת)
+  const needsAdult = user.role === "CLIENT" && !user.adultDeclaredAt;
+
   return (
     <div className="max-w-4xl mx-auto">
       <PageHeader eyebrow="האזור האישי" title="חבילות שעות ויתרה" subtitle="יתרת הדקות שלכם, רכישת חבילות והיסטוריית תשלומים" />
-      <HoursCenter canPurchase={user.status === "APPROVED" && user.role === "CLIENT"} packages={packages} />
+      {needsAdult && <AdultDeclarationGate />}
+      <HoursCenter canPurchase={user.status === "APPROVED" && user.role === "CLIENT" && !needsAdult} packages={packages} />
     </div>
   );
 }

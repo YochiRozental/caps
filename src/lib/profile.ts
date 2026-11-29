@@ -16,6 +16,11 @@ export const profileFieldSchemas = {
   idNumber: z.string().trim().refine(isValidIsraeliId, "מספר זהות לא תקין"),
 };
 
+/** לקוח (לא מנהל) שעדיין אין לו הצהרת 18+ מתועדת. אובייקט בלי השדה (קורא ישן) אינו נחשב חסר */
+export function needsAdultDeclaration(user: { adultDeclaredAt?: Date | null; role?: string }): boolean {
+  return "adultDeclaredAt" in user && !user.adultDeclaredAt && user.role !== "ADMIN";
+}
+
 export const ADULT_DECLARATION_ERROR = "יש לאשר שאני בן/בת 18 ומעלה";
 
 /**
@@ -42,10 +47,13 @@ export type BookingDetails = {
   phone: string | null;
   idNumber: string | null;
   gender: "MALE" | "FEMALE" | null;
+  /** הצהרת 18+ (לקוח בלבד). חסרה = נדרשת לפני הזמנה/רכישה חדשה; אינה חוסמת התחברות, צפייה או ביטול */
+  adultDeclaredAt?: Date | null;
+  role?: string;
 };
 
 /** פרטי אשראי אינם חלק מהפרופיל: התשלום מתבצע בדף המאובטח של Grow בלבד, והאתר אינו קולט או שומר פרטי כרטיס */
-export type MissingField = "firstName" | "lastName" | "phone" | "idNumber" | "gender";
+export type MissingField = "firstName" | "lastName" | "phone" | "idNumber" | "gender" | "adultDeclaration";
 
 /** השדות שחסרים או אינם תקינים כדי שאפשר יהיה להזמין חדר (ריק = ההזמנה מותרת) */
 export function getMissingBookingDetails(user: BookingDetails): MissingField[] {
@@ -55,6 +63,7 @@ export function getMissingBookingDetails(user: BookingDetails): MissingField[] {
   if (!user.phone || !isValidIsraeliPhone(user.phone)) missing.push("phone");
   if (!user.idNumber || !isValidIsraeliId(user.idNumber)) missing.push("idNumber");
   if (!user.gender) missing.push("gender");
+  if (needsAdultDeclaration(user)) missing.push("adultDeclaration");
   return missing;
 }
 

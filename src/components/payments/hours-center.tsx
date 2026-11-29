@@ -34,6 +34,8 @@ export interface PackageOfferView {
   hours: number;
   priceAgorot: number;
   savingsAgorot: number;
+  /** הנחת התנסות שתחול על הרכישה (כרטיסייה רגילה ראשונה של 5 שעות). השרת מכריע שוב בעת הרכישה */
+  trialDiscountAgorot?: number;
 }
 
 type Tab = "balance" | "buy" | "history";
@@ -462,7 +464,7 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
     if (creatingRef.current || openKeyRef.current) return;
     const retry = retryKeyRef.current;
     const key = retry && retry.hours === p.hours && retry.workshop === p.workshop ? retry.key : newClientKey();
-    const o: Offer = { workshop: p.workshop, hours: p.hours, priceAgorot: p.priceAgorot, key };
+    const o: Offer = { workshop: p.workshop, hours: p.hours, priceAgorot: p.priceAgorot - (p.trialDiscountAgorot ?? 0), key };
     clientTimingRef.current = { clickAt: nowMs() };
     openKeyRef.current = o.key;
     setOffer(o);
@@ -665,7 +667,17 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
               .map((p) => (
                 <li key={p.hours} className="card card-hover p-5 flex flex-col gap-3" data-testid={workshop ? "workshop-package-offer" : "package-offer"}>
                   <p className="font-display text-3xl font-bold text-stone-900">{p.hours} שעות</p>
-                  <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot)}</p>
+                  {p.trialDiscountAgorot ? (
+                    <div data-testid="trial-card-price">
+                      <p className="text-sm text-stone-500">
+                        מחיר: <span className="line-through tabular-nums">{shekel(p.priceAgorot)}</span> · הנחת התנסות: <span className="tabular-nums">−{shekel(p.trialDiscountAgorot)}</span>
+                      </p>
+                      <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot - p.trialDiscountAgorot)}</p>
+                      <p className="text-xs text-bronze-700">הנחת התנסות חד-פעמית לרכישה הראשונה</p>
+                    </div>
+                  ) : (
+                    <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot)}</p>
+                  )}
                   <ul className="text-sm text-stone-500 space-y-1">
                     <li>{shekel(Math.round(p.priceAgorot / p.hours))} לשעה</li>
                     <li>חיסכון של {shekel(p.savingsAgorot)} לעומת מחיר רגיל</li>

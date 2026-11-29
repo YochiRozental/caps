@@ -5,9 +5,9 @@ import { CONFLICTING_ROOM_KEYS, ROOM_LOCK_ZONE } from "@/lib/rooms";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import { lockAppointmentRow } from "@/lib/payments/shared";
-import { createPolicyDebt, fullBookingPriceAgorot, isAlreadyCovered, overrunChargeAgorot } from "@/lib/finance/policy-debts";
+import { chargeBasisAgorot, createPolicyDebt, durationMinutes, isAlreadyCovered, overrunFromAgreedAgorot } from "@/lib/finance/policy-debts";
 
-export { createLateCancellationDebt, fullBookingPriceAgorot, overrunChargeAgorot } from "@/lib/finance/policy-debts";
+export { createLateCancellationDebt, fullBookingPriceAgorot, isAutoPolicyDebtEnabled, overrunChargeAgorot } from "@/lib/finance/policy-debts";
 export type { PolicyDebtKind } from "@/lib/finance/policy-debts";
 import { cancelBooking, type CancelResult } from "@/lib/payments/booking-payment";
 import type { PaymentProvider } from "@/lib/payments/provider";
@@ -32,14 +32,24 @@ async function loadAppt(tx: Tx, appointmentId: string) {
   return appt;
 }
 
+/** מה ייגבה באי הגעה (קריאה בלבד, להצגה למנהל לפני האישור): 0 אם ההזמנה כבר מכוסה, אחרת המחיר שסוכם בהזמנה */
+export async function quoteNoShow(input: { appointmentId: string; verifiedPriceAgorot?: unknown }) {
+  const appt = await prisma.appointment.findUnique({ where: { id: input.appointmentId }, include: { room: true } });
+  if (!appt) throw new FinanceError("ההזמנה לא נמצאה", "NOT_FOUND");
+  const covered = await prisma.$transaction((tx) => isAlreadyCovered(tx, appt));
+  if (covered) return { appointmentId: appt.id, covered: true, amountAgorot: 0, priceSource: "COVERED" as const };
+  const amount = chargeBasisAgorot(appt, input.verifiedPriceAgorot);
+  return { appointmentId: appt.id, covered: false, amountAgorot: amount, priceSource: appt.agreedPriceAgorot != null ? ("SNAPSHOT" as const) : ("ADMIN_VERIFIED" as const) };
+}
+
 /**
  * תיעוד אי הגעה (מנהל בלבד, אחרי תחילת ההזמנה). ההזמנה נחשבת כמנוצלת במלואה: אם שולמה או נוצלו לה שעות — אין חיוב
- * ואין ניכוי נוסף; אם לא שולמה ואין לה חוב — נוצר חוב NO_SHOW במחיר המלא. אידמפוטנטי: תיעוד חוזר לא משנה דבר.
+ * ואין ניכוי נוסף; אם לא שולמה ואין לה חוב — נוצר חוב NO_SHOW במחיר שסוכם בהזמנה (כולל הנחה). הזמנה ישנה ללא מחיר
+ * שמור מחייבת מחיר מאומת מהמנהל. החיוב נוצר רק באישור מפורש ובסכום שהוצג. אידמפוטנטי: תיעוד חוזר לא משנה דבר.
  */
-export async function recordNoShow(input: { appointmentId: string; adminId: string; reason?: unknown; now?: Date }) {
+export async function recordNoShow(input: { appointmentId: string; adminId: string; reason?: unknown; confirm?: unknown; expectedAmountAgorot?: unknown; verifiedPriceAgorot?: unknown; now?: Date }) {
   const now = input.now ?? new Date();
   const note = typeof input.reason === "string" ? input.reason.trim().slice(0, 300) : "";
-  const pricing = await getRegularPricing();
   return prisma.$transaction(async (tx) => {
     const appt = await loadAppt(tx, input.appointmentId);
     if (appt.shiftOccurrence) throw new FinanceError("היעדרות ממפגש ססיה מתועדת במסך הססיות", "INVALID");
@@ -48,11 +58,14 @@ export async function recordNoShow(input: { appointmentId: string; adminId: stri
     if (appt.noShowAt) return { replayed: true, debtId: null as string | null, chargedAgorot: 0 };
     if (appt.overrunMinutes) throw new FinanceError("להזמנה זו כבר תועדה חריגה מזמן השכירות", "CONFLICT");
 
-    await tx.appointment.update({ where: { id: appt.id }, data: { noShowAt: now, noShowById: input.adminId } });
     const covered = await isAlreadyCovered(tx, appt);
-    const debt = covered
-      ? null
-      : await createPolicyDebt(tx, { appt, kind: "NO_SHOW", amountAgorot: fullBookingPriceAgorot(appt, pricing), actorId: input.adminId, reason: "no_show", linkAppointment: true });
+    const amount = covered ? 0 : chargeBasisAgorot(appt, input.verifiedPriceAgorot);
+    if (!covered) {
+      if (input.confirm !== true) throw new FinanceError("יש לאשר במפורש את סכום החיוב", "INVALID", { amountAgorot: amount });
+      if (input.expectedAmountAgorot !== amount) throw new FinanceError("סכום החיוב השתנה; יש להציג את הסכום מחדש ולאשר", "CONFLICT", { amountAgorot: amount });
+    }
+    await tx.appointment.update({ where: { id: appt.id }, data: { noShowAt: now, noShowById: input.adminId } });
+    const debt = covered ? null : await createPolicyDebt(tx, { appt, kind: "NO_SHOW", amountAgorot: amount, actorId: input.adminId, reason: "no_show", linkAppointment: true });
     await writeAudit(tx, {
       action: "NO_SHOW_RECORDED",
       adminId: input.adminId,
@@ -61,32 +74,43 @@ export async function recordNoShow(input: { appointmentId: string; adminId: stri
       entityId: appt.id,
       outcome: "ok",
       reason: note || "no_show",
-      after: { covered, debtId: debt?.id ?? null, chargedAgorot: debt?.amountAgorot ?? 0 },
+      after: { covered, debtId: debt?.id ?? null, chargedAgorot: debt?.amountAgorot ?? 0, priceSource: covered ? "covered" : appt.agreedPriceAgorot != null ? "snapshot" : "admin_verified" },
     });
     return { replayed: false, debtId: debt?.id ?? null, chargedAgorot: debt?.amountAgorot ?? 0 };
   });
 }
 
-/** הצעת מחיר לחריגה (קריאה בלבד): מוצגת למנהל לפני האישור */
-export async function quoteOverrun(input: { appointmentId: string; minutes: unknown }) {
+/** הצעת מחיר לחריגה (קריאה בלבד): יחסית לתעריף שסוכם בהזמנה (כולל הנחה). מוצגת למנהל לפני האישור */
+export async function quoteOverrun(input: { appointmentId: string; minutes: unknown; verifiedPriceAgorot?: unknown }) {
   const minutes = typeof input.minutes === "number" ? input.minutes : NaN;
   if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 600) throw new FinanceError("מספר דקות החריגה חייב להיות שלם בין 1 ל-600", "INVALID");
   const appt = await prisma.appointment.findUnique({ where: { id: input.appointmentId }, include: { room: true } });
   if (!appt) throw new FinanceError("ההזמנה לא נמצאה", "NOT_FOUND");
-  const hourlyAgorot = hourlyAgorotFor(await getRegularPricing(), appt.room.key);
-  return { appointmentId: appt.id, minutes, hourlyAgorot, amountAgorot: overrunChargeAgorot(minutes, hourlyAgorot) };
+  const basis = chargeBasisAgorot(appt, input.verifiedPriceAgorot);
+  const bookingMinutes = durationMinutes(appt);
+  return {
+    appointmentId: appt.id,
+    minutes,
+    agreedPriceAgorot: basis,
+    bookingMinutes,
+    hourlyAgorot: Math.round((basis * 60) / bookingMinutes),
+    priceSource: appt.agreedPriceAgorot != null ? ("SNAPSHOT" as const) : ("ADMIN_VERIFIED" as const),
+    amountAgorot: overrunFromAgreedAgorot(minutes, basis, bookingMinutes),
+  };
 }
 
 /**
  * תיעוד חריגה מזמן השכירות וחיוב יחסי. החיוב נוצר רק באישור מפורש של המנהל (confirm=true) ובסכום זהה לזה שהוצג לו
  * (expectedAmountAgorot), כדי שלא ייווצר סכום שהמנהל לא ראה. charge=false מתעד את החריגה בלי חיוב. פעם אחת להזמנה.
  */
-export async function recordOverrun(input: { appointmentId: string; adminId: string; minutes: unknown; charge: unknown; confirm?: unknown; expectedAmountAgorot?: unknown; reason: unknown; now?: Date }) {
+export async function recordOverrun(input: { appointmentId: string; adminId: string; minutes: unknown; charge: unknown; confirm?: unknown; expectedAmountAgorot?: unknown; verifiedPriceAgorot?: unknown; reason: unknown; now?: Date }) {
   const reason = requireReason(input.reason);
   const now = input.now ?? new Date();
-  const quote = await quoteOverrun({ appointmentId: input.appointmentId, minutes: input.minutes });
   const charge = input.charge === true;
-  if (charge) {
+  const minutes = typeof input.minutes === "number" ? input.minutes : NaN;
+  if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 600) throw new FinanceError("מספר דקות החריגה חייב להיות שלם בין 1 ל-600", "INVALID");
+  const quote = charge ? await quoteOverrun({ appointmentId: input.appointmentId, minutes, verifiedPriceAgorot: input.verifiedPriceAgorot }) : null;
+  if (quote) {
     if (input.confirm !== true) throw new FinanceError("יש לאשר במפורש את סכום החיוב", "INVALID");
     if (input.expectedAmountAgorot !== quote.amountAgorot) throw new FinanceError("סכום החיוב השתנה; יש להציג את הסכום מחדש ולאשר", "CONFLICT", { amountAgorot: quote.amountAgorot });
   }
@@ -96,11 +120,11 @@ export async function recordOverrun(input: { appointmentId: string; adminId: str
     if (appt.startTime.getTime() > now.getTime()) throw new FinanceError("לא ניתן לתעד חריגה לפני תחילת ההזמנה", "INVALID");
     if (appt.noShowAt) throw new FinanceError("להזמנה זו תועדה אי הגעה", "CONFLICT");
     if (appt.overrunMinutes) throw new FinanceError("לחריגה בהזמנה זו כבר קיים תיעוד", "CONFLICT");
-    await tx.appointment.update({ where: { id: appt.id }, data: { overrunMinutes: quote.minutes, overrunRecordedAt: now, overrunRecordedById: input.adminId } });
-    const debt = charge
-      ? await createPolicyDebt(tx, { appt, kind: "OVERRUN", amountAgorot: quote.amountAgorot, actorId: input.adminId, reason: `overrun_${quote.minutes}m`, linkAppointment: false })
+    await tx.appointment.update({ where: { id: appt.id }, data: { overrunMinutes: minutes, overrunRecordedAt: now, overrunRecordedById: input.adminId } });
+    const debt = quote
+      ? await createPolicyDebt(tx, { appt, kind: "OVERRUN", amountAgorot: quote.amountAgorot, actorId: input.adminId, reason: `overrun_${minutes}m`, linkAppointment: false })
       : null;
-    if (charge && !debt) throw new FinanceError("כבר קיים חיוב חריגה להזמנה זו", "CONFLICT");
+    if (quote && !debt) throw new FinanceError("כבר קיים חיוב חריגה להזמנה זו", "CONFLICT");
     await writeAudit(tx, {
       action: "OVERRUN_RECORDED",
       adminId: input.adminId,
@@ -109,9 +133,30 @@ export async function recordOverrun(input: { appointmentId: string; adminId: str
       entityId: appt.id,
       outcome: "ok",
       reason,
-      after: { minutes: quote.minutes, hourlyAgorot: quote.hourlyAgorot, chargedAgorot: debt?.amountAgorot ?? 0, debtId: debt?.id ?? null },
+      after: { minutes, hourlyAgorot: quote?.hourlyAgorot ?? null, chargedAgorot: debt?.amountAgorot ?? 0, debtId: debt?.id ?? null, priceSource: quote?.priceSource ?? null },
     });
-    return { minutes: quote.minutes, chargedAgorot: debt?.amountAgorot ?? 0, debtId: debt?.id ?? null };
+    return { minutes, chargedAgorot: debt?.amountAgorot ?? 0, debtId: debt?.id ?? null };
+  });
+}
+
+/**
+ * חוב ביטול מאוחר שמנהל יוצר ידנית, להזמנה שבוטלה פחות מ-24 שעות לפני תחילתה ושלא נוצר לה חוב אוטומטי (מנגנון כבוי,
+ * או הזמנה ישנה ללא מחיר שמור). דורש אישור מפורש ובסכום שהוצג; אין חיוב כפול.
+ */
+export async function createLateCancelDebtManually(input: { appointmentId: string; adminId: string; verifiedPriceAgorot?: unknown; confirm: unknown; expectedAmountAgorot: unknown; reason: unknown }) {
+  const reason = requireReason(input.reason);
+  return prisma.$transaction(async (tx) => {
+    const appt = await loadAppt(tx, input.appointmentId);
+    if (appt.status !== "CANCELLED") throw new FinanceError("ניתן ליצור חוב ביטול רק להזמנה שבוטלה", "CONFLICT");
+    if (appt.cancelledByCapsule) throw new FinanceError("ההזמנה בוטלה ביוזמת הקפסולה; אין חיוב", "CONFLICT");
+    if (await isAlreadyCovered(tx, appt)) throw new FinanceError("ההזמנה כבר מכוסה (שולמה, נוצלו שעות או קיים חוב)", "CONFLICT");
+    const amount = chargeBasisAgorot(appt, input.verifiedPriceAgorot);
+    if (input.confirm !== true) throw new FinanceError("יש לאשר במפורש את סכום החיוב", "INVALID", { amountAgorot: amount });
+    if (input.expectedAmountAgorot !== amount) throw new FinanceError("סכום החיוב השתנה; יש להציג את הסכום מחדש ולאשר", "CONFLICT", { amountAgorot: amount });
+    const debt = await createPolicyDebt(tx, { appt, kind: "LATE_CANCEL", amountAgorot: amount, actorId: input.adminId, reason: "late_cancellation_manual", linkAppointment: true });
+    if (!debt) throw new FinanceError("כבר קיים חוב ביטול להזמנה זו", "CONFLICT");
+    await writeAudit(tx, { action: "LATE_CANCEL_DEBT_CREATED_MANUAL", adminId: input.adminId, userId: appt.userId, entityType: "Debt", entityId: debt.id, outcome: "ok", reason, after: { appointmentId: appt.id, amountAgorot: amount, priceSource: appt.agreedPriceAgorot != null ? "snapshot" : "admin_verified" } });
+    return { debtId: debt.id, amountAgorot: amount };
   });
 }
 

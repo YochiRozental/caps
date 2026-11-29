@@ -9,7 +9,7 @@ import {
 import { BookingError } from "@/lib/booking-error";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { getRegularPricing } from "@/lib/payments/pricing-db";
-import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
+import { createLateCancellationDebt, fullBookingPriceAgorot } from "@/lib/finance/policy-debts";
 import type { BookingSource, Prisma, RoomKey } from "@/generated/prisma/client";
 
 export { BookingError } from "@/lib/booking-error";
@@ -98,6 +98,21 @@ export async function findConflictingAppointments(
 /** מרחב השמות של נעילות ה-advisory של יצירת הזמנות (הנעילה היא לפי זוג מספרים: מרחב, אזור) */
 const APPOINTMENT_LOCK_NAMESPACE = 7301;
 
+
+/**
+ * תמונת מצב של המחיר שסוכם בעת יצירת ההזמנה (מחירון נוכחי של החדר, לפי דקה; ההנחה, אם תינתן, נרשמת באישור התשלום).
+ * חיובי מדיניות עתידיים (ביטול מאוחר/אי הגעה/חריגה) נשענים עליה, כך ששינוי מחירון לא משפיע על הזמנה קיימת.
+ * אם המחירון אינו זמין — נשאר null (אין ניחוש; מנהל יזין מחיר מאומת בעת הצורך).
+ */
+async function agreedPriceSnapshot(roomKey: RoomKey, startTime: Date, endTime: Date) {
+  try {
+    const price = fullBookingPriceAgorot({ startTime, endTime, room: { key: roomKey } }, await getRegularPricing());
+    return { agreedListPriceAgorot: price, agreedDiscountAgorot: 0, agreedPriceAgorot: price };
+  } catch {
+    return {};
+  }
+}
+
 export async function createAppointment(params: {
   userId: string;
   roomKey: RoomKey;
@@ -118,6 +133,7 @@ export async function createAppointment(params: {
     throw new BookingError("החדר המבוקש אינו זמין");
   }
 
+  const snapshot = await agreedPriceSnapshot(roomKey, startTime, endTime);
   return prisma.$transaction(async (tx) => {
     // בלי נעילה שתי בקשות מקבילות יעברו שתיהן את בדיקת החפיפה. הנעילה משתחררת אוטומטית בסיום הטרנזקציה
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${APPOINTMENT_LOCK_NAMESPACE}::int, ${ROOM_LOCK_ZONE[roomKey]}::int)`;
@@ -143,6 +159,7 @@ export async function createAppointment(params: {
         endTime,
         notes,
         source,
+        ...snapshot,
       },
       // התגובה מוחזרת ללקוח — רק שדות לא רגישים (לעולם לא passwordHash, ת"ז, פרטי כרטיס)
       include: { room: true, user: { select: { id: true, name: true } } },
@@ -182,15 +199,15 @@ export async function cancelAppointment(
   // מדיניות הביטול חלה גם על הזמנה שלא שולמה: ביטול מאושרת פחות מ-24 שעות לפני תחילתה יוצר חוב במחיר המלא (פעם אחת)
   const now = new Date();
   const late = appointment.status === "CONFIRMED" && !isAutoRefundEligible({ startTime: appointment.startTime, now });
-  const pricing = late ? await getRegularPricing() : null;
+
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.appointment.updateMany({
       where: { id: appointmentId, status: { not: "CANCELLED" } },
       data: { status: "CANCELLED" },
     });
-    if (count === 1 && pricing) {
+    if (count === 1 && late) {
       const room = await tx.room.findUniqueOrThrow({ where: { id: appointment.roomId }, select: { key: true } });
-      await createLateCancellationDebt(tx, { appt: { ...appointment, room }, actorId: requestingUser.id, pricing });
+      await createLateCancellationDebt(tx, { appt: { ...appointment, room }, actorId: requestingUser.id });
     }
     return tx.appointment.findUniqueOrThrow({ where: { id: appointmentId } });
   });
@@ -236,6 +253,7 @@ export async function createBookingHold(params: {
     throw new BookingError("החדר המבוקש אינו זמין");
   }
 
+  const snapshot = await agreedPriceSnapshot(roomKey, startTime, endTime);
   return prisma.$transaction(async (tx) => {
     await lockRoomZone(tx, roomKey);
     const conflicts = await tx.appointment.findMany({
@@ -289,6 +307,7 @@ export async function createBookingHold(params: {
         status: "PENDING_PAYMENT",
         paymentStatus: "UNPAID",
         holdExpiresAt: new Date(now.getTime() + HOLD_DURATION_MINUTES * 60_000),
+        ...snapshot,
       },
       include: { room: true, user: { select: { id: true, name: true } } },
     });

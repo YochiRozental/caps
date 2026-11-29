@@ -105,6 +105,8 @@ model User {
   /// שמורה בלבד: מזהה ההזמנה (PENDING_PAYMENT) שעבורה ה"מקום" בהטבה שמור כרגע, כדי למנוע ניצול כפול ע"י הזמנות מקבילות.
   /// מתאפסת כשההזמנה המחזיקה אותה מתבטלת/נכשלת, ומתקבעת ל-trialDiscountUsedAt כשהיא מאושרת בפועל
   trialDiscountReservedAppointmentId String?
+  /// שמורה בלבד: תשלום רכישת כרטיסיית 5 שעות (PENDING) שמחזיק כרגע את הטבת ההתנסות. הטבה אחת ללקוח: הזמנה או כרטיסייה
+  trialDiscountReservedPaymentId String?
   /// הצהרת המשתמש שהוא בן 18 ומעלה: מועד ההצהרה ומקורה (REGISTER = הרשמה רגילה, PROFILE = השלמת פרטים, למשל אחרי Google).
   /// אין שמירת תאריך לידה. null = משתמש ותיק שלא הצהיר (ההתחברות שלו אינה נחסמת)
   adultDeclaredAt     DateTime?
@@ -143,6 +145,11 @@ model Appointment {
   /// כמה דקות שולמו מיתרת חבילות/זיכויים, וכמה שולם בכסף (אגורות). נקבעים באישור ההזמנה
   paidFromBalanceMinutes Int @default(0)
   paidCashAgorot         Int @default(0)
+  /// תמונת מצב של המחיר שסוכם להזמנה (אגורות, לכל משך ההזמנה): מחירון בעת היצירה, ההנחה שניתנה, והמחיר הסופי שהוצג
+  /// ללקוח. חיובי ביטול מאוחר/אי הגעה/חריגה מחושבים ממנו ולא מהמחירון העדכני. null = הזמנה ישנה ללא מחיר היסטורי
+  agreedListPriceAgorot Int?
+  agreedDiscountAgorot  Int @default(0)
+  agreedPriceAgorot     Int?
   /// אי הגעה שתועדה ע"י מנהל (מועד ומנהל). חיוב, אם נדרש, נוצר כחוב מסוג NO_SHOW
   noShowAt        DateTime?
   noShowById      String?

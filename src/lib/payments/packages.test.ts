@@ -102,7 +102,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     await prisma.user.deleteMany({ where: { email: { startsWith: "pkg-" } } });
     const mk = (n: string, extra: Record<string, unknown> = {}) =>
       prisma.user.create({
-        data: { name: `pkg ${n}`, email: `pkg-${n}@test.local`, passwordHash: "x", gender: "MALE", status: "APPROVED", ...extra },
+        data: { name: `pkg ${n}`, email: `pkg-${n}@test.local`, passwordHash: "x", gender: "MALE", status: "APPROVED", adultDeclaredAt: new Date("2020-01-01"), trialDiscountUsedAt: new Date("2020-01-01"), ...extra },
       });
     userA = (await mk("a")).id;
     userB = (await mk("b")).id;
