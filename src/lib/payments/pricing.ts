@@ -28,6 +28,11 @@ export function isWorkshopRoom(roomKey: string): boolean {
   return roomKey === "WORKSHOP";
 }
 
+/** כפולת המחיר של חדר רגיל: קפסולה 1+2 היא שני חדרים ולכן במחיר כפול. חדר סדנאות מתומחר בנפרד (ראו hourlyAgorotFor) */
+export function roomPriceMultiplier(roomKey: string): number {
+  return roomKey === "ROOM1_2" ? 2 : 1;
+}
+
 /** מחיר רגיל להזמנה לפי משך בדקות ומחיר שעה (באגורות) נוכחי. מעוגל לאגורה הקרובה */
 export function regularPriceAgorot(minutes: number, hourlyAgorot: number): number {
   assertQuarterHours(minutes);

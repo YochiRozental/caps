@@ -105,6 +105,10 @@ model User {
   /// שמורה בלבד: מזהה ההזמנה (PENDING_PAYMENT) שעבורה ה"מקום" בהטבה שמור כרגע, כדי למנוע ניצול כפול ע"י הזמנות מקבילות.
   /// מתאפסת כשההזמנה המחזיקה אותה מתבטלת/נכשלת, ומתקבעת ל-trialDiscountUsedAt כשהיא מאושרת בפועל
   trialDiscountReservedAppointmentId String?
+  /// הצהרת המשתמש שהוא בן 18 ומעלה: מועד ההצהרה ומקורה (REGISTER = הרשמה רגילה, PROFILE = השלמת פרטים, למשל אחרי Google).
+  /// אין שמירת תאריך לידה. null = משתמש ותיק שלא הצהיר (ההתחברות שלו אינה נחסמת)
+  adultDeclaredAt     DateTime?
+  adultDeclarationSource String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 }

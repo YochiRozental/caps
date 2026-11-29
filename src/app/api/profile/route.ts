@@ -3,6 +3,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import {
+  adultDeclarationUpdate,
   findIdentityConflict,
   normalizeIdNumber,
   normalizePhone,
@@ -17,6 +18,8 @@ const profileSchema = z.object({
   phone: fields.phone,
   idNumber: fields.idNumber,
   gender: fields.gender,
+  /** הצהרת 18+: חובה רק למשתמש שעדיין לא הצהיר (ראו adultDeclarationUpdate) */
+  adultDeclaration: z.boolean().optional(),
 });
 
 export async function PUT(request: Request) {
@@ -36,7 +39,10 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
   }
 
-  const { firstName, lastName, phone, idNumber, gender } = parsed.data;
+  const { firstName, lastName, phone, idNumber, gender, adultDeclaration } = parsed.data;
+  // השלמת פרטים של לקוח (כולל אחרי הרשמה דרך Google) מחייבת הצהרת 18+ אם טרם תועדה. מנהלים אינם עוברים במסך הזה
+  const declaration = user.role === "CLIENT" ? adultDeclarationUpdate(user, adultDeclaration) : ({ ok: true, data: null } as const);
+  if (!declaration.ok) return NextResponse.json({ error: declaration.error }, { status: 400 });
 
   const normalizedPhone = normalizePhone(phone);
   const normalizedId = normalizeIdNumber(idNumber);
@@ -56,6 +62,7 @@ export async function PUT(request: Request) {
         phone: normalizedPhone,
         idNumber: normalizedId,
         gender,
+        ...(declaration.data ?? {}),
       },
     });
     return NextResponse.json({ ok: true });

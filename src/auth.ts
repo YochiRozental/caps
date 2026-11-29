@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
+import { recordLoginSuccess, reserveLoginAttempt } from "@/lib/login-throttle";
 import { GOOGLE_LINK_COOKIE, GOOGLE_PROVIDER, readLinkIntent, resolveGoogleLogin } from "@/lib/google-auth";
 
 /** Google מופעל רק כשהמפתחות מוגדרים בסביבה (AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET) — בלעדיהם הכפתור לא מופיע */
@@ -85,6 +86,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const password = credentials?.password as string | undefined;
         if (!email || !password) return null;
 
+        // הגבלת ניסיונות לפי חשבון (גם לאימייל שאינו רשום, כדי לא לחשוף אילו חשבונות קיימים)
+        if (!(await reserveLoginAttempt(prisma, email))) return null;
+
         const user = await prisma.user.findUnique({
           where: { email: email.toLowerCase().trim() },
         });
@@ -92,6 +96,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const isValid = await verifyPassword(password, user.passwordHash);
         if (!isValid) return null;
+        await recordLoginSuccess(prisma, email);
 
         return {
           id: user.id,

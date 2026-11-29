@@ -2,7 +2,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError } from "@/lib/finance/errors";
-import { isWorkshopRoom, type HoursPackageOption } from "@/lib/payments/pricing";
+import { isWorkshopRoom, roomPriceMultiplier, type HoursPackageOption } from "@/lib/payments/pricing";
 
 /** גישה למסד של התמחור הרגיל (שעה בודדת + כרטיסיות 5/10/20 שעות). שורה בודדת, ניתנת לעריכה ע"י מנהל בלבד (שרת בלבד) */
 
@@ -52,9 +52,13 @@ export function workshopHoursPackageOptions(
   ];
 }
 
-/** מחיר שעה בודדת לפי סוג החדר (חדר סדנאות במחיר נפרד) */
+/**
+ * מחיר שעה בודדת לפי סוג החדר: חדר סדנאות במחיר נפרד; קפסולה 1+2 (שני חדרים) במחיר כפול ממחיר חדר רגיל.
+ * מקור יחיד לכל מסלולי התמחור (הצעת מחיר, החזקה ותשלום, חוב מנהל, תצוגה), כך שאין כפילות לוגיקה.
+ */
 export function hourlyAgorotFor(p: Pick<RegularPricingDef, "hourlyAgorot" | "workshopHourlyAgorot">, roomKey: string): number {
-  return isWorkshopRoom(roomKey) ? p.workshopHourlyAgorot : p.hourlyAgorot;
+  if (isWorkshopRoom(roomKey)) return p.workshopHourlyAgorot;
+  return p.hourlyAgorot * roomPriceMultiplier(roomKey);
 }
 
 /** אפשרויות כרטיסייה לפי סוג (רגילה / חדר סדנאות) */

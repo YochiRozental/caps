@@ -28,6 +28,7 @@ export default async function CompleteProfilePage({
     <CompleteProfileForm
       nextPath={nextPath}
       isEdit={isEdit}
+      needsAdultDeclaration={user.role === "CLIENT" && !user.adultDeclaredAt}
       initial={{
         firstName: user.firstName ?? "",
         lastName: user.lastName ?? "",

@@ -14,15 +14,19 @@ type Props = {
     idNumber: string;
     gender: string;
   };
+  /** למשתמש עדיין אין הצהרת 18+ מתועדת (למשל נרשם דרך Google): מוצגת תיבת הצהרה חובה */
+  needsAdultDeclaration?: boolean;
 };
 
 export function CompleteProfileForm({
   nextPath,
   isEdit = false,
   initial,
+  needsAdultDeclaration = false,
 }: Props) {
   const router = useRouter();
   const [form, setForm] = useState(initial);
+  const [adultDeclaration, setAdultDeclaration] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -35,7 +39,7 @@ export function CompleteProfileForm({
       const res = await fetch("/api/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(needsAdultDeclaration ? { ...form, adultDeclaration } : form),
       });
       const data = await res.json();
 
@@ -157,6 +161,13 @@ export function CompleteProfileForm({
           </div>
           <p className="text-xs text-stone-400 mt-1.5">נדרש להזמנת קליניקה</p>
         </div>
+
+        {needsAdultDeclaration && (
+          <label className="flex items-start gap-2 text-sm text-stone-700">
+            <input type="checkbox" required checked={adultDeclaration} onChange={(e) => setAdultDeclaration(e.target.checked)} className="mt-1" />
+            <span>אני מצהיר/ה שאני בן/בת 18 ומעלה *</span>
+          </label>
+        )}
 
         {error && <Alert tone="error">{error}</Alert>}
 

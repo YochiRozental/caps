@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
+import { newPasswordSchema, passwordPolicyError } from "@/lib/password-policy";
+import { ADULT_DECLARATION_ERROR } from "@/lib/profile";
 import {
   findIdentityConflict,
   normalizeIdNumber,
@@ -17,7 +19,9 @@ const registerSchema = z.object({
   email: z.string().trim().email("כתובת אימייל לא תקינה"),
   phone: fields.phone,
   idNumber: fields.idNumber,
-  password: z.string().min(4, "הסיסמה חייבת להכיל לפחות 4 תווים"),
+  password: newPasswordSchema,
+  /** הצהרת בן 18 ומעלה: חובה, נאכפת בשרת (לא רק בתיבת הסימון) */
+  adultDeclaration: z.literal(true, { error: ADULT_DECLARATION_ERROR }),
 });
 
 export async function POST(request: Request) {
@@ -33,6 +37,8 @@ export async function POST(request: Request) {
 
   const { firstName, lastName, email, phone, idNumber, password } = parsed.data;
   const normalizedEmail = email.toLowerCase();
+  const policyError = passwordPolicyError(password, { email: normalizedEmail });
+  if (policyError) return NextResponse.json({ error: policyError }, { status: 400 });
   const normalizedPhone = normalizePhone(phone);
   const normalizedId = normalizeIdNumber(idNumber);
 
@@ -58,6 +64,8 @@ export async function POST(request: Request) {
         phone: normalizedPhone,
         idNumber: normalizedId,
         passwordHash,
+        adultDeclaredAt: new Date(),
+        adultDeclarationSource: "REGISTER",
       },
     });
 

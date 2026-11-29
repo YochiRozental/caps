@@ -1,0 +1,35 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { PASSWORD_MIN_LENGTH, passwordPolicyError } from "@/lib/password-policy";
+import { adultDeclarationUpdate } from "@/lib/profile";
+import { LOGIN_THROTTLE_POLICY, loginSubject } from "@/lib/login-throttle";
+
+test("מדיניות סיסמאות: אורך מינימלי, חסימת סיסמאות נפוצות/רצפים/תו חוזר/אימייל", () => {
+  assert.equal(PASSWORD_MIN_LENGTH, 8);
+  assert.ok(passwordPolicyError("abc123"));
+  assert.ok(passwordPolicyError("12345678"));
+  assert.ok(passwordPolicyError("23456789"));
+  assert.ok(passwordPolicyError("zzzzzzzz"));
+  assert.ok(passwordPolicyError("Password"));
+  assert.ok(passwordPolicyError("dana.levi", { email: "dana.levi@example.com" }));
+  assert.ok(passwordPolicyError("x".repeat(129) + "y"));
+  assert.equal(passwordPolicyError("קפסולה-2026"), null);
+  assert.equal(passwordPolicyError("correct horse battery"), null);
+});
+
+test("הצהרת 18+ בהשלמת פרטים: חובה רק כשאין הצהרה מתועדת, ואינה נדרסת", () => {
+  const now = new Date("2026-11-29T10:00:00Z");
+  assert.deepEqual(adultDeclarationUpdate({ adultDeclaredAt: null }, undefined, now), { ok: false, error: "יש לאשר שאני בן/בת 18 ומעלה" });
+  assert.equal(adultDeclarationUpdate({ adultDeclaredAt: null }, false, now).ok, false);
+  assert.deepEqual(adultDeclarationUpdate({ adultDeclaredAt: null }, true, now), { ok: true, data: { adultDeclaredAt: now, adultDeclarationSource: "PROFILE" } });
+  // כבר הוצהר (למשל בהרשמה): אין דרישה נוספת ואין דריסה של המועד המקורי
+  assert.deepEqual(adultDeclarationUpdate({ adultDeclaredAt: new Date("2026-01-01") }, undefined, now), { ok: true, data: null });
+});
+
+test("הגבלת התחברות: מזהה החשבון נשמר כ-hash בלבד, לא תלוי רישיות/רווחים, ומדיניות חסימה סבירה", () => {
+  const s = loginSubject(" Dana@Example.com ");
+  assert.equal(s, loginSubject("dana@example.com"));
+  assert.match(s, /^[0-9a-f]{64}$/);
+  assert.ok(!s.includes("dana"));
+  assert.ok(LOGIN_THROTTLE_POLICY.maxAttempts >= 5 && LOGIN_THROTTLE_POLICY.blockMinutes >= 10);
+});

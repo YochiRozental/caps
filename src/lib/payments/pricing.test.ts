@@ -130,3 +130,17 @@ test("workshop room is the only room priced separately", () => {
   assert.equal(isWorkshopRoom("WORKSHOP"), true);
   for (const k of ["ROOM1", "ROOM2", "ROOM3", "ROOM4", "ROOM1_2"]) assert.equal(isWorkshopRoom(k), false, k);
 });
+
+test("קפסולה 1+2: מחיר שעה כפול ממחיר חדר רגיל, מאותו מקור מחירים; חדר סדנאות ושאר החדרים ללא שינוי", async () => {
+  const { hourlyAgorotFor } = await import("@/lib/payments/pricing-db");
+  const { roomPriceMultiplier, regularPriceAgorot } = await import("@/lib/payments/pricing");
+  const p = { hourlyAgorot: 7500, workshopHourlyAgorot: 15000 };
+  assert.equal(hourlyAgorotFor(p, "ROOM1_2"), 15000);
+  assert.equal(hourlyAgorotFor(p, "ROOM1"), 7500);
+  assert.equal(hourlyAgorotFor(p, "ROOM4"), 7500);
+  assert.equal(hourlyAgorotFor(p, "WORKSHOP"), 15000);
+  assert.equal(roomPriceMultiplier("ROOM1_2"), 2);
+  assert.equal(regularPriceAgorot(60, hourlyAgorotFor(p, "ROOM1_2")), 2 * regularPriceAgorot(60, hourlyAgorotFor(p, "ROOM1")));
+  // שינוי מחיר במסד משפיע מיד גם על 1+2 (אין קבוע קשיח)
+  assert.equal(hourlyAgorotFor({ ...p, hourlyAgorot: 8000 }, "ROOM1_2"), 16000);
+});

@@ -16,6 +16,22 @@ export const profileFieldSchemas = {
   idNumber: z.string().trim().refine(isValidIsraeliId, "מספר זהות לא תקין"),
 };
 
+export const ADULT_DECLARATION_ERROR = "יש לאשר שאני בן/בת 18 ומעלה";
+
+/**
+ * הצהרת גיל 18+ בהשלמת פרטים (למשל אחרי הרשמה דרך Google): חובה רק כשלמשתמש עדיין אין הצהרה מתועדת.
+ * מחזיר את נתוני ההצהרה לשמירה, null אם כבר הוצהר, או שגיאה.
+ */
+export function adultDeclarationUpdate(
+  user: { adultDeclaredAt: Date | null },
+  declared: unknown,
+  now: Date = new Date()
+): { ok: true; data: { adultDeclaredAt: Date; adultDeclarationSource: string } | null } | { ok: false; error: string } {
+  if (user.adultDeclaredAt) return { ok: true, data: null };
+  if (declared !== true) return { ok: false, error: ADULT_DECLARATION_ERROR };
+  return { ok: true, data: { adultDeclaredAt: now, adultDeclarationSource: "PROFILE" } };
+}
+
 /** שדה שמותר להשאיר ריק: מחרוזת ריקה נחשבת כלא הוזן */
 export const optionalField = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), schema.optional());

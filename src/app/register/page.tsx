@@ -16,6 +16,7 @@ const EMPTY_FORM = {
   phone: "",
   idNumber: "",
   password: "",
+  adultDeclaration: false,
 };
 
 function RegisterForm() {
@@ -153,14 +154,25 @@ function RegisterForm() {
             id="reg-password"
             required
             type="password"
-            minLength={4}
+            minLength={8}
             autoComplete="new-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             className="field"
           />
-          <p className="text-xs text-stone-400 mt-1.5">לפחות 4 תווים</p>
+          <p className="text-xs text-stone-400 mt-1.5">לפחות 8 תווים</p>
         </div>
+
+        <label className="flex items-start gap-2 text-sm text-stone-700">
+          <input
+            type="checkbox"
+            required
+            checked={form.adultDeclaration}
+            onChange={(e) => setForm({ ...form, adultDeclaration: e.target.checked })}
+            className="mt-1"
+          />
+          <span>אני מצהיר/ה שאני בן/בת 18 ומעלה *</span>
+        </label>
 
         {error && <Alert tone="error">{error}</Alert>}
 

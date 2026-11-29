@@ -3,8 +3,9 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
+import { newPasswordSchema } from "@/lib/password-policy";
 
-const schema = z.object({ newPassword: z.string().min(4, "הסיסמה חייבת להכיל לפחות 4 תווים") });
+const schema = z.object({ newPassword: newPasswordSchema });
 
 /** הגדרת סיסמת אתר לחשבון שנוצר דרך Google (passwordHash=null). חשבון עם סיסמה קיימת משנה אותה רק במסלול ההחלפה הרגיל */
 export async function POST(request: Request) {

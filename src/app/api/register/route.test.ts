@@ -41,7 +41,8 @@ const VALID_REGISTRATION = {
   firstName: "דני",
   lastName: "לוי",
   email: "valid@test.local",
-  password: "1234",
+  password: "Capsula-Test9",
+  adultDeclaration: true,
   phone: "0501110001",
   idNumber: "123456782", // ת"ז תקינה (ספרת ביקורת תואמת)
 };
@@ -125,6 +126,36 @@ test("הרשמה נדחית בשרת כששדה חובה נשלח ריק (למש
       registerRequest({ ...VALID_REGISTRATION, email: "empty-phone@test.local", phone: "" })
     );
     assert.equal(res.status, 400);
+    assert.equal(stub.created.length, 0);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("הרשמה נדחית בשרת בלי הצהרת 18+ (גם אם נשלח false), ומתעדת את ההצהרה כשניתנה", async () => {
+  const stub = stubPrisma();
+  try {
+    const { adultDeclaration: _omit, ...withoutDeclaration } = VALID_REGISTRATION;
+    void _omit;
+    assert.equal((await POST(registerRequest(withoutDeclaration))).status, 400);
+    assert.equal((await POST(registerRequest({ ...VALID_REGISTRATION, adultDeclaration: false }))).status, 400);
+    assert.equal(stub.created.length, 0);
+
+    assert.equal((await POST(registerRequest(VALID_REGISTRATION))).status, 201);
+    assert.ok(stub.created[0].adultDeclaredAt instanceof Date);
+    assert.equal(stub.created[0].adultDeclarationSource, "REGISTER");
+  } finally {
+    stub.restore();
+  }
+});
+
+test("הרשמה נדחית בשרת עם סיסמה חלשה (קצרה, נפוצה או זהה לאימייל)", async () => {
+  const stub = stubPrisma();
+  try {
+    for (const password of ["1234", "12345678", "aaaaaaaa", "valid@test.local"]) {
+      const res = await POST(registerRequest({ ...VALID_REGISTRATION, password }));
+      assert.equal(res.status, 400, password);
+    }
     assert.equal(stub.created.length, 0);
   } finally {
     stub.restore();

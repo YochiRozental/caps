@@ -3,10 +3,11 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { newPasswordSchema, passwordPolicyError } from "@/lib/password-policy";
 
 const schema = z.object({
   currentPassword: z.string().min(1, "יש להזין את הסיסמה הזמנית"),
-  newPassword: z.string().min(4, "הסיסמה החדשה חייבת להכיל לפחות 4 תווים"),
+  newPassword: newPasswordSchema,
 });
 
 export async function POST(request: Request) {
@@ -23,6 +24,8 @@ export async function POST(request: Request) {
   if (!user || !(await verifyPassword(currentPassword, user.passwordHash))) {
     return NextResponse.json({ error: "הסיסמה הנוכחית שגויה" }, { status: 400 });
   }
+  const policyError = passwordPolicyError(newPassword, { email: user.email });
+  if (policyError) return NextResponse.json({ error: policyError }, { status: 400 });
   if (currentPassword === newPassword) {
     return NextResponse.json({ error: "הסיסמה החדשה חייבת להיות שונה מהזמנית" }, { status: 400 });
   }

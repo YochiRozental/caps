@@ -9,7 +9,7 @@ import type { GlobalThrottlePolicy, ThrottlePolicy } from "@/lib/ivr-pin/policy"
  * ניסיונות מקבילים לא יכולים לנחש יותר מ-maxAttempts ניחושים בחלון, גם אם ההשוואה (איטית) עוד לא הסתיימה.
  */
 
-export type Scope = "VERIFY" | "SET" | "CARD" | "SHIFT" | "GLOBAL_VERIFY";
+export type Scope = "VERIFY" | "SET" | "CARD" | "SHIFT" | "LOGIN" | "GLOBAL_VERIFY";
 
 export type Reservation =
   | { allowed: true; attemptsLeft: number; blockedNow: boolean }

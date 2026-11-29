@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BrandHeader, Icon, SectionTitle } from "@/components/ui";
 import { TRIAL_DISCOUNT_PERCENT, formatAgorot, regularPriceAgorot } from "@/lib/payments/pricing";
-import { getRegularPricing, hoursPackageOptions, workshopHoursPackageOptions } from "@/lib/payments/pricing-db";
+import { getRegularPricing, hourlyAgorotFor, hoursPackageOptions, workshopHoursPackageOptions } from "@/lib/payments/pricing-db";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
 import { hhmm } from "@/lib/shifts/windows";
 
@@ -32,6 +32,7 @@ export default async function PricingPage() {
   const workshopPackages = workshopHoursPackageOptions(pricing);
   const singleHourAgorot = regularPriceAgorot(60, pricing.hourlyAgorot);
   const workshopSingleHourAgorot = regularPriceAgorot(60, pricing.workshopHourlyAgorot);
+  const comboSingleHourAgorot = regularPriceAgorot(60, hourlyAgorotFor(pricing, "ROOM1_2"));
   const trialAgorot = Math.round((singleHourAgorot * (100 - TRIAL_DISCOUNT_PERCENT)) / 100);
 
   return (
@@ -119,6 +120,10 @@ export default async function PricingPage() {
           <div className="card p-6 flex items-center justify-between gap-4">
             <p className="font-display text-lg font-bold text-stone-900">שעה אחת בקפסולה</p>
             <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{singleHourAgorot / 100} ₪</p>
+          </div>
+          <div className="card p-6 flex items-center justify-between gap-4" data-testid="combo-hour">
+            <p className="font-display text-lg font-bold text-stone-900">שעה אחת בקפסולה 1+2</p>
+            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{comboSingleHourAgorot / 100} ₪</p>
           </div>
           <div className="card p-6 flex items-center justify-between gap-4" data-testid="workshop-hour">
             <p className="font-display text-lg font-bold text-stone-900">שעה אחת בחדר סדנאות</p>

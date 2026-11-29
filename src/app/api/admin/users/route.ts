@@ -16,6 +16,7 @@ import {
 } from "@/lib/table-filters-server";
 import type { Filter } from "@/lib/table-filters";
 import { hashPassword } from "@/lib/password";
+import { newPasswordSchema } from "@/lib/password-policy";
 import {
   findIdentityConflict,
   normalizeIdNumber,
@@ -32,9 +33,7 @@ const createUserSchema = z.object({
   email: optionalField(z.string().trim().email("כתובת אימייל לא תקינה")),
   phone: optionalField(fields.phone),
   idNumber: optionalField(fields.idNumber),
-  password: optionalField(
-    z.string().min(4, "הסיסמה חייבת להכיל לפחות 4 תווים"),
-  ),
+  password: optionalField(newPasswordSchema),
   gender: z.enum(["MALE", "FEMALE"]).optional(),
   role: z.enum(["CLIENT", "ADMIN"]).default("CLIENT"),
   status: z.enum(["PENDING", "APPROVED", "BLOCKED"]).default("APPROVED"),
