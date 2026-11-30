@@ -46,6 +46,11 @@ MAKE_PAYMENT_CHECKOUT_HOSTS=sandbox.meshulam.co.il,sandbox.grow.link
 **תרחיש 1** מקבל: `reference, idempotencyKey, amount (שקלים, "500.00"), currency, description, purpose, fullName, phone, email, returnUrl, notifyUrl`
 ומחזיר: `{"url", "processId", "processToken"}`. כשל ב-Grow ← HTTP 502.
 
+`returnUrl` של רכישת כרטיסייה הוא כתובת ייעודית לכל רכישה: `https://<אתר>/payments/return/<paymentId>` (המודול ממפה אותה
+ל-`successUrl` של Grow, ללא שינוי בתרחיש). Grow מוסיף לסופה `&response=success` ושדות cField; הדף קורא רק את המזהה, מחזיר
+את הלקוח באותה לשונית ל-`/profile/hours?purchase=<paymentId>`, ושם הסטטוס נקבע רק לפי אימות השרת. ל-Payment Link אין
+`cancelUrl`: Grow מחזיר רק אחרי תשלום שהצליח, ויציאה/ביטול הם "אחורה" בדפדפן (הרכישה הממתינה מוצגת בעמוד).
+
 **תרחיש 2** מקבל: `reference, processId, processToken` (מזהי קישור התשלום שנשמרו בשרת). מחזיר אחד משני מבנים, והאתר תומך בשניהם:
 
 - **v2 (מומלץ)**: `{"format":"v2", "reference", "processId", "grow": {"transactions": [{"statusCode", "sum", "transactionId", "paymentLinkProcessId"}]}}`.
