@@ -3,7 +3,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { agorotToShekels, assertFullName, normalizeIsraeliPhone, shekelsToAgorot } from "@/lib/payments/grow-provider";
 import { PrismaMockStore, type MockStore } from "@/lib/payments/mock-store";
-import { PACKAGE_RETURN_PATH } from "@/lib/payments/embedded-checkout";
+import { packageReturnPath } from "@/lib/payments/embedded-checkout";
 import { timeStep } from "@/lib/payments/timing";
 import {
   PaymentError,
@@ -489,7 +489,9 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
     const id = input.metadata?.appointmentId;
     if (base && id && /^[A-Za-z0-9_-]{8,64}$/.test(id)) return `${base}/booking/checkout/${id}`;
     // חבילות: דף החזרה ייעודי שעובד גם בתוך חלונית התשלום (iframe) - הוא רק מבקש מהחלון המארח לבדוק סטטוס בשרת
-    if (base && input.metadata?.packageHours) return `${base}${PACKAGE_RETURN_PATH}`;
+    // לכל רכישה כתובת משלה (/payments/return/<paymentId>): הדף מחזיר לעמוד הרכישה ומציג סטטוס מאומת מהשרת.
+    // המזהה אינו מעניק דבר ואינו סוד; Grow מוסיף לסוף הכתובת "&response=success" והדף קורא רק את התחילית התקינה
+    if (base && input.metadata?.packageHours) return `${base}${packageReturnPath(input.metadata.paymentId)}`;
     return input.returnUrl;
   }
 

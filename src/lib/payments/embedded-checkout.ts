@@ -10,6 +10,64 @@ export const RETURN_MESSAGE_TYPE = "caps:payment-return";
 /** הנתיב שאליו Grow מחזיר (successUrl/cancelUrl). נבנה בשרת בלבד (make-provider.ts) */
 export const PACKAGE_RETURN_PATH = "/payments/return";
 
+const RETURN_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * כתובת החזרה לרכישה מסוימת: /payments/return/<paymentId>. המזהה בנתיב (לא בפרמטר) כי Grow משרשר לסוף הכתובת
+ * "&response=success" ושדות נוספים. המזהה אינו סוד ואינו מעניק דבר: הסטטוס נקרא רק מהשרת, ורק לבעל התשלום.
+ */
+export function packageReturnPath(paymentId: string | undefined): string {
+  return paymentId && RETURN_ID.test(paymentId) ? `${PACKAGE_RETURN_PATH}/${paymentId}` : PACKAGE_RETURN_PATH;
+}
+
+/**
+ * קריאה סלחנית של מזהה הרכישה מקטע הנתיב שחזר מ-Grow (ייתכן ש-Grow הדביק אליו "&response=success&..."). רק
+ * התחילית התקינה נלקחת; כל דבר אחר -> null.
+ */
+export function parseReturnPaymentId(segment: string | undefined | null): string | null {
+  if (!segment) return null;
+  let raw = segment;
+  try {
+    raw = decodeURIComponent(segment);
+  } catch {
+    // ממשיכים עם הערך הגולמי
+  }
+  const m = /^[A-Za-z0-9_-]+/.exec(raw);
+  return m && RETURN_ID.test(m[0]) ? m[0] : null;
+}
+
+/** העמוד שממנו מתחילה הרכישה, עם מזהה הרכישה להצגת הסטטוס. נתיב קבוע באתר (אין הפניה לכתובת שמגיעה מבחוץ) */
+export const PURCHASE_START_PATH = "/profile/hours";
+export function purchaseStatusHref(paymentId: string | null): string {
+  return paymentId ? `${PURCHASE_START_PATH}?purchase=${encodeURIComponent(paymentId)}` : PURCHASE_START_PATH;
+}
+
+/** מזהה הרכישה מפרמטר purchase בעמוד הרכישה (null כשאינו תקין) */
+export function purchaseIdFromSearch(search: string): string | null {
+  const v = new URLSearchParams(search).get("purchase");
+  return v && RETURN_ID.test(v) ? v : null;
+}
+
+// ───────────────────────────── מעקב סטטוס אחרי חזרה מ-Grow ─────────────────────────────
+
+/** תדירות בדיקת הסטטוס מול השרת אחרי חזרה מדף התשלום */
+export const RETURN_POLL_MS = 3000;
+/** כשהאימות מול Make/Grow לא זמין זמנית: בדיקות איטיות יותר */
+export const RETURN_DEGRADED_POLL_MS = 15_000;
+/** אחרי כמה זמן מפסיקים לבדוק אוטומטית ומציגים "האימות מתעכב" עם בדיקה ידנית */
+export const RETURN_POLL_LIMIT_MS = 2 * 60 * 1000;
+
+export type ReturnPanelState = "verifying" | "delayed" | "activated" | "failed" | "cancelled" | "mismatch" | "review" | "not-found";
+
+/**
+ * מצב התצוגה אחרי חזרה: הצלחה רק כשהשרת אישר שהחבילה הופעלה. PENDING לעולם אינו כישלון: עד המגבלה "מאמתים",
+ * אחריה "מתעכב" (בלי לעודד תשלום נוסף).
+ */
+export function returnPanelState(resolution: PurchaseResolution, elapsedMs: number): ReturnPanelState {
+  if (resolution === "pending") return elapsedMs >= RETURN_POLL_LIMIT_MS ? "delayed" : "verifying";
+  return resolution;
+}
+
 /** קישור תהליך התשלום של Grow תקף כ-10 דקות מיצירתו (createPaymentProcess). אחרי זה לא מציעים לפתוח אותו שוב */
 export const CHECKOUT_LINK_TTL_MS = 9 * 60 * 1000;
 

@@ -136,3 +136,55 @@ test("שחזור: רק רכישות חבילה ממתינות מהיומיים �
   assert.deepEqual(pendingPackagePaymentIds(entries, now), ["pkgpending1", "pkgpending2", "pkgpending3"]);
   assert.deepEqual(pendingPackagePaymentIds([], now), []);
 });
+
+// ───────────────────────────── חזרה באותה לשונית (Payment Link) ─────────────────────────────
+
+import {
+  PACKAGE_RETURN_PATH,
+  RETURN_POLL_LIMIT_MS,
+  packageReturnPath,
+  parseReturnPaymentId,
+  purchaseIdFromSearch,
+  purchaseStatusHref,
+  returnPanelState,
+} from "@/lib/payments/embedded-checkout";
+
+const PID = "cmabc123def456ghi789";
+
+test("כתובת חזרה לכל רכישה: מזהה בנתיב; מזהה לא תקין -> הנתיב הכללי", () => {
+  assert.equal(packageReturnPath(PID), `${PACKAGE_RETURN_PATH}/${PID}`);
+  for (const bad of [undefined, "", "short", "a/b/../../evil", "https://evil.example", "x".repeat(65), "id with space"]) {
+    assert.equal(packageReturnPath(bad), PACKAGE_RETURN_PATH);
+  }
+});
+
+test("מזהה מדף החזרה: נקרא גם כש-Grow הדביק '&response=success' ושדות נוספים", () => {
+  assert.equal(parseReturnPaymentId(PID), PID);
+  assert.equal(parseReturnPaymentId(`${PID}&response=success&cField1=make%3Aabc`), PID);
+  assert.equal(parseReturnPaymentId(encodeURIComponent(`${PID}&response=success`)), PID);
+  assert.equal(parseReturnPaymentId(`${PID}?response=success`), PID);
+  for (const bad of [null, undefined, "", "&response=success", "abc", "%E0%A4%A", "//evil.example"]) assert.equal(parseReturnPaymentId(bad), null);
+});
+
+test("ההפניה אחרי החזרה היא תמיד לעמוד הרכישה באתר (אין Open Redirect)", () => {
+  assert.equal(purchaseStatusHref(PID), `/profile/hours?purchase=${PID}`);
+  assert.equal(purchaseStatusHref(null), "/profile/hours");
+  // גם מזהה שמנסה להיראות ככתובת לא עובר את הפענוח, ולכן לא מגיע להפניה
+  assert.equal(purchaseStatusHref(parseReturnPaymentId("//evil.example/x")), "/profile/hours");
+  assert.equal(purchaseIdFromSearch(`?purchase=${PID}`), PID);
+  assert.equal(purchaseIdFromSearch("?purchase=../../admin"), null);
+  assert.equal(purchaseIdFromSearch("?purchase=https://evil.example"), null);
+  assert.equal(purchaseIdFromSearch(""), null);
+});
+
+test("סטטוס אחרי חזרה: הצלחה רק מהשרת; PENDING לעולם לא כישלון, ואחרי המגבלה 'מתעכב'", () => {
+  assert.equal(returnPanelState("pending", 0), "verifying");
+  assert.equal(returnPanelState("pending", RETURN_POLL_LIMIT_MS - 1), "verifying");
+  assert.equal(returnPanelState("pending", RETURN_POLL_LIMIT_MS), "delayed");
+  assert.equal(returnPanelState("activated", 0), "activated");
+  assert.equal(returnPanelState("failed", 0), "failed");
+  assert.equal(returnPanelState("cancelled", 0), "cancelled");
+  // פרמטר response=success בכתובת אינו משפיע: רק outcome של השרת
+  assert.equal(returnPanelState(resolvePurchaseOutcome(undefined), 0), "verifying");
+  assert.equal(returnPanelState(resolvePurchaseOutcome("success"), 0), "verifying");
+});

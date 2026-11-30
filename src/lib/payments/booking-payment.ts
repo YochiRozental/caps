@@ -917,7 +917,7 @@ export async function reconcilePendingPayments(params: { provider: PaymentProvid
           description: p.purpose === "PACKAGE" ? `רכישת חבילת ${p.packageHours} שעות` : "תשלום על הזמנת חדר",
           idempotencyKey: p.idempotencyKey,
           customerRef: p.userId,
-          metadata: p.appointmentId ? { appointmentId: p.appointmentId } : { packageHours: String(p.packageHours) },
+          metadata: p.appointmentId ? { appointmentId: p.appointmentId } : { packageHours: String(p.packageHours), paymentId: p.id },
         });
         await prisma.payment.updateMany({ where: { id: p.id, providerPaymentId: null }, data: { providerPaymentId: req.providerPaymentId } });
       }

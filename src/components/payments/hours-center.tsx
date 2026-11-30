@@ -15,6 +15,7 @@ import {
 } from "@/lib/payments/client";
 import type { BalanceView, HistoryEntry, PackageView } from "@/lib/payments/views";
 import { SecureCheckoutModal, type CheckoutPhase } from "@/components/payments/secure-checkout-modal";
+import { PurchaseReturnPanel } from "@/components/payments/purchase-return-panel";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
 import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
 import {
@@ -23,6 +24,7 @@ import {
   isEmbeddableCheckoutUrl,
   parseStoredPurchase,
   pendingPackagePaymentIds,
+  PURCHASE_START_PATH,
   resolvePurchaseOutcome,
   type PurchaseResolution,
   type ReturnHint,
@@ -47,8 +49,36 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "history", label: "היסטוריה", icon: "list" },
 ];
 
-export function HoursCenter({ canPurchase, packages }: { canPurchase: boolean; packages: PackageOfferView[] }) {
+export function HoursCenter({
+  canPurchase,
+  packages,
+  returnedPurchaseId = null,
+}: {
+  canPurchase: boolean;
+  packages: PackageOfferView[];
+  /** חזרה מדף התשלום של Grow (?purchase=<paymentId>): מוצג סטטוס הרכישה לפי השרת בלבד */
+  returnedPurchaseId?: string | null;
+}) {
   const [tab, setTab] = useState<Tab>("balance");
+  const [returnId, setReturnId] = useState<string | null>(returnedPurchaseId);
+  /** כל עוד סטטוס הרכישה שחזרנו ממנה לא הוכרע - רכישה חדשה חסומה (מניעת תשלום כפול) */
+  const [returnLocked, setReturnLocked] = useState(!!returnedPurchaseId);
+  /** סטטוס סופי מהשרת לרכישה שחזרנו ממנה: משחררים את הנעילה ומפסיקים לעקוב אחריה בלשונית */
+  const settleReturn = useCallback(() => {
+    setReturnLocked(false);
+    try {
+      if (parseStoredPurchase(window.sessionStorage.getItem(PURCHASE_STORAGE))?.paymentId === returnedPurchaseId) savePurchase(null);
+    } catch {
+      // האחסון עשוי להיות חסום בדפדפן
+    }
+  }, [returnedPurchaseId]);
+  const backToPurchase = useCallback(() => {
+    setReturnId(null);
+    setReturnLocked(false);
+    setTab("buy");
+    // מנקים את מזהה הרכישה מהכתובת, בלי טעינה מחדש
+    window.history.replaceState(null, "", PURCHASE_START_PATH);
+  }, []);
   const [balanceVersion, setBalanceVersion] = useState(0);
   const bump = useCallback(() => setBalanceVersion((v) => v + 1), []);
   const [recovered, setRecovered] = useState<string | null>(null);
@@ -57,7 +87,9 @@ export function HoursCenter({ canPurchase, packages }: { canPurchase: boolean; p
     let tracked: StoredPurchase | null = null;
     try {
       tracked = parseStoredPurchase(window.sessionStorage.getItem(PURCHASE_STORAGE));
-      if (tracked) {
+      // חזרנו מ-Grow באותה לשונית: פאנל הסטטוס מוצג למעלה ונשארים בלשונית היתרה. הרכישה נשארת שמורה עד שהשרת
+      // מכריע (ראו settleReturn), כך שגם אם האימות מתעכב לא תתאפשר רכישה נוספת לפני ההכרעה
+      if (tracked && tracked.paymentId !== returnedPurchaseId) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- הבחירה תלויה ברכישה שנשמרה בדפדפן לפני המעבר לתשלום
         setTab("buy");
       }
@@ -70,7 +102,7 @@ export function HoursCenter({ canPurchase, packages }: { canPurchase: boolean; p
     void (async () => {
       const history = await api<{ entries: HistoryEntry[] }>("/api/payments/history");
       if (!history.ok || cancelled) return;
-      const ids = pendingPackagePaymentIds(history.data.entries ?? [], Date.now()).filter((id) => id !== tracked?.paymentId);
+      const ids = pendingPackagePaymentIds(history.data.entries ?? [], Date.now()).filter((id) => id !== tracked?.paymentId && id !== returnedPurchaseId);
       let activatedHours = 0;
       for (const id of ids) {
         const res = await api<{ outcome?: string; package?: { hours: number } | null }>(`/api/payments/${id}`);
@@ -84,10 +116,11 @@ export function HoursCenter({ canPurchase, packages }: { canPurchase: boolean; p
     return () => {
       cancelled = true;
     };
-  }, [bump]);
+  }, [bump, returnedPurchaseId]);
 
   return (
     <div className="space-y-6">
+      {returnId && <PurchaseReturnPanel paymentId={returnId} onActivated={bump} onSettled={settleReturn} onBackToPurchase={backToPurchase} />}
       {recovered && <Alert tone="success">{recovered}</Alert>}
       <div role="tablist" aria-label="חבילות שעות" className="flex gap-2 overflow-x-auto pb-1">
         {TABS.map((t) => (
@@ -106,7 +139,7 @@ export function HoursCenter({ canPurchase, packages }: { canPurchase: boolean; p
       </div>
 
       {tab === "balance" && <BalanceTab key={balanceVersion} onBuy={() => setTab("buy")} />}
-      {tab === "buy" && <BuyTab canPurchase={canPurchase} onActivated={bump} packages={packages} />}
+      {tab === "buy" && <BuyTab canPurchase={canPurchase} locked={returnLocked} onActivated={bump} packages={packages} />}
       {tab === "history" && <HistoryTab />}
     </div>
   );
@@ -356,7 +389,18 @@ interface Offer {
   key: string;
 }
 
-function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; onActivated: () => void; packages: PackageOfferView[] }) {
+function BuyTab({
+  canPurchase,
+  locked = false,
+  onActivated,
+  packages,
+}: {
+  canPurchase: boolean;
+  /** רכישה קודמת עדיין בבדיקה (חזרה מ-Grow): לא מאפשרים רכישה חדשה כדי למנוע תשלום כפול */
+  locked?: boolean;
+  onActivated: () => void;
+  packages: PackageOfferView[];
+}) {
   /** הכרטיסייה שנבחרה (חלונית התשלום פתוחה כשיש ערך) */
   const [offer, setOffer] = useState<Offer | null>(null);
   const [phase, setPhase] = useState<CheckoutPhase>("summary");
@@ -455,6 +499,22 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
   }, [purchase]);
 
 
+  // חזרה בכפתור "אחורה" מדף Grow עלולה לשחזר את הדף מה-bfcache כשהחלונית עדיין במצב "מעבירים לתשלום".
+  // טוענים מחדש: הרכישה הממתינה משוחזרת מה-sessionStorage ומצבה נשאל מהשרת
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
+  /** מעבר לדף התשלום של Grow באותה לשונית. Grow מחזיר לאתר דרך successUrl (/payments/return/<paymentId>) */
+  function goToCheckout(url: string) {
+    setPhase("redirecting");
+    window.location.assign(url);
+  }
+
   /**
    * לחיצה אחת: פותחים את החלונית מיד ושולחים את בקשת יצירת התשלום במקביל.
    * מניעת כפילות בצד הלקוח (בנוסף ל-idempotency בשרת): לחיצה בזמן שבקשת יצירה עדיין רצה - גם אם החלונית נסגרה, וגם
@@ -462,7 +522,7 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
    * (או חוסם כשמצבה מול Make לא ידוע) ולא פותח רכישה וקישור נוספים.
    */
   function buy(p: PackageOfferView) {
-    if (creatingRef.current || openKeyRef.current) return;
+    if (creatingRef.current || openKeyRef.current || locked) return;
     const retry = retryKeyRef.current;
     const key = retry && retry.hours === p.hours && retry.workshop === p.workshop ? retry.key : newClientKey();
     const o: Offer = { workshop: p.workshop, hours: p.hours, priceAgorot: p.priceAgorot - (p.trialDiscountAgorot ?? 0), key };
@@ -540,13 +600,16 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
       hours: res.data.hours,
       amountAgorot: res.data.amountAgorot,
       ...(embeddable ? { checkoutUrl, checkoutCreatedAt: wallClockMs() } : {}),
-      ...(embeddable && res.data.checkoutEmbeddable === false ? { embeddable: false } : {}),
+      // דף תשלום שלא אושר במפורש להטמעה (Payment Link של grow.link) נפתח באותה לשונית
+      ...(embeddable && res.data.checkoutEmbeddable !== true ? { embeddable: false } : {}),
     };
     savePurchase(p);
     setPurchase(p);
     if (embeddable) {
       // החלונית נסגרה בזמן ההמתנה: לא פותחים אותה מחדש. הרכישה הממתינה מוצגת בדף עם "חזרה לדף התשלום"
-      if (stillOpen) setPhase(checkoutPhaseFor(p.embeddable));
+      if (!stillOpen) return;
+      if (p.embeddable === false && checkoutUrl) goToCheckout(checkoutUrl);
+      else setPhase(checkoutPhaseFor(p.embeddable));
       return;
     }
     // ספק שלא החזיר דף תשלום: החלונית נסגרת והמצב מוצג בכרטיס הרכישה הממתינה
@@ -573,7 +636,8 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
     setError(null);
     setReturnHint("unknown");
     setOffer({ workshop: false, hours: purchase.hours, priceAgorot: purchase.amountAgorot, key: "" });
-    setPhase(checkoutPhaseFor(purchase.embeddable));
+    if (purchase.embeddable === false && purchase.checkoutUrl) goToCheckout(purchase.checkoutUrl);
+    else setPhase(checkoutPhaseFor(purchase.embeddable));
   }
 
   /** ביטול מעקב מקומי בלבד, אחרי שהשרת אישר שהתשלום עדיין לא הושלם. אם ישולם בהמשך - ישוחזר מההיסטוריה ויופעל */
@@ -604,6 +668,11 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
 
   return (
     <div className="space-y-6">
+      {canPurchase && locked && (
+        <p role="status" className="rounded-xl px-4 py-3 text-sm border bg-bronze-50 text-bronze-700 border-bronze-200">
+          הרכישה הקודמת עדיין בבדיקה. אין לבצע תשלום נוסף עד לקבלת אישור.
+        </p>
+      )}
       {!canPurchase && (
         <Alert tone="error">רכישת חבילות זמינה ללקוחות מאושרים בלבד. אחרי אישור החשבון תוכלו לרכוש חבילה.</Alert>
       )}
@@ -689,7 +758,7 @@ function BuyTab({ canPurchase, onActivated, packages }: { canPurchase: boolean; 
                   <button
                     type="button"
                     className="btn btn-primary mt-auto"
-                    disabled={!canPurchase || busy || !!purchase || !!offer}
+                    disabled={!canPurchase || locked || busy || !!purchase || !!offer}
                     onClick={() => buy(p)}
                   >
                     רכישה

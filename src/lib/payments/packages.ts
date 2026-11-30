@@ -174,7 +174,7 @@ export async function startPackagePurchase(params: {
     description: `רכישת חבילת ${option.hours} שעות${workshop ? " (חדר סדנאות)" : ""}`,
     idempotencyKey: payment.idempotencyKey,
     customerRef: userId,
-    metadata: { packageHours: String(option.hours), ...(workshop ? { packageWorkshop: "true" } : {}) } as Record<string, string>,
+    metadata: { packageHours: String(option.hours), paymentId: payment.id, ...(workshop ? { packageWorkshop: "true" } : {}) } as Record<string, string>,
   };
   const request = await timeStep("provider", () => provider.createPaymentRequest(requestInput));
   if (!payment.providerPaymentId) {

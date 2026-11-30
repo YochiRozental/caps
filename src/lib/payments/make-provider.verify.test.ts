@@ -67,6 +67,13 @@ test("כתובת החזרה נבנית מבסיס האתר ומזהה ההזמנ
   const pkg = setup();
   await pkg.p.createPaymentRequest({ ...BOOKING_REQ, idempotencyKey: "pkg:z", metadata: { packageHours: "5" } });
   assert.equal(pkg.calls[0].body.returnUrl, BASE + "/payments/return");
+  // רכישה עם מזהה: כתובת חזרה ייעודית; מזהה לא תקין לא נכנס לכתובת
+  const withId = setup();
+  await withId.p.createPaymentRequest({ ...BOOKING_REQ, idempotencyKey: "pkg:y", metadata: { packageHours: "5", paymentId: "cmpay12345678" } });
+  assert.equal(withId.calls[0].body.returnUrl, BASE + "/payments/return/cmpay12345678");
+  const badId = setup();
+  await badId.p.createPaymentRequest({ ...BOOKING_REQ, idempotencyKey: "pkg:x", metadata: { packageHours: "5", paymentId: "../../evil?x=1" } });
+  assert.equal(badId.calls[0].body.returnUrl, BASE + "/payments/return");
 });
 
 test("ממתין (קוד 0 / חסר / לא מוכר) נשאר PENDING עם הסכום שביקשנו, ולעולם לא SUCCEEDED", async () => {

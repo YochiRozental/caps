@@ -10,6 +10,7 @@ import { packageSavingsAgorot } from "@/lib/payments/pricing";
 import { isOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import { isTrialCardOffer, previewTrialCardDiscount } from "@/lib/payments/packages";
 import { getRegularPricing, hourlyAgorotFor, packageOptionsFor } from "@/lib/payments/pricing-db";
+import { purchaseIdFromSearch, purchaseStatusHref } from "@/lib/payments/embedded-checkout";
 
 /**
  * יתרת שעות, רכישת חבילות והיסטוריית תשלומים. חלק מ"הכרטיס שלי". קיים רק כשזרימת התשלום פעילה (סביבת פיתוח);
@@ -18,11 +19,14 @@ import { getRegularPricing, hourlyAgorotFor, packageOptionsFor } from "@/lib/pay
 // השער נקרא ממשתני סביבה בזמן ריצה, ולכן העמוד אסור שיוכן מראש בזמן build (אחרת ייקבע 404 לצמיתות)
 export const dynamic = "force-dynamic";
 
-export default async function HoursPage() {
+export default async function HoursPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // חזרה מדף התשלום של Grow: מזהה הרכישה (מאומת בתבנית בלבד). הסטטוס עצמו נקרא מהשרת, רק לבעל התשלום
+  const sp = await searchParams;
+  const returnedPurchaseId = typeof sp.purchase === "string" ? purchaseIdFromSearch(`purchase=${encodeURIComponent(sp.purchase)}`) : null;
   // בדיקת התקשורת ל-Make (Staging בלבד) פותחת את העמוד גם בלי ספק תשלום פעיל. ב-Render ההכרעה לפי RENDER_EXTERNAL_HOSTNAME
   if (!getFlowProvider() && !isPackagePingAvailable("")) notFound();
   const session = await auth();
-  if (!session?.user) redirect("/login?callbackUrl=/profile/hours");
+  if (!session?.user) redirect(`/login?callbackUrl=${encodeURIComponent(purchaseStatusHref(returnedPurchaseId))}`);
   if (session.user.role === "ADMIN") redirect("/admin");
 
   // הרשאת הרכישה נקבעת לפי המסד ולא לפי ה-session; השרת אוכף אותה שוב בכל רכישה
@@ -55,7 +59,7 @@ export default async function HoursPage() {
     <div className="max-w-4xl mx-auto">
       <PageHeader eyebrow="האזור האישי" title="חבילות שעות ויתרה" subtitle="יתרת הדקות שלכם, רכישת חבילות והיסטוריית תשלומים" />
       {needsAdult && <AdultDeclarationGate />}
-      <HoursCenter canPurchase={user.status === "APPROVED" && user.role === "CLIENT" && !needsAdult} packages={packages} />
+      <HoursCenter returnedPurchaseId={returnedPurchaseId} canPurchase={user.status === "APPROVED" && user.role === "CLIENT" && !needsAdult} packages={packages} />
     </div>
   );
 }

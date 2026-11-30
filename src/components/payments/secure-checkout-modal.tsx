@@ -22,6 +22,8 @@ export type CheckoutPhase =
   | "creating"
   /** דף Grow מוצג ב-iframe */
   | "checkout"
+  /** הקישור מוכן: עוברים לדף התשלום של Grow באותה לשונית (Payment Link) */
+  | "redirecting"
   /** הספק אוסר הטמעה: מציעים לפתוח את דף התשלום בחלון נפרד */
   | "external-ready"
   /** דף Grow נפתח בחלון חיצוני; ממתינים לאישור שרת */
@@ -56,6 +58,7 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameSlow, setFrameSlow] = useState(false);
   const [waitingLong, setWaitingLong] = useState(false);
+  const [redirectSlow, setRedirectSlow] = useState(false);
   const returnedRef = useRef(onReturned);
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -110,6 +113,15 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- איפוס מצב ההמתנה בכל כניסה למצב אימות
     setWaitingLong(false);
     const id = window.setTimeout(() => setWaitingLong(true), CONFIRMATION_GRACE_MS);
+    return () => window.clearTimeout(id);
+  }, [phase]);
+
+  // המעבר לדף התשלום לא התחיל בזמן סביר (דפדפן חסם/רשת איטית): מציגים קישור ידני לאותו דף, באותה לשונית
+  useEffect(() => {
+    if (phase !== "redirecting") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- איפוס בכל כניסה למצב מעבר
+    setRedirectSlow(false);
+    const id = window.setTimeout(() => setRedirectSlow(true), 6000);
     return () => window.clearTimeout(id);
   }, [phase]);
 
@@ -239,6 +251,22 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
                   פתיחה בחלון חיצוני
                 </button>
               </p>
+            </div>
+          )}
+
+          {phase === "redirecting" && (
+            <div className="text-center space-y-3 py-6" role="status" aria-live="polite" data-testid="checkout-redirecting">
+              <span className="mx-auto w-11 h-11 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
+              <p className="font-display text-lg font-bold text-stone-900">מעבירים אותך לעמוד התשלום המאובטח...</p>
+              <p className="text-sm text-stone-600">
+                התשלום מתבצע בעמוד המאובטח של Grow. בסיום התשלום תוחזר/י אוטומטית לאתר הקפסולה, והשעות ייטענו לאחר קבלת אישור תשלום מאומת.
+              </p>
+              {redirectSlow && checkoutUrl && (
+                <a href={checkoutUrl} rel="noreferrer" className="btn btn-primary btn-sm inline-flex" data-testid="checkout-redirect-manual">
+                  <Icon name="lock" className="w-4 h-4" />
+                  המעבר מתעכב? לחצו כאן למעבר לתשלום
+                </a>
+              )}
             </div>
           )}
 
