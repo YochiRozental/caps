@@ -1,9 +1,10 @@
 import { GROW_SANDBOX_BASE_URL, GrowPaymentProvider } from "@/lib/payments/grow-provider";
-import { isStagingGateActive } from "@/lib/staging-gate/config";
+import { isKnownNonProductionHost, isStagingGateActive, isStagingGateConfigured } from "@/lib/staging-gate/config";
 import {
   MIN_MAKE_API_KEY_LENGTH,
   isMakeVerificationReady,
   MakeGrowPaymentProvider,
+  isSandboxHost,
   isValidAllowedHost,
   parseAllowedHosts,
   type MakeCheckoutFlow,
@@ -50,6 +51,11 @@ export interface PaymentEnv {
   MAKE_PROCESS_VERIFY_API_KEY?: string;
   /** true רק ב-Staging, אחרי שתרחיש האימות נבדק מול Grow Sandbox. בלי זה ספק Make חסום */
   MAKE_VERIFICATION_CONFIRMED?: string;
+  /**
+   * סליקה אמיתית (Production) דרך Make: true מפורש, יחד עם PAYMENT_ENVIRONMENT=live. מותר רק בשירות Render שאינו Staging,
+   * בלי משתני Staging ובלי מארחי sandbox. בלי הדגל, live חסום (כשל סגור)
+   */
+  MAKE_LIVE_ENABLED?: string;
   /** נקראים ע"י שער ה-Staging: ספק Make עולה רק כששער Staging פעיל */
   STAGING_GATE_ENABLED?: string;
   STAGING_GATE_PASSWORD?: string;
@@ -107,13 +113,28 @@ function buildGrowProvider(env: PaymentEnv): PaymentProvider {
 }
 
 /**
- * ספק Make, Sandbox בלבד. חסום תמיד כל עוד MAKE_PROVIDER_VERIFICATION_READY=false: אין עדיין אימות עסקאות אמין
- * דרך Make, ולכן אסור להפעיל אותו (גם אם כל המשתנים תקינים). ההודעות כוללות שמות משתנים בלבד, לא ערכים.
+ * ספק Make (Grow דרך תרחישי Make), בשני מצבים נפרדים לחלוטין. ההודעות כוללות שמות משתנים בלבד, לא ערכים.
+ *  - sandbox (Staging): כמו עד היום. דורש MAKE_VERIFICATION_CONFIRMED=true ושער Staging פעיל על מארח Staging מוכר.
+ *  - live (Production): דורש MAKE_LIVE_ENABLED=true, שירות Render שאינו Staging (RENDER_EXTERNAL_HOSTNAME קיים ואינו
+ *    מוכר כ-Staging/מקומי), שום תצורת שער Staging, בלי MAKE_VERIFICATION_CONFIRMED, בלי מארחי sandbox, ומסלול "link"
+ *    בלבד (Payment Process אינו בהיקף ההשקה). כל סטייה חוסמת את הספק כולו (כשל סגור).
  */
 function buildMakeProvider(env: PaymentEnv): PaymentProvider {
   const problems: string[] = [];
-  if (!isMakeVerificationReady(env as Record<string, string | undefined>)) problems.push("אימות עסקאות דרך Make טרם אושר (VERIFICATION_READY: יש להגדיר MAKE_VERIFICATION_CONFIRMED=true ב-Staging בלבד, אחרי בדיקת תרחיש האימות)");
-  if (env.PAYMENT_ENVIRONMENT !== "sandbox") problems.push("PAYMENT_ENVIRONMENT חייב להיות sandbox");
+  const live = env.PAYMENT_ENVIRONMENT === "live";
+  if (env.PAYMENT_ENVIRONMENT !== "sandbox" && !live) problems.push("PAYMENT_ENVIRONMENT חייב להיות sandbox או live");
+  if (live) {
+    if (env.MAKE_LIVE_ENABLED !== "true") problems.push("סליקה אמיתית דרך Make חסומה עד הפעלה מפורשת (MAKE_LIVE_ENABLED=true)");
+    if (env.MAKE_VERIFICATION_CONFIRMED !== undefined && env.MAKE_VERIFICATION_CONFIRMED !== "") {
+      problems.push("MAKE_VERIFICATION_CONFIRMED הוא דגל Staging ואסור יחד עם live");
+    }
+    if (isStagingGateConfigured(env) || env.STAGING_GATE_ENABLED === "true") problems.push("שער Staging מוגדר: live אסור בסביבת Staging");
+    if (!env.RENDER_EXTERNAL_HOSTNAME || isKnownNonProductionHost("", env)) {
+      problems.push("live מותר רק בשירות Production ב-Render (RENDER_EXTERNAL_HOSTNAME שאינו Staging)");
+    }
+  } else {
+    if (!isMakeVerificationReady(env as Record<string, string | undefined>)) problems.push("אימות עסקאות דרך Make טרם אושר (VERIFICATION_READY: יש להגדיר MAKE_VERIFICATION_CONFIRMED=true ב-Staging בלבד, אחרי בדיקת תרחיש האימות)");
+  }
   let httpsOk = false;
   try {
     httpsOk = !!env.MAKE_PAYMENT_WEBHOOK_URL && new URL(env.MAKE_PAYMENT_WEBHOOK_URL).protocol === "https:";
@@ -124,8 +145,8 @@ function buildMakeProvider(env: PaymentEnv): PaymentProvider {
   if (!env.MAKE_PAYMENT_API_KEY || env.MAKE_PAYMENT_API_KEY.length < MIN_MAKE_API_KEY_LENGTH) {
     problems.push(`MAKE_PAYMENT_API_KEY חסר או קצר מ-${MIN_MAKE_API_KEY_LENGTH} תווים`);
   }
-  // ספק Make רק ב-Staging (שער פעיל ומארח Render מוכר כלא-Production): לעולם לא בסביבה חיה
-  if (!isStagingGateActive("", env)) problems.push("ספק Make מותר רק בסביבת Staging עם שער Staging פעיל");
+  // Sandbox: רק ב-Staging (שער פעיל ומארח Render מוכר כלא-Production). Live נבדק למעלה, בתנאים הפוכים
+  if (!live && !isStagingGateActive("", env)) problems.push("ספק Make ב-sandbox מותר רק בסביבת Staging עם שער Staging פעיל");
   const isHttpsUrl = (v: string | undefined) => {
     try {
       return !!v && new URL(v).protocol === "https:";
@@ -140,6 +161,7 @@ function buildMakeProvider(env: PaymentEnv): PaymentProvider {
   if (!isHttpsUrl(env.MAKE_PAYMENT_RETURN_BASE_URL)) problems.push("MAKE_PAYMENT_RETURN_BASE_URL חסר או אינו HTTPS");
   const checkoutHosts = parseAllowedHosts(env.MAKE_PAYMENT_CHECKOUT_HOSTS);
   if (checkoutHosts.length === 0 || !checkoutHosts.every(isValidAllowedHost)) problems.push("MAKE_PAYMENT_CHECKOUT_HOSTS חסר או לא תקין");
+  if (live && checkoutHosts.some(isSandboxHost)) problems.push("MAKE_PAYMENT_CHECKOUT_HOSTS כולל מארח sandbox: אסור ב-live");
 
   // מסלול Payment Process: אופציונלי וכבוי כברירת מחדל. אם התרחישים מוגדרים במלואם הם נטענים גם במסלול "link",
   // כדי שתשלומי process פתוחים ימשיכו להתאמת אחרי חזרה למסלול הקישורים
@@ -154,6 +176,7 @@ function buildMakeProvider(env: PaymentEnv): PaymentProvider {
     isHttpsUrl(env.MAKE_PROCESS_VERIFY_WEBHOOK_URL) &&
     keyOk(env.MAKE_PROCESS_VERIFY_API_KEY);
   // הגדרה חלקית היא כמעט תמיד טעות: חוסמים (כשל סגור) במקום להתעלם בשקט
+  if (live && (flow === "process" || processVars.some(Boolean))) problems.push("מסלול Payment Process (MAKE_PROCESS_*/MAKE_PAYMENT_FLOW=process) אינו זמין ב-live");
   if (!processComplete && (flow === "process" || processVars.some(Boolean))) {
     problems.push("משתני MAKE_PROCESS_* חסרים, אינם HTTPS או שהמפתחות קצרים מדי");
   }
@@ -161,7 +184,7 @@ function buildMakeProvider(env: PaymentEnv): PaymentProvider {
   return new MakeGrowPaymentProvider({
     webhookUrl: env.MAKE_PAYMENT_WEBHOOK_URL!,
     apiKey: env.MAKE_PAYMENT_API_KEY!,
-    environment: "sandbox",
+    environment: live ? "live" : "sandbox",
     allowedCheckoutHosts: checkoutHosts,
     flow,
     process: processComplete

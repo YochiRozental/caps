@@ -154,6 +154,11 @@ export function parseCheckoutUrl(value: unknown, allowedHosts: readonly string[]
 }
 
 /** שם מארח בלבד, באותיות קטנות, עם נקודה אחת לפחות (למשל "example.co.il"): לא סכמה, נתיב, פורט או תו כללי */
+/** מארח sandbox של Grow (למשל sandbox.meshulam.co.il, sandbox.grow.link) - אסור ב-live */
+export function isSandboxHost(host: string): boolean {
+  return host.split(".").some((label) => label === "sandbox" || label.startsWith("sandbox-"));
+}
+
 export function isValidAllowedHost(host: string): boolean {
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host);
 }
@@ -378,7 +383,10 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
   private readonly store: MockStore;
 
   constructor(private readonly cfg: MakeConfig) {
-    if (cfg.environment !== "sandbox") throw new PaymentError("ספק Make נתמך בשלב זה ב-sandbox בלבד");
+    // live נבנה רק דרך config.ts (MAKE_LIVE_ENABLED ושירות Production). כאן: הגנה נוספת שלא יתערבב עם מארחי sandbox
+    if (cfg.environment !== "sandbox" && cfg.environment !== "live") throw new PaymentError("סביבת תשלום לא מוכרת");
+    if (cfg.environment === "live" && cfg.allowedCheckoutHosts.some(isSandboxHost)) throw new PaymentError("ב-live אסור דומיין checkout של sandbox");
+    if (cfg.environment === "live" && (cfg.flow === "process" || cfg.process)) throw new PaymentError("מסלול Payment Process אינו זמין ב-live");
     if (new URL(cfg.webhookUrl).protocol !== "https:") throw new PaymentError("כתובת ה-Webhook של Make חייבת להיות HTTPS");
     if (!cfg.apiKey || cfg.apiKey.length < MIN_MAKE_API_KEY_LENGTH) {
       throw new PaymentError(`מפתח ה-API של Make קצר מ-${MIN_MAKE_API_KEY_LENGTH} תווים`);

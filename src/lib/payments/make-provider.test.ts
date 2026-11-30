@@ -173,9 +173,9 @@ test("פעולות שלא נתמכות נכשלות במפורש בלי פניי
   assert.equal(calls.length, 0);
 });
 
-test("בנאי: חוסם live, HTTP ומפתח קצר", () => {
+test("בנאי: חוסם live עם מארח sandbox, HTTP ומפתח קצר (live עצמו נבדק ב-make-provider.live.test.ts)", () => {
   const base = { webhookUrl: HOOK, apiKey: API_KEY, environment: "sandbox" as const, allowedCheckoutHosts: ["grow.example"], db };
-  assert.throws(() => new MakeGrowPaymentProvider({ ...base, environment: "live" }), PaymentError);
+  assert.throws(() => new MakeGrowPaymentProvider({ ...base, environment: "live", allowedCheckoutHosts: ["sandbox.grow.link"] }), PaymentError);
   assert.throws(() => new MakeGrowPaymentProvider({ ...base, webhookUrl: "http://hook.make.com/x" }), PaymentError);
   assert.throws(() => new MakeGrowPaymentProvider({ ...base, apiKey: "short" }), PaymentError);
   assert.throws(() => new MakeGrowPaymentProvider({ ...base, allowedCheckoutHosts: [] }), PaymentError);
