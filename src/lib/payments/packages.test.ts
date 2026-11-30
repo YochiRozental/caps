@@ -1249,4 +1249,112 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     const third = await recovery.runPaymentRecovery({ provider, now: new Date(Date.now() + 7 * 60 * 60_000) });
     assert.equal(third.scanned, 0);
   });
+
+  // ───────────── בדיקות טכניות לזרימת Grow באותה לשונית (נובמבר 2026) ─────────────
+
+  const trialUser = (tag: string) =>
+    prisma.user.create({
+      data: { name: `pkg ${tag}`, email: `pkg-${tag}-${Date.now()}@test.local`, passwordHash: "x", gender: "MALE", status: "APPROVED", adultDeclaredAt: new Date("2020-01-01") },
+    });
+
+  test("בדיקה 1: בקשות רכישה מקבילות - אותו מפתח: עסקה אחת; מפתחות שונים: שתי עסקאות נפרדות (התנהגות קיימת)", async () => {
+    const key = nextKey();
+    const same = await Promise.all([1, 2].map(() => pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: key, provider })));
+    assert.equal(same[0].paymentId, same[1].paymentId);
+    assert.equal(await prisma.payment.count({ where: { userId: userA } }), 1);
+
+    // שתי בקשות עם מפתחות שונים (הממשק חוסם זאת; כאן ישירות מול השרת)
+    const diff = await Promise.all([1, 2].map(() => pkgs.startPackagePurchase({ userId: userB, hours: 5, clientKey: nextKey(), provider })));
+    assert.notEqual(diff[0].paymentId, diff[1].paymentId);
+    // תיעוד: השרת אינו חוסם רכישה ממתינה שנייה של אותה כרטיסייה. תשלום על אחת מהן = כרטיסייה אחת
+    assert.equal(await prisma.payment.count({ where: { userId: userB, status: "PENDING" } }), 2);
+    await provider.completeCheckout(diff[0].providerPaymentId!, "success");
+    await Promise.all(diff.map((d) => pkgs.finalizePackagePayment({ paymentId: d.paymentId, provider })));
+    assert.equal(await prisma.hoursPackage.count({ where: { userId: userB } }), 1);
+  });
+
+  test("בדיקה 1 (הנחת התנסות): רכישות מקבילות עם מפתחות שונים - ההנחה נשמרת לכל היותר לעסקה פתוחה אחת", async () => {
+    const t = await trialUser("trial1");
+    await Promise.allSettled([1, 2, 3].map(() => pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider })));
+    const discounted = await prisma.payment.count({ where: { userId: t.id, discountAgorot: { gt: 0 }, status: { in: ["PENDING", "SUCCEEDED"] } } });
+    assert.ok(discounted <= 1, `discounted=${discounted}`);
+  });
+
+  test("בדיקה 4: תשלום שנדחה - אין זיכוי; דחייה (קוד 9) משאירה ממתין, כישלון מפורש = PAYMENT_FAILED", async () => {
+    const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    const declined = scripted(provider, new Map([[started.providerPaymentId!, { status: "PENDING" as const, amountAgorot: 30000 }]]));
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider: declined })).outcome, "PENDING");
+    await provider.completeCheckout(started.providerPaymentId!, "failure");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "PAYMENT_FAILED");
+    assert.equal(await prisma.hoursPackage.count({ where: { userId: userA } }), 0);
+    assert.equal(await remaining(userA), 0);
+  });
+
+  test("בדיקה 6: יציאה מעמוד התשלום בלי לשלם - נשאר ממתין, אין זיכוי, וההתאוששות לא מזכה ולא יוצרת עסקה חדשה", async () => {
+    const recovery = await import("@/lib/payments/recovery");
+    const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    for (let i = 0; i < 3; i++) assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "PENDING");
+    await prisma.payment.update({ where: { id: started.paymentId }, data: { createdAt: new Date(Date.now() - 30 * 60_000) } });
+    const run = await recovery.runPaymentRecovery({ provider });
+    assert.equal(run.outcomes.PACKAGE_ACTIVATED ?? 0, 0);
+    assert.equal((await payOf(started.paymentId)).status, "PENDING");
+    assert.equal(await prisma.payment.count({ where: { userId: userA } }), 1);
+    assert.equal(await remaining(userA), 0);
+  });
+
+  test("בדיקה 7א: 'ביטול הרכישה' בממשק (מקומי בלבד) ואז תשלום בקישור הישן - הכרטיסייה מופעלת פעם אחת, אין אובדן תשלום", async () => {
+    const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    // הממשק רק מוודא שהתשלום עדיין ממתין ומפסיק לעקוב; בשרת אין שינוי
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "PENDING");
+    await provider.completeCheckout(started.providerPaymentId!, "success");
+    const signed = provider.buildWebhook({ eventId: "evt_after_abandon", type: "payment.updated", providerPaymentId: started.providerPaymentId! });
+    assert.equal((await svc.handlePaymentWebhook({ provider, ...signed })).outcome, "PROCESSED");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "ALREADY_ACTIVATED");
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: started.paymentId } }), 1);
+    assert.equal(await remaining(userA), 300);
+  });
+
+  test("בדיקה 7ב: רכישה עם הנחת התנסות שבוטלה בשרת (נפתחה רכישה חדשה) ושולמה אחר כך בקישור הישן - לא מופעלת, חריגה למנהל", async () => {
+    const t = await trialUser("trial2");
+    const first = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider });
+    assert.ok(first.discountAgorot > 0);
+    const second = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider });
+    assert.equal((await payOf(first.paymentId)).status, "CANCELLED");
+    assert.ok(second.discountAgorot > 0, "ההנחה עוברת לרכישה החדשה");
+    const late = scripted(
+      provider,
+      new Map([[first.providerPaymentId!, { status: "SUCCEEDED" as const, amountAgorot: first.amountAgorot, paidTransactions: [{ transactionId: "OLD1", amountAgorot: first.amountAgorot }] }]])
+    );
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: first.paymentId, provider: late, recheck: true })).outcome, "PAYMENT_REVIEW");
+    assert.equal(await prisma.hoursPackage.count({ where: { userId: t.id } }), 0);
+    const rows = await anomaliesOf(first.paymentId);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].kind, "PAID_AFTER_CANCEL");
+  });
+
+  test("בדיקה 8: Webhook מאוחר - אחרי הפעלה מהדפדפן, לפני שהספק עודכן, ואחרי ההתאוששות - בלי זיכוי כפול ובלי אובדן", async () => {
+    const recovery = await import("@/lib/payments/recovery");
+    const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    await provider.completeCheckout(a.providerPaymentId!, "success");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: a.paymentId, provider })).outcome, "PACKAGE_ACTIVATED");
+    for (const id of ["late1", "late2"]) {
+      const w = provider.buildWebhook({ eventId: `evt_${id}`, type: "payment.updated", providerPaymentId: a.providerPaymentId! });
+      await svc.handlePaymentWebhook({ provider, ...w });
+    }
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: a.paymentId } }), 1);
+
+    const b = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    const early = provider.buildWebhook({ eventId: "evt_early", type: "payment.updated", providerPaymentId: b.providerPaymentId! });
+    await svc.handlePaymentWebhook({ provider, ...early });
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: b.paymentId } }), 0);
+    await provider.completeCheckout(b.providerPaymentId!, "success");
+    await prisma.payment.update({ where: { id: b.paymentId }, data: { createdAt: new Date(Date.now() - 30 * 60_000) } });
+    await prisma.paymentAttempt.deleteMany({ where: { paymentId: b.paymentId } });
+    const run = await recovery.runPaymentRecovery({ provider });
+    assert.equal(run.outcomes.PACKAGE_ACTIVATED, 1);
+    const lateB = provider.buildWebhook({ eventId: "evt_late_b", type: "payment.updated", providerPaymentId: b.providerPaymentId! });
+    await svc.handlePaymentWebhook({ provider, ...lateB });
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: b.paymentId } }), 1);
+    assert.equal(await remaining(userA), 600);
+  });
 });
