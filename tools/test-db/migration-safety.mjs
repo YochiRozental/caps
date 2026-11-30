@@ -5,12 +5,14 @@
  *   node tools/test-db/migration-safety.mjs
  *
  * מה נבדק:
- *  1. Postgres מקומי וזמני; מוחלות המיגרציות עד הנקודה שבה נמצא Staging לפי הדוח (לפני 20261126140000_remove_stored_card_data).
+ *  1. Postgres מקומי וזמני; מוחלות המיגרציות של main בלבד (מצב Production המשוער לפני ההשקה).
  *  2. נטענים נתונים מייצגים: משתמשים (כולל 4 ספרות ותוקף כרטיס ישנים), כרטיס שמור, הזמנות, תשלומים, כרטיסיות, זיכוי, חוב,
  *     ססיה במודל הישן עם מפגשים וחיובים (אחד שולם), הרשאת PAY_CARD.
- *  3. מוחלות שאר המיגרציות בסדר הקבצים (ההרסנית הקיימת + המיגרציות החדשות), בדיוק כמו prisma migrate deploy.
- *  4. אימות: כל השורות העסקיות נשמרו (משתמשים, הזמנות, תשלומים, כרטיסיות, יתרות, חובות, ססיות, מפגשים, חיובים), ערכי
- *     ברירת המחדל של העמודות החדשות נכונים, ומה שנמחק במכוון (פרטי כרטיס) — ורק הוא — נמחק.
+ *  3. שלב A (expand): prisma/migrations כפי שהיא, בדיוק כמו prisma migrate deploy בהשקה. אימות: שום נתון לא נמחק (גם
+ *     פרטי הכרטיס הישנים עדיין קיימים, כך שהקוד הקודם ממשיך לעבוד), וברירות המחדל החדשות נכונות.
+ *  4. שלב B (contract): prisma/migrations + prisma/deferred-migrations. אימות: כל השורות העסקיות נשמרו (משתמשים, הזמנות,
+ *     תשלומים, כרטיסיות, יתרות, חובות, ססיות, מפגשים, חיובים), ערכי ברירת המחדל של העמודות החדשות נכונים, ומה שנמחק
+ *     במכוון (פרטי כרטיס) — ורק הוא — נמחק; והסכמה הסופית זהה ל-schema.prisma.
  * מדפיס דוח ויוצא בקוד 1 אם משהו אינו תקין. אינו קורא ל-DATABASE_URL של הסביבה.
  */
 import EmbeddedPostgres from "embedded-postgres";
@@ -25,7 +27,9 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { Client } = createRequire(path.join(root, "package.json"))("pg");
-const STAGING_LAST = "20261126130000_add_google_oauth";
+// מצב Production לפני ההשקה = המיגרציות של main: עד add_workshop_pricing, בלי add_payment_anomalies (שקיימת רק בענף)
+const PRODUCTION_LAST = "20261126120000_add_workshop_pricing";
+const NOT_IN_MAIN = new Set(["20261124120000_add_payment_anomalies"]);
 
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.once("error", rej); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => res(port)); }); });
 const port = await freePort();
@@ -41,7 +45,8 @@ try {
   const db = new Client({ host: "127.0.0.1", port, user: "postgres", password: "migsafety", database: "caps_migsafety_test" });
   await db.connect();
   const migrations = readdirSync(path.join(root, "prisma/migrations")).filter((d) => /^\d{14}_/.test(d)).sort();
-  const cut = migrations.indexOf(STAGING_LAST);
+  const deferred = readdirSync(path.join(root, "prisma/deferred-migrations")).filter((d) => /^\d{14}_/.test(d)).sort();
+  const base = migrations.filter((m) => m <= PRODUCTION_LAST && !NOT_IN_MAIN.has(m));
   // המיגרציות מוחלות דרך prisma migrate deploy עצמו (כמו בפריסה): שלב 1 עם עותק חלקי של תיקיית המיגרציות, שלב 2 עם המלאה
   const url = `postgresql://postgres:migsafety@127.0.0.1:${port}/caps_migsafety_test`;
   const prismaCli = path.join(root, "node_modules", "prisma", "build", "index.js");
@@ -54,13 +59,28 @@ try {
     rmSync(cfgDir, { recursive: true, force: true });
     if (r.status !== 0) throw new Error(`migrate deploy failed: ${(r.stdout + r.stderr).slice(-1500)}`);
   };
-  const partial = mkdtempSync(path.join(tmpdir(), "caps-migpart-"));
-  mkdirSync(partial, { recursive: true });
-  for (const m of migrations.slice(0, cut + 1)) cpSync(path.join(root, "prisma/migrations", m), path.join(partial, m), { recursive: true });
-  cpSync(path.join(root, "prisma/migrations/migration_lock.toml"), path.join(partial, "migration_lock.toml"));
+  /** סטייה בין המסד ל-schema.prisma: 0 = זהה, 2 = יש הבדלים (prisma migrate diff --exit-code) */
+  const driftExit = () => {
+    const cfgDir = mkdtempSync(path.join(tmpdir(), "caps-migcfg-"));
+    const cfg = path.join(cfgDir, "prisma.config.ts");
+    writeFileSync(cfg, `export default { schema: ${JSON.stringify(path.join(root, "prisma/schema.prisma"))}, datasource: { url: ${JSON.stringify(url)} } };\n`);
+    const args = [prismaCli, "migrate", "diff", "--from-config-datasource", "--to-schema", path.join(root, "prisma/schema.prisma"), "--exit-code", "--config", cfg];
+    const r = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
+    rmSync(cfgDir, { recursive: true, force: true });
+    return r.status;
+  };
+  /** תיקיית מיגרציות זמנית מרשימה, כפי שהיא תיראה בכל שלב */
+  const folderOf = (list) => {
+    const d = mkdtempSync(path.join(tmpdir(), "caps-migpart-"));
+    mkdirSync(d, { recursive: true });
+    for (const m of list) cpSync(path.join(root, deferred.includes(m) ? "prisma/deferred-migrations" : "prisma/migrations", m), path.join(d, m), { recursive: true });
+    cpSync(path.join(root, "prisma/migrations/migration_lock.toml"), path.join(d, "migration_lock.toml"));
+    return d;
+  };
+  const partial = folderOf(base);
   deploy(partial);
   rmSync(partial, { recursive: true, force: true });
-  console.log(`applied ${cut + 1} migrations (state before the destructive card migration)`);
+  console.log(`applied ${base.length} migrations (main / Production state before launch)`);
 
   // ───────── נתונים מייצגים (בדויים) ─────────
   const q = (sql, params = []) => db.query(sql, params);
@@ -70,7 +90,7 @@ try {
   await q(`INSERT INTO "User"(id,name,email,"passwordHash",role,status,gender,"cardLast4","cardExpiry","updatedAt") VALUES
     ('u-admin','Admin','admin@example.test','x','ADMIN','APPROVED','MALE',NULL,NULL,now()),
     ('u-a','Client A','a@example.test','x','CLIENT','APPROVED','MALE','4242','12/29',now()),
-    ('u-b','Client B','b@example.test',NULL,'CLIENT','APPROVED','FEMALE',NULL,NULL,now()),
+    ('u-b','Client B','b@example.test','x','CLIENT','APPROVED','FEMALE',NULL,NULL,now()),
     ('u-c','Client C','c@example.test','x','CLIENT','PENDING','MALE',NULL,NULL,now())`);
   await q(`INSERT INTO "PaymentMethod"(id,"userId",provider,environment,token,last4,expiry) VALUES ('pm-1','u-a','mock','SANDBOX','tok_fake','4242','12/29')`);
   await q(`INSERT INTO "Appointment"(id,"userId","roomId","startTime","endTime",status,source,"paymentStatus","paidFromBalanceMinutes","paidCashAgorot","updatedAt") VALUES
@@ -106,15 +126,34 @@ try {
   const sums = async () => (await q(`SELECT (SELECT sum("minutesRemaining") FROM "HoursPackage")::int AS pkg, (SELECT sum("minutesRemaining") FROM "Credit")::int AS cr, (SELECT sum("amountAgorot") FROM "Payment" WHERE status='SUCCEEDED')::int AS paid, (SELECT sum("amountAgorot") FROM "Debt")::int AS debt, (SELECT count(*) FROM "ShiftCharge" WHERE status='PAID')::int AS paidCharges`)).rows[0];
   const sumsBefore = await sums();
 
-  // ───────── שאר המיגרציות (כולל ההרסנית) ─────────
-  deploy(path.join(root, "prisma/migrations"));
-  console.log(`applied ${migrations.length - cut - 1} more migrations: ${migrations.slice(cut + 1).join(", ")}`);
-
-  const after = Object.fromEntries(await (async () => { const out = []; for (const t of tables) out.push([t, await count(t)]); return out; })());
-  for (const t of tables) check(before[t] === after[t], `${t}: ${before[t]} -> ${after[t]} rows preserved`);
-  const sumsAfter = await sums();
-  check(JSON.stringify(sumsBefore) === JSON.stringify(sumsAfter), `balances/payments/debts/paid charges unchanged ${JSON.stringify(sumsAfter)}`);
   const cols = async (t) => (await q(`SELECT column_name FROM information_schema.columns WHERE table_name=$1`, [t])).rows.map((r) => r.column_name);
+  const rowsOf = async () => Object.fromEntries(await (async () => { const out = []; for (const t of tables) out.push([t, await count(t)]); return out; })());
+
+  // ───────── שלב A (expand): prisma/migrations בלבד, כמו בהשקה ─────────
+  deploy(path.join(root, "prisma/migrations"));
+  console.log(`phase A: applied ${migrations.length - base.length} migrations: ${migrations.filter((m) => !base.includes(m)).join(", ")}`);
+  const afterA = await rowsOf();
+  for (const t of tables) check(before[t] === afterA[t], `A: ${t}: ${before[t]} -> ${afterA[t]} rows preserved`);
+  check(JSON.stringify(sumsBefore) === JSON.stringify(await sums()), "A: balances/payments/debts/paid charges unchanged");
+  check((await cols("User")).includes("cardLast4") && (await count("User", `WHERE "cardLast4"='4242'`)) === 1, "A: old card columns and values still present (previous code keeps working)");
+  check((await count("PaymentMethod")) === 1 && (await count("Payment", `WHERE "paymentMethodId"='pm-1'`)) === 1, "A: PaymentMethod and its references still present");
+  check((await count("PaymentAuthorization", `WHERE action::text='PAY_CARD'`)) === 1, "A: PAY_CARD authorization untouched (removed only in phase B)");
+  check((await count("Shift", `WHERE "paymentMode"='MANUAL'`)) === 1, "A: existing session paymentMode unchanged");
+  const def = (await q(`SELECT column_default FROM information_schema.columns WHERE table_name='Shift' AND column_name='paymentMode'`)).rows[0]?.column_default ?? "";
+  check(def.includes("MANUAL"), `A: new sessions default to MANUAL, never AUTO (default=${def})`);
+  check(driftExit() === 2, "A: schema still differs from schema.prisma until phase B (expected: old card columns kept)");
+
+  // ───────── שלב B (contract): + prisma/deferred-migrations ─────────
+  const full = folderOf([...migrations, ...deferred]);
+  deploy(full);
+  rmSync(full, { recursive: true, force: true });
+  console.log(`phase B: applied ${deferred.join(", ")}`);
+  check(driftExit() === 0, "B: final schema identical to schema.prisma (no drift)");
+
+  const after = await rowsOf();
+  for (const t of tables) check(before[t] === after[t], `B: ${t}: ${before[t]} -> ${after[t]} rows preserved`);
+  const sumsAfter = await sums();
+  check(JSON.stringify(sumsBefore) === JSON.stringify(sumsAfter), `B: balances/payments/debts/paid charges unchanged ${JSON.stringify(sumsAfter)}`);
   check(!(await cols("User")).includes("cardLast4") && !(await cols("User")).includes("cardExpiry"), "card last4/expiry columns removed (intended, destructive)");
   check((await q(`SELECT to_regclass('"PaymentMethod"') AS t`)).rows[0].t === null, "PaymentMethod table (saved card tokens) removed (intended, destructive)");
   check((await count("PaymentAuthorization", `WHERE action::text='PAY_CARD'`)) === 0, "PAY_CARD authorizations removed (short-lived, intended)");

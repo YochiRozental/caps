@@ -8,11 +8,14 @@
  * מה קורה: Postgres עולה בתיקייה זמנית, בפורט פנוי ועם סיסמה אקראית, רק על localhost. לכל חבילת בדיקות נוצר מסד נפרד
  * בשם *_test (שומרי הבטיחות בבדיקות דורשים מארח מקומי ושם כזה), מוחלות עליו כל המיגרציות, והבדיקות רצות. בסוף השרת
  * נעצר והתיקייה נמחקת. אין קריאה ל-DATABASE_URL של הסביבה ואין שליחת מיילים (SMTP_HOST מוסר).
+ *
+ * מיגרציה מדורגת: ברירת המחדל היא שלב A (prisma/migrations בלבד, כמו בהשקה וב-CI). TEST_DB_PHASE=B מוסיף את
+ * prisma/deferred-migrations (הסכמה הסופית), כדי לבדוק את הקוד על שני המצבים.
  */
 import EmbeddedPostgres from "embedded-postgres";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -61,6 +64,21 @@ const dataDir = mkdtempSync(path.join(tmpdir(), "caps-test-pg-"));
 const pg = new EmbeddedPostgres({ databaseDir: dataDir, user: "postgres", password, port, persistent: false, onLog: () => {} });
 const prismaCli = path.join(root, "node_modules", "prisma", "build", "index.js");
 
+// שלב B: תיקיית מיגרציות זמנית = prisma/migrations + prisma/deferred-migrations, עם קובץ תצורה משלה
+const phaseB = process.env.TEST_DB_PHASE === "B";
+let phaseConfig = null;
+const phaseDir = phaseB ? mkdtempSync(path.join(tmpdir(), "caps-test-phase-b-")) : null;
+if (phaseB) {
+  const migDir = path.join(phaseDir, "migrations");
+  for (const src of ["prisma/migrations", "prisma/deferred-migrations"]) {
+    for (const m of readdirSync(path.join(root, src)).filter((d) => /^\d{14}_/.test(d))) cpSync(path.join(root, src, m), path.join(migDir, m), { recursive: true });
+  }
+  cpSync(path.join(root, "prisma/migrations/migration_lock.toml"), path.join(migDir, "migration_lock.toml"));
+  phaseConfig = path.join(phaseDir, "prisma.phase-b.config.mjs");
+  writeFileSync(phaseConfig, `export default { schema: ${JSON.stringify(path.join(root, "prisma/schema.prisma"))}, migrations: { path: ${JSON.stringify(migDir)} }, datasource: { url: process.env.DATABASE_URL } };\n`);
+  console.log("[test-db] שלב B: כולל prisma/deferred-migrations");
+}
+
 let code = 1;
 try {
   await pg.initialise();
@@ -72,7 +90,7 @@ try {
   for (const [name, suite] of selected) {
     await pg.createDatabase(suite.db);
     const url = `postgresql://postgres:${password}@localhost:${port}/${suite.db}`;
-    const migrate = spawnSync(process.execPath, [prismaCli, "migrate", "deploy"], {
+    const migrate = spawnSync(process.execPath, [prismaCli, "migrate", "deploy", ...(phaseConfig ? ["--config", phaseConfig] : [])], {
       cwd: root,
       env: { ...env, DATABASE_URL: url },
       stdio: ["ignore", "ignore", "inherit"],
@@ -89,5 +107,6 @@ try {
 } finally {
   await pg.stop().catch(() => {});
   rmSync(dataDir, { recursive: true, force: true });
+  if (phaseDir) rmSync(phaseDir, { recursive: true, force: true });
 }
 process.exit(code);
