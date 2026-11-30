@@ -4,6 +4,7 @@ import { PrismaMockStore, type MockStore } from "@/lib/payments/mock-store";
 import type { PaymentProvider, PaymentRequestResult } from "@/lib/payments/provider";
 import { environmentOf } from "@/lib/payments/shared";
 import { isTransientVerifyFailure } from "@/lib/payments/verify-errors";
+import { SUPERSEDED_FAILURE_CODES } from "@/lib/payments/packages";
 
 /**
  * התאוששות בצד השרת לתשלומים שנשארו ממתינים: הלקוח שילם וסגר את האתר, וההתראה מ-Grow לא הגיעה או נכשלה.
@@ -20,14 +21,28 @@ import { isTransientVerifyFailure } from "@/lib/payments/verify-errors";
  */
 
 export const RECOVERY_MIN_AGE_MS = 2 * 60 * 1000;
+/** החלון הרגיל (בדיקות תכופות). מעבר לו התשלום מסומן פעם אחת לבירור מנהל (stale-pending.ts) */
 export const RECOVERY_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+/**
+ * לקישור תשלום של Grow אין תוקף מתועד, ולכן ייתכן תשלום בקישור ישן גם אחרי 48 שעות. "זנב ארוך": עד 30 יום - בדיקה
+ * פעם ביום; עד 90 יום - פעם בשבוע. מעבר לכך אין בדיקה אוטומטית (ההתראה מ-Grow עדיין מטופלת, ומומלצת התאמה חודשית ידנית)
+ */
+export const RECOVERY_DAILY_UNTIL_MS = 30 * 24 * 60 * 60 * 1000;
+export const RECOVERY_LONG_TAIL_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 const MIN_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_LIMIT = 20;
-const SCAN_FACTOR = 5;
+/** כמה מועמדים נסרקים לכל בדיקה מותרת (רובם בהשהיה): שאילתה זולה במסד, בלי פנייה ל-Make */
+const SCAN_FACTOR = 25;
 
-/** מתי מותר לבדוק שוב תשלום בגיל הזה: כרבע מגילו, בין 5 דקות ל-6 שעות */
+/**
+ * מתי מותר לבדוק שוב תשלום בגיל הזה: עד 48 שעות - כרבע מגילו, בין 5 דקות ל-6 שעות; עד 30 יום - פעם ביום;
+ * אחר כך - פעם בשבוע
+ */
 export function recheckIntervalMs(ageMs: number): number {
+  if (ageMs > RECOVERY_DAILY_UNTIL_MS) return 7 * DAY_MS;
+  if (ageMs > RECOVERY_MAX_AGE_MS) return DAY_MS;
   return Math.min(MAX_INTERVAL_MS, Math.max(MIN_INTERVAL_MS, Math.floor(ageMs / 4)));
 }
 
@@ -74,11 +89,14 @@ export function defaultRecoveryDeps(provider: PaymentProvider, now: Date): Recov
     listCandidates: ({ from, to, take }) =>
       prisma.payment.findMany({
         where: {
-          purpose: { in: ["BOOKING", "PACKAGE"] },
-          status: "PENDING",
           provider: provider.name,
           environment: environmentOf(provider),
           createdAt: { gte: from, lte: to },
+          OR: [
+            { purpose: { in: ["BOOKING", "PACKAGE"] }, status: "PENDING" },
+            // רכישות שהלקוח החליף: הקישור שלהן עשוי להישאר פעיל ב-Grow, ותשלום בהן מכובד אם יאומת
+            { purpose: "PACKAGE", status: "CANCELLED", failureCode: { in: [...SUPERSEDED_FAILURE_CODES] } },
+          ],
         },
         select: { id: true, createdAt: true, providerPaymentId: true, idempotencyKey: true },
         // החדשים קודם: הסיכוי שלקוח שילם עכשיו וממתין להפעלה גבוה יותר
@@ -107,7 +125,7 @@ export async function runPaymentRecovery(params: {
 
   const summary: RecoverySummary = { scanned: 0, checked: 0, skippedBackoff: 0, skippedNoRef: 0, outcomes: {}, transientFailures: 0, errors: 0 };
   const candidates = await deps.listCandidates({
-    from: new Date(nowMs - RECOVERY_MAX_AGE_MS),
+    from: new Date(nowMs - RECOVERY_LONG_TAIL_MAX_AGE_MS),
     to: new Date(nowMs - RECOVERY_MIN_AGE_MS),
     take: limit * SCAN_FACTOR,
   });

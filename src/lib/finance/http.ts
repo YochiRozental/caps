@@ -38,7 +38,7 @@ const FLOW_STATUS = {
   CONFLICT: 409,
   INSUFFICIENT_BALANCE: 409,
   PLAN_CHANGED: 409,
-  PROVIDER_ERROR: 502,
+  PROVIDER_ERROR: 502, PURCHASE_OPEN: 409, LINK_UNKNOWN: 409,
 } as const;
 
 export function financeErrorResponse(err: unknown) {

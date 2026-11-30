@@ -4,6 +4,7 @@ import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db"
 import { assertOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/lib/payments/provider";
 import { recordPaymentAnomaly } from "@/lib/payments/anomalies";
+import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
 import { timeStep } from "@/lib/payments/timing";
 import {
   PaymentFlowError,
@@ -33,7 +34,25 @@ export interface StartedPackagePurchase {
   listPriceAgorot: number;
   discountAgorot: number;
   status: string;
+  /** הוחזרה רכישה פתוחה קיימת (אותו קישור תשלום) במקום ליצור חדשה */
+  resumed?: boolean;
 }
+
+/**
+ * רכישה ש"הוחלפה" (failureCode): הלקוח התחיל רכישה מחדש (או שרכישה מקבילה שולמה). ב-Grow אין דרך להשבית קישור
+ * תשלום, ולכן הקישור שלה עשוי להישאר פעיל: תשלום מאומת בה מכובד (הכרטיסייה מופעלת במחיר ששולם + התראה למנהל).
+ * רכישה שבוטלה בכל דרך אחרת (למשל ע"י מנהל) ממשיכה לעבור לטיפול ידני.
+ */
+export const SUPERSEDED_FAILURE_CODES = ["superseded_by_customer", "superseded_by_new_purchase", "superseded_after_paid"] as const;
+export function isSupersededFailure(code: string | null | undefined): boolean {
+  return !!code && (SUPERSEDED_FAILURE_CODES as readonly string[]).includes(code);
+}
+
+/** ספק שיודע לדווח על מצב בקשת יצירת קישור לפי מפתח, בלי פנייה לרשת (Make) */
+type CreateStateProvider = PaymentProvider & {
+  getCreateRequestState?(idempotencyKey: string): Promise<"none" | "pending" | "done" | "unknown">;
+  findExistingPaymentRequest?(idempotencyKey: string): Promise<{ providerPaymentId: string; checkoutUrl?: string } | null>;
+};
 
 /** הנחת ההתנסות חלה רק על כרטיסייה רגילה של 5 שעות (לא על כרטיסיות אחרות, סדנאות או ססיות) */
 export const TRIAL_CARD_HOURS = 5;
@@ -61,25 +80,16 @@ async function releaseTrialCardReservation(paymentId: string) {
 }
 
 /**
- * רכישה קודמת עם ההנחה שננטשה (נשארה ממתינה): מוודאים מול הספק שלא שולמה ומבטלים אותה אצלנו, כך שההטבה משוחררת
- * לרכישה החדשה ואינה אובדת. אם הספק מדווח ששולמה — מסיימים אותה כרגיל (הכרטיסייה מופעלת וההטבה נחשבת מנוצלת).
+ * שחרור הטבה ששמורה לרכישה שכבר אינה פתוחה (נכשלה/בוטלה/הוחלפה), כדי שתעבור לרכישה החדשה. רכישה פתוחה (PENDING)
+ * לעולם אינה מבוטלת כאן: היא ממשיכה (startPackagePurchase מחזיר אותה), וכך ההטבה נשארת על הרכישה הפתוחה היחידה.
  */
-async function retireAbandonedTrialPurchase(userId: string, currentKey: string, provider: PaymentProvider) {
+async function releaseStaleTrialReservation(userId: string, currentKey: string) {
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { trialDiscountReservedPaymentId: true } });
   if (!u?.trialDiscountReservedPaymentId) return;
   const held = await prisma.payment.findUnique({ where: { id: u.trialDiscountReservedPaymentId } });
   if (!held || held.idempotencyKey === currentKey) return;
-  if (held.status === "SUCCEEDED") return;
-  if (held.status !== "PENDING") return releaseTrialCardReservation(held.id);
-  try {
-    if (held.providerPaymentId) await provider.cancelPayment(held.providerPaymentId);
-    await prisma.payment.updateMany({ where: { id: held.id, status: "PENDING" }, data: { status: "CANCELLED", failureCode: "superseded_by_new_purchase" } });
-    await releaseTrialCardReservation(held.id);
-    await audit(held.id, "cancel", "ok", "trial_reservation_released");
-  } catch {
-    await audit(held.id, "cancel", "error", "cancel_rejected");
-    await finalizePackagePayment({ paymentId: held.id, provider }).catch(() => undefined);
-  }
+  if (held.status === "SUCCEEDED" || held.status === "PENDING") return;
+  await releaseTrialCardReservation(held.id);
 }
 
 /**
@@ -113,17 +123,24 @@ export async function startPackagePurchase(params: {
 
   const idempotencyKey = `package:${userId}:${clientKey}`;
   const trialOffer = isTrialCardOffer(option.hours, workshop);
-  if (trialOffer) await retireAbandonedTrialPurchase(userId, idempotencyKey, provider);
+  if (trialOffer) await releaseStaleTrialReservation(userId, idempotencyKey);
   let payment;
   try {
     payment = await timeStep("db.payment", () =>
       prisma.$transaction(async (tx) => {
         const replay = await tx.payment.findUnique({ where: { idempotencyKey } });
         if (replay) return replay;
-        // ההכרעה על הנחת ההתנסות נעשית תחת נעילת שורת המשתמש: שתי רכישות מקבילות לא יקבלו שתיהן את ההטבה
+        // רכישה פתוחה אחת לכל לקוח: נעילת שורת הלקוח מסדרת בקשות מקבילות (מפתחות שונים, לשוניות, מכשירים). רכישה
+        // פתוחה לאותה כרטיסייה מוחזרת כמו שהיא (אותו קישור, בלי פנייה חדשה ל-Make); לכרטיסייה אחרת - חסימה מפורשת
+        await lockUserRow(tx, userId);
+        const open = await tx.payment.findFirst({ where: { userId, purpose: "PACKAGE", status: "PENDING" }, orderBy: { createdAt: "desc" } });
+        if (open) {
+          if (open.packageHours === option.hours && open.packageWorkshop === workshop) return open;
+          throw new PaymentFlowError("יש לך רכישת כרטיסייה פתוחה. אפשר להמשיך אותה או להתחיל רכישה מחדש.", "PURCHASE_OPEN");
+        }
+        // ההכרעה על הנחת ההתנסות נעשית תחת אותה נעילה: שתי רכישות מקבילות לא יקבלו שתיהן את ההטבה
         let discountAgorot = 0;
         if (trialOffer) {
-          await lockUserRow(tx, userId);
           const u = await tx.user.findUniqueOrThrow({ where: { id: userId } });
           if (trialFree(u)) discountAgorot = trialDiscountAgorot(option.priceAgorot);
         }
@@ -167,7 +184,16 @@ export async function startPackagePurchase(params: {
     };
   }
 
-  // אידמפוטנטי מול הספק לפי אותו מפתח: קריסה לפני שמירת המזהה לא תיצור תשלום שני
+  const resumed = payment.idempotencyKey !== idempotencyKey;
+  // בקשה קודמת ל-Make נשלחה ולא התקבלה תשובה: ייתכן שנוצר קישור. לא יוצרים קישור נוסף ולא מנחשים - בירור מנהל
+  const stateProvider = provider as CreateStateProvider;
+  if (!payment.providerPaymentId && stateProvider.getCreateRequestState && (await stateProvider.getCreateRequestState(payment.idempotencyKey)) === "unknown") {
+    await sendOpsAlertOnce({ kind: "LINK_UNKNOWN", paymentId: payment.id, environment: provider.environment, amountAgorot: payment.amountAgorot });
+    throw new PaymentFlowError("לא ניתן לאמת כרגע את מצב הרכישה הפתוחה. פנינו לבירור, ונעדכן בהקדם. אין לבצע תשלום נוסף.", "LINK_UNKNOWN");
+  }
+
+  // אידמפוטנטי מול הספק לפי אותו מפתח: קריסה לפני שמירת המזהה לא תיצור תשלום שני, ורכישה שממשיכים מחזירה את
+  // הקישור הקיים (Make: לפי התפיסה השמורה, בלי פנייה לרשת)
   const requestInput = {
     amountAgorot: payment.amountAgorot,
     currency: "ILS" as const,
@@ -197,6 +223,7 @@ export async function startPackagePurchase(params: {
     listPriceAgorot: payment.amountAgorot + payment.discountAgorot,
     discountAgorot: payment.discountAgorot,
     status: payment.status,
+    ...(resumed ? { resumed: true } : {}),
   };
 }
 
@@ -222,7 +249,7 @@ export type PackageFinalizeOutcome =
  *  - סכום שאינו תואם לעולם אינו מופעל.
  */
 export type PackageVerificationDecision =
-  | { action: "ACTIVATE"; multiplePaid: boolean }
+  | { action: "ACTIVATE"; multiplePaid: boolean; honorSuperseded?: boolean }
   | { action: "REVIEW_PAID_AFTER_CANCEL" }
   | { action: "REVIEW_REFUNDED" }
   | { action: "MARK"; status: "FAILED" | "CANCELLED"; failureCode?: string }
@@ -233,7 +260,9 @@ export function decidePackageVerification(
   expectedAgorot: number,
   verified: Pick<VerifiedPaymentStatus, "status" | "amountAgorot" | "failureCode" | "paidTransactions" | "refundObserved"> & {
     refundedAgorot?: number;
-  }
+  },
+  /** הרכישה בוטלה כי הלקוח החליף אותה (הקישור עשוי להישאר פעיל): תשלום מאומת בסכום הנכון מכובד */
+  opts: { superseded?: boolean } = {}
 ): PackageVerificationDecision {
   if (verified.refundObserved || (verified.refundedAgorot ?? 0) > 0) return { action: "REVIEW_REFUNDED" };
   const keep = (): PackageVerificationDecision => ({
@@ -241,7 +270,12 @@ export function decidePackageVerification(
     outcome: paymentStatus === "FAILED" ? "PAYMENT_FAILED" : paymentStatus === "CANCELLED" ? "PAYMENT_CANCELLED" : "PENDING",
   });
   if (verified.status === "SUCCEEDED") {
-    if (paymentStatus === "CANCELLED") return { action: "REVIEW_PAID_AFTER_CANCEL" };
+    if (paymentStatus === "CANCELLED") {
+      if (opts.superseded && verified.amountAgorot === expectedAgorot) {
+        return { action: "ACTIVATE", multiplePaid: (verified.paidTransactions?.length ?? 1) > 1, honorSuperseded: true };
+      }
+      return { action: "REVIEW_PAID_AFTER_CANCEL" };
+    }
     if (verified.amountAgorot !== expectedAgorot) return { action: "RETURN", outcome: "AMOUNT_MISMATCH" };
     return { action: "ACTIVATE", multiplePaid: (verified.paidTransactions?.length ?? 1) > 1 };
   }
@@ -333,7 +367,9 @@ export async function finalizePackagePayment(params: {
   let multiplePaid = false;
   if (payment.status !== "SUCCEEDED") {
     const verified = await verify();
-    const decision = decidePackageVerification(payment.status, payment.amountAgorot, verified);
+    const decision = decidePackageVerification(payment.status, payment.amountAgorot, verified, {
+      superseded: payment.status === "CANCELLED" && isSupersededFailure(payment.failureCode),
+    });
     switch (decision.action) {
       case "REVIEW_REFUNDED":
         await flag("REFUNDED", refundsOf(verified));
@@ -374,9 +410,14 @@ export async function finalizePackagePayment(params: {
       await lockPaymentRow(tx, payment.id);
       const existing = await tx.hoursPackage.findUnique({ where: { paymentId: payment.id } });
       if (existing) return { id: existing.id, created: false };
-      // תחת נעילת השורה: רכישה שבוטלה בינתיים לעולם לא מופעלת אוטומטית
-      const current = await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, select: { status: true } });
-      if (current.status === "CANCELLED") return null;
+      // תחת נעילת השורה: רכישה שבוטלה בינתיים לעולם לא מופעלת אוטומטית - חוץ מרכישה שהלקוח החליף (הקישור שלה עשוי
+      // להישאר פעיל ב-Grow), שבה תשלום מאומת מכובד
+      const current = await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, select: { status: true, failureCode: true } });
+      if (current.status === "CANCELLED" && !isSupersededFailure(current.failureCode)) return null;
+      const honored = current.status === "CANCELLED";
+      const trialAlreadyUsed =
+        payment.discountAgorot > 0 &&
+        !!(await tx.user.findUniqueOrThrow({ where: { id: payment.userId }, select: { trialDiscountUsedAt: true } })).trialDiscountUsedAt;
 
       await tx.payment.updateMany({
         where: { id: payment.id, status: { not: "SUCCEEDED" } },
@@ -401,13 +442,16 @@ export async function finalizePackagePayment(params: {
         await tx.user.updateMany({ where: { id: payment.userId, trialDiscountUsedAt: null }, data: { trialDiscountUsedAt: now } });
         await tx.user.updateMany({ where: { id: payment.userId, trialDiscountReservedPaymentId: payment.id }, data: { trialDiscountReservedPaymentId: null } });
       }
-      return { id: created.id, created: true };
+      return { id: created.id, created: true, honored, trialAlreadyUsed };
     });
     if (!pkg) {
       await flag("PAID_AFTER_CANCEL", verifiedPaid.length > 0 ? verifiedPaid : [{ transactionId: "unknown", amountAgorot: payment.amountAgorot }]);
       return result("PAYMENT_REVIEW");
     }
-    if (pkg.created) await audit(payment.id, "status", "ok", "package_activated");
+    if (pkg.created) {
+      await audit(payment.id, "status", "ok", pkg.honored ? "package_activated_superseded_link" : "package_activated");
+      if (pkg.honored || pkg.trialAlreadyUsed) await afterSecondaryActivation(payment, provider, now, !!pkg.trialAlreadyUsed);
+    }
     if (multiplePaid) await flag("MULTIPLE_PAID", verifiedPaid);
     return result(pkg.created ? "PACKAGE_ACTIVATED" : "ALREADY_ACTIVATED", pkg.id);
   } catch (err) {
@@ -416,6 +460,145 @@ export async function finalizePackagePayment(params: {
     if (multiplePaid) await flag("MULTIPLE_PAID", verifiedPaid);
     return result("ALREADY_ACTIVATED", existing.id);
   }
+}
+
+// ───────────────────────────── רכישה פתוחה אחת, התחלה מחדש וקישורים שהוחלפו ─────────────────────────────
+
+/**
+ * אחרי הפעלה של תשלום "משני" (בקישור שהוחלף, או תשלום נוסף עם הנחת התנסות): התראה אחת למנהל, ובדיקה (best-effort)
+ * של רכישות פתוחות אחרות של הלקוח - כדי שלא יתבקש לשלם שוב. רכישה פתוחה שהספק מאשר שלא שולמה מסומנת "הוחלפה" (תשלום
+ * מאוחר בה עדיין יכובד); שולמה - מופעלת כרגיל. כשל כאן לעולם אינו פוגע בהפעלה שכבר בוצעה. אין החזרים אוטומטיים.
+ */
+async function afterSecondaryActivation(
+  payment: { id: string; userId: string; amountAgorot: number },
+  provider: PaymentProvider,
+  now: Date,
+  doubleTrial: boolean
+) {
+  const others = await prisma.payment
+    .findMany({
+      where: { userId: payment.userId, purpose: "PACKAGE", status: "PENDING", id: { not: payment.id } },
+      select: { id: true, providerPaymentId: true, discountAgorot: true },
+    })
+    .catch(() => []);
+  await sendOpsAlertOnce({
+    kind: doubleTrial ? "SUPERSEDED_PAID_DOUBLE_TRIAL" : "SUPERSEDED_PAID",
+    paymentId: payment.id,
+    environment: provider.environment,
+    amountAgorot: payment.amountAgorot,
+    relatedPaymentIds: others.map((o) => o.id),
+    now,
+  });
+  for (const o of others) {
+    try {
+      if (!o.providerPaymentId) continue;
+      const verified = await provider.getPaymentStatus(o.providerPaymentId);
+      if (verified.status === "SUCCEEDED") {
+        await finalizePackagePayment({ paymentId: o.id, provider, now });
+        continue;
+      }
+      if (verified.status !== "PENDING" || verified.refundObserved) continue;
+      const { count } = await prisma.payment.updateMany({
+        where: { id: o.id, status: "PENDING" },
+        data: { status: "CANCELLED", failureCode: "superseded_after_paid" },
+      });
+      if (count === 1) {
+        await audit(o.id, "cancel", "ok", "superseded_after_paid");
+        if (o.discountAgorot > 0) await releaseTrialCardReservation(o.id);
+      }
+    } catch {
+      // לא מכריעים כשהאימות לא זמין: הרכישה נשארת פתוחה, והלקוח יראה אותה כרגיל
+    }
+  }
+}
+
+export interface RestartResult {
+  /** הרכישה הקודמת אינה פתוחה עוד, ואפשר לפתוח רכישה חדשה */
+  restarted: boolean;
+  /** תוצאת האימות של הרכישה הקודמת (למשל PACKAGE_ACTIVATED אם התברר ששולמה) */
+  outcome: PackageFinalizeOutcome;
+}
+
+/**
+ * "התחלת רכישה מחדש": מותר רק אחרי שהספק אישר שהרכישה הפתוחה לא שולמה. כשל טכני באימות, תשובה לא חד-משמעית או
+ * מצב קישור לא ידוע - אינם נחשבים "לא שולם": הפעולה נדחית ושום דבר לא מסומן. הקישור הקודם עשוי להישאר פעיל ב-Grow,
+ * ולכן הרכישה מסומנת "הוחלפה" (לא נמחקת), ותשלום מאוחר בה יכובד. ההטבה (אם הייתה) עוברת לרכישה החדשה.
+ * פועל רק על רכישה של המשתמש עצמו (אחרת "לא נמצא").
+ */
+export async function restartPackagePurchase(params: {
+  userId: string;
+  paymentId: string;
+  provider: PaymentProvider;
+  now?: Date;
+}): Promise<RestartResult> {
+  const { userId, paymentId, now = new Date() } = params;
+  const provider = params.provider as CreateStateProvider;
+  const payment = await prisma.payment.findFirst({ where: { id: paymentId, userId, purpose: "PACKAGE" } });
+  if (!payment) throw new PaymentFlowError("הרכישה לא נמצאה", "NOT_FOUND");
+  if (payment.status === "CANCELLED") return { restarted: true, outcome: "PAYMENT_CANCELLED" };
+  if (payment.status !== "PENDING") {
+    const r = await finalizePackagePayment({ paymentId, provider, now });
+    return { restarted: r.outcome === "PAYMENT_FAILED", outcome: r.outcome };
+  }
+
+  if (!payment.providerPaymentId) {
+    const state = provider.getCreateRequestState ? await provider.getCreateRequestState(payment.idempotencyKey) : "unknown";
+    if (state === "pending" || state === "none") {
+      throw new PaymentFlowError("בקשת התשלום עדיין בעיבוד. נסו שוב בעוד רגע.", "CONFLICT");
+    }
+    const existing =
+      state === "done" && provider.findExistingPaymentRequest ? await provider.findExistingPaymentRequest(payment.idempotencyKey) : null;
+    if (!existing) {
+      await sendOpsAlertOnce({ kind: "LINK_UNKNOWN", paymentId: payment.id, environment: provider.environment, amountAgorot: payment.amountAgorot, now });
+      throw new PaymentFlowError(
+        "לא ניתן לאמת כרגע את מצב הרכישה הקודמת, ולכן אי אפשר להתחיל מחדש. פנינו לבירור. אין לבצע תשלום נוסף.",
+        "LINK_UNKNOWN"
+      );
+    }
+    await prisma.payment.updateMany({ where: { id: payment.id, providerPaymentId: null }, data: { providerPaymentId: existing.providerPaymentId } });
+  }
+
+  // אימות מול הספק (תקלה זמנית נזרקת הלאה, ושום דבר לא מסומן). רק PENDING מאומת מאפשר החלפה
+  const verified = await finalizePackagePayment({ paymentId, provider, now });
+  if (verified.outcome !== "PENDING") return { restarted: verified.outcome === "PAYMENT_FAILED", outcome: verified.outcome };
+
+  const replaced = await prisma.$transaction(async (tx) => {
+    await lockUserRow(tx, userId);
+    await lockPaymentRow(tx, paymentId);
+    const { count } = await tx.payment.updateMany({
+      where: { id: paymentId, status: "PENDING" },
+      data: { status: "CANCELLED", failureCode: "superseded_by_customer" },
+    });
+    return count === 1;
+  });
+  if (!replaced) {
+    // בינתיים התקבל אישור (למשל התראה מ-Grow): מחזירים את המצב העדכני
+    const r = await finalizePackagePayment({ paymentId, provider, now });
+    return { restarted: false, outcome: r.outcome };
+  }
+  await audit(paymentId, "cancel", "ok", "superseded_by_customer");
+  if (payment.discountAgorot > 0) await releaseTrialCardReservation(paymentId);
+  return { restarted: true, outcome: "PAYMENT_CANCELLED" };
+}
+
+/** הרכישה הפתוחה של הלקוח (אם יש), כולל קישור התשלום הקיים כשהספק יודע אותו בלי פנייה לרשת */
+export async function getOpenPackagePurchase(userId: string, provider: PaymentProvider) {
+  const p = await prisma.payment.findFirst({
+    where: { userId, purpose: "PACKAGE", status: "PENDING", provider: provider.name, environment: environmentOf(provider) },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!p) return null;
+  const sp = provider as CreateStateProvider;
+  const existing = sp.findExistingPaymentRequest ? await sp.findExistingPaymentRequest(p.idempotencyKey).catch(() => null) : null;
+  return {
+    paymentId: p.id,
+    hours: p.packageHours ?? 0,
+    workshop: p.packageWorkshop,
+    amountAgorot: p.amountAgorot,
+    discountAgorot: p.discountAgorot,
+    createdAt: p.createdAt.toISOString(),
+    checkoutUrl: existing?.checkoutUrl ?? null,
+  };
 }
 
 // ───────────────────────────── בקשת ביטול חבילה ─────────────────────────────

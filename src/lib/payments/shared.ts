@@ -16,7 +16,11 @@ export type FlowErrorCode =
   /** חלוקת התשלום (סכום/דקות) השתנתה מאז שהוצגה ללקוח ואושרה */
   | "PLAN_CHANGED"
   /** כשל בספק התשלום (לא ידוע אם בוצע חיוב) */
-  | "PROVIDER_ERROR";
+  | "PROVIDER_ERROR"
+  /** ללקוח כבר יש רכישת כרטיסייה פתוחה (מסוג אחר): ממשיכים אותה או מתחילים מחדש במפורש */
+  | "PURCHASE_OPEN"
+  /** מצב קישור התשלום של הרכישה אינו ידוע (הבקשה ל-Make נשלחה ללא תשובה): נדרש בירור מנהל */
+  | "LINK_UNKNOWN";
 
 export class PaymentFlowError extends Error {
   constructor(

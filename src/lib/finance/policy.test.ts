@@ -538,10 +538,15 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
 
   test("הנחת התנסות לכרטיסיית 5 שעות ראשונה: 300 -> 225 מהמחיר במסד; פעם אחת; לא על 10 שעות או סדנאות; רכישה שנכשלה/ננטשה אינה מבזבזת את ההטבה", async () => {
     await prisma.user.update({ where: { id: ids.a }, data: { trialDiscountUsedAt: null } });
+    // (רכישה פתוחה אחת לכל לקוח: כל רכישה נסגרת לפני הבאה)
     const ten = await pkgs.startPackagePurchase({ userId: ids.a, hours: 10, clientKey: key(), provider });
     assert.equal(ten.discountAgorot, 0);
+    await provider.completeCheckout(ten.providerPaymentId!, "failure");
+    await pkgs.finalizePackagePayment({ paymentId: ten.paymentId, provider });
     const ws = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, workshop: true, clientKey: key(), provider });
     assert.equal(ws.discountAgorot, 0);
+    await provider.completeCheckout(ws.providerPaymentId!, "failure");
+    await pkgs.finalizePackagePayment({ paymentId: ws.paymentId, provider });
 
     const k1 = key();
     const first = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: k1, provider });
@@ -556,12 +561,18 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     assert.equal((await pkgs.finalizePackagePayment({ paymentId: first.paymentId, provider })).outcome, "PAYMENT_FAILED");
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: ids.a } })).trialDiscountReservedPaymentId, null);
 
-    // רכישה שננטשה (נשארה ממתינה): ברכישה הבאה הקודמת מבוטלת אחרי אימות שלא שולמה, וההטבה עוברת לחדשה
+    // רכישה שננטשה (נשארה ממתינה): לחיצה נוספת ממשיכה אותה עם אותה הנחה; התחלה מחדש (אחרי אימות שלא שולמה) מעבירה
+    // את ההטבה לרכישה החדשה, והקודמת מסומנת "הוחלפה"
     const abandoned = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider });
     assert.equal(abandoned.discountAgorot, 7500);
+    const resumed = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider });
+    assert.equal(resumed.paymentId, abandoned.paymentId);
+    assert.equal((await pkgs.restartPackagePurchase({ userId: ids.a, paymentId: abandoned.paymentId, provider })).restarted, true);
     const next = await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider });
     assert.equal(next.discountAgorot, 7500);
-    assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: abandoned.paymentId } })).status, "CANCELLED");
+    const old = await prisma.payment.findUniqueOrThrow({ where: { id: abandoned.paymentId } });
+    assert.equal(old.status, "CANCELLED");
+    assert.equal(old.failureCode, "superseded_by_customer");
 
     await provider.completeCheckout(next.providerPaymentId!, "success");
     assert.equal((await pkgs.finalizePackagePayment({ paymentId: next.paymentId, provider })).outcome, "PACKAGE_ACTIVATED");

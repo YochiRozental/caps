@@ -101,7 +101,12 @@ interface MakeCreateClaim {
   fingerprint: string;
   state: ClaimState;
   result: PaymentRequestResult | null;
+  /** מתי נשלחה הבקשה (ms). בקשה "בעיבוד" ותיקה מזה (התהליך קרס באמצע) נחשבת "לא ידוע" */
+  startedAt?: number;
 }
+
+/** אחרי זמן זה בקשה שעדיין "בעיבוד" נחשבת "לא ידוע" (חריגת הזמן של הפנייה ל-Make קצרה בהרבה) */
+const CREATE_PENDING_STALE_MS = 2 * 60 * 1000;
 
 /** רשומה שרתית בלבד (לא חוזרת ללקוח): מזהי Grow אופציונליים כפי שחזרו מ-Make */
 interface MakePaymentRecord {
@@ -420,7 +425,7 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
 
     // תפיסה אטומית (INSERT ייחודי): רק המנצח פונה ל-Make; מפסיד ממתין לתוצאתו ולעולם לא יוצר קישור שני
     const claimed = await timeStep("make.claim", () =>
-      this.store.putIfAbsent<MakeCreateClaim>(claimKey, { fingerprint, state: "pending", result: null })
+      this.store.putIfAbsent<MakeCreateClaim>(claimKey, { fingerprint, state: "pending", result: null, startedAt: Date.now() })
     );
     if (!claimed) return timeStep("make.await", () => this.awaitExisting(claimKey, fingerprint, providerPaymentId));
 
@@ -482,6 +487,21 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
     const providerPaymentId = deriveMakePaymentId(idempotencyKey);
     const record = await this.store.get<MakePaymentRecord>(`make-payment:${providerPaymentId}`);
     return record?.checkoutUrl ? { providerPaymentId, status: "PENDING", checkoutUrl: record.checkoutUrl } : null;
+  }
+
+  /**
+   * מצב בקשת יצירת הקישור לפי מפתח, בלי פנייה לרשת: none = לא נשלחה ל-Make; pending = בעיבוד עכשיו; done = הקישור
+   * התקבל ונשמר; unknown = נשלחה ולא התקבלה תשובה תקינה (ייתכן שנוצר קישור ב-Grow) - אסור ליצור קישור נוסף.
+   */
+  async getCreateRequestState(idempotencyKey: string): Promise<"none" | "pending" | "done" | "unknown"> {
+    const claim = await this.store.get<MakeCreateClaim>(`make-create:${idempotencyKey}`);
+    if (!claim) return "none";
+    if (claim.state === "done" && claim.result) return "done";
+    // רשומה שרתית שנשמרה (גם אם עדכון התפיסה נכשל) = הקישור ידוע
+    const record = await this.store.get<MakePaymentRecord>(`make-payment:${deriveMakePaymentId(idempotencyKey)}`);
+    if (record?.checkoutUrl) return "done";
+    const fresh = typeof claim.startedAt === "number" && Date.now() - claim.startedAt < CREATE_PENDING_STALE_MS;
+    return claim.state === "pending" && fresh ? "pending" : "unknown";
   }
 
   private returnUrlFor(input: CreatePaymentRequestInput): string | undefined {

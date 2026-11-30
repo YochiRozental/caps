@@ -25,6 +25,7 @@ import {
   parseStoredPurchase,
   pendingPackagePaymentIds,
   PURCHASE_START_PATH,
+  RETURN_POLL_LIMIT_MS,
   resolvePurchaseOutcome,
   type PurchaseResolution,
   type ReturnHint,
@@ -382,6 +383,22 @@ const RESOLUTION_MESSAGE: Record<Exclude<PurchaseResolution, "activated" | "pend
   review: { tone: "warn", text: "התשלום דורש בדיקה של ההנהלה, ולכן החבילה לא הופעלה אוטומטית. ההנהלה קיבלה הודעה ותיצור קשר. אין צורך לשלם שוב." },
 };
 
+/** הרכישה הפתוחה כפי שהשרת מחזיר (GET /api/payments/packages/open) */
+interface OpenPurchaseView {
+  paymentId: string;
+  hours: number;
+  workshop: boolean;
+  amountAgorot: number;
+  createdAt: string;
+  checkoutUrl: string | null;
+}
+
+/** "המשך לתשלום": לקישור תשלום (Payment Link, בלי תוקף מתועד) תמיד; לדף תשלום מוטמע - רק בזמן התוקף שלו */
+function canContinueCheckout(p: StoredPurchase, now: number): boolean {
+  if (!p.checkoutUrl) return false;
+  return p.embeddable === false || canReopenCheckout(p, now);
+}
+
 interface Offer {
   workshop: boolean;
   hours: number;
@@ -420,6 +437,9 @@ function BuyTab({
   const retryKeyRef = useRef<{ hours: number; workshop: boolean; key: string } | null>(null);
   /** הודעת "אימות לא זמין זמנית" מהשרת (503). התשלום עדיין ממתין - לא שגיאה ולא כישלון */
   const [verifyUnavailable, setVerifyUnavailable] = useState<string | null>(null);
+  /** האם קישור התשלום של הרכישה הפתוחה ידוע (אחרת: הבקשה ל-Make נשלחה בלי תשובה, בבירור) */
+  const [linkKnown, setLinkKnown] = useState(true);
+  const [restartOpen, setRestartOpen] = useState(false);
 
   const closeModal = useCallback(() => {
     openKeyRef.current = null;
@@ -463,28 +483,55 @@ function BuyTab({
     [onActivated, closeModal]
   );
 
-  // המשך אחרי רענון דף: הרכישה הממתינה נשמרת בסשן, ומצבה נשאל מחדש מהשרת
-  useEffect(() => {
-    let raw: string | null = null;
+  /**
+   * הרכישה הפתוחה לפי השרת (בכל מכשיר, דפדפן ולשונית), ובנוסף מה שנשמר בלשונית הזו. השרת הוא המקור: רכישה פתוחה
+   * מוצגת עם קישור התשלום הקיים, ורכישה מקומית שכבר אינה פתוחה בשרת נבדקת פעם אחת (אולי כבר הופעלה).
+   */
+  const loadOpen = useCallback(async () => {
+    let stored: StoredPurchase | null = null;
     try {
-      raw = window.sessionStorage.getItem(PURCHASE_STORAGE);
+      stored = parseStoredPurchase(window.sessionStorage.getItem(PURCHASE_STORAGE));
     } catch {
+      // האחסון עשוי להיות חסום בדפדפן
+    }
+    const res = await api<{ open: OpenPurchaseView | null }>("/api/payments/packages/open");
+    const open = res.ok ? res.data.open : null;
+    if (open) {
+      const p: StoredPurchase = {
+        paymentId: open.paymentId,
+        hours: open.hours,
+        amountAgorot: open.amountAgorot,
+        ...(open.checkoutUrl && isEmbeddableCheckoutUrl(open.checkoutUrl)
+          ? { checkoutUrl: open.checkoutUrl, checkoutCreatedAt: Date.parse(open.createdAt) || Date.now(), embeddable: false }
+          : {}),
+      };
+      savePurchase(p);
+      setPurchase(p);
+      setLinkKnown(!!p.checkoutUrl);
+      pollUntilRef.current = Date.now() + RETURN_POLL_LIMIT_MS;
+      void verify(p);
       return;
     }
-    const p = parseStoredPurchase(raw);
-    if (!p) {
-      if (raw) savePurchase(null);
-      return;
+    if (stored) {
+      setPurchase(stored);
+      setLinkKnown(!!stored.checkoutUrl);
+      void verify(stored);
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- שחזור רכישה ממתינה שנשמרה בסשן
-    setPurchase(p);
-    void verify(p);
   }, [verify]);
 
-  // כל עוד יש רכישה פתוחה (גם כשהחלונית סגורה) השרת נשאל שוב ושוב. רק תשובתו קובעת הצלחה
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת הרכישה הפתוחה מהשרת בעת פתיחת הלשונית
+    void loadOpen();
+  }, [loadOpen]);
+
+  // בדיקות אוטומטיות מול השרת רק לזמן מוגבל אחרי טעינה/פעולה (חיסכון בפעולות Make). אחר כך - "בדיקת סטטוס" ידנית
+  const pollUntilRef = useRef(0);
   useEffect(() => {
     if (!purchase) return;
-    const id = window.setInterval(() => void verify(purchase), verifyUnavailable ? DEGRADED_POLL_MS : POLL_MS);
+    const id = window.setInterval(() => {
+      if (Date.now() > pollUntilRef.current) return;
+      void verify(purchase);
+    }, verifyUnavailable ? DEGRADED_POLL_MS : POLL_MS);
     return () => window.clearInterval(id);
   }, [purchase, verify, verifyUnavailable]);
 
@@ -573,6 +620,13 @@ function BuyTab({
     );
     const stillOpen = openKeyRef.current === key;
     if (clientTimingRef.current) clientTimingRef.current.createMs = nowMs() - clientTimingRef.current.clickAt;
+    if (!res.ok && (res.data.code === "PURCHASE_OPEN" || res.data.code === "LINK_UNKNOWN")) {
+      // ללקוח כבר יש רכישה פתוחה (אולי ממכשיר אחר): מציגים אותה במקום ליצור חדשה
+      closeModal();
+      setMessage({ tone: "warn", text: res.data.error ?? "יש לך רכישה פתוחה." });
+      void loadOpen();
+      return;
+    }
     if (!res.ok) {
       // ניסיון חוזר לאותה חבילה ישתמש באותו מפתח (אותה רכישה בשרת), גם אחרי סגירת החלונית
       retryKeyRef.current = { hours, workshop, key };
@@ -632,7 +686,7 @@ function BuyTab({
   }
 
   function reopen() {
-    if (!purchase || !canReopenCheckout(purchase, Date.now())) return;
+    if (!purchase || !canContinueCheckout(purchase, Date.now())) return;
     setError(null);
     setReturnHint("unknown");
     setOffer({ workshop: false, hours: purchase.hours, priceAgorot: purchase.amountAgorot, key: "" });
@@ -640,31 +694,46 @@ function BuyTab({
     else setPhase(checkoutPhaseFor(purchase.embeddable));
   }
 
-  /** ביטול מעקב מקומי בלבד, אחרי שהשרת אישר שהתשלום עדיין לא הושלם. אם ישולם בהמשך - ישוחזר מההיסטוריה ויופעל */
-  async function abandon() {
+  /**
+   * התחלת רכישה מחדש: השרת מאמת מול Grow שהרכישה הפתוחה לא שולמה, ורק אז מסמן אותה "הוחלפה". כשל זמני או מצב לא
+   * ידוע - לא מתחילים מחדש (כדי לא לגרום לתשלום כפול). אחרי החלפה נפתחת מיד רכישה חדשה לאותה כרטיסייה.
+   */
+  async function restart() {
     if (!purchase) return;
+    const previous = purchase;
     await run(async () => {
-      const res = await api<{ outcome?: string }>(`/api/payments/${purchase.paymentId}`);
-      if (res.ok && resolvePurchaseOutcome(res.data.outcome) === "pending") {
+      const res = await api<{ restarted?: boolean; outcome?: string }>(`/api/payments/packages/${previous.paymentId}/restart`, { body: {} });
+      setRestartOpen(false);
+      if (res.status === 503 && res.data.code === VERIFY_UNAVAILABLE_CODE) {
+        setVerifyUnavailable(res.data.error ?? null);
+        setMessage({ tone: "warn", text: "לא ניתן להתחיל מחדש כרגע: עדיין לא ידוע אם הרכישה הקודמת שולמה. כדי למנוע חיוב כפול, הרכישה נשארת פתוחה. נסו שוב מאוחר יותר." });
+        return;
+      }
+      if (!res.ok) {
+        setMessage({ tone: "error", text: res.data.error ?? "לא ניתן להתחיל מחדש כרגע" });
+        return;
+      }
+      const resolution = resolvePurchaseOutcome(res.data.outcome);
+      if (resolution === "activated") {
         savePurchase(null);
         setPurchase(null);
-        setMessage({ tone: "warn", text: "הרכישה בוטלה ולא בוצע חיוב. אפשר לבחור כרטיסייה מחדש." });
-      } else if (res.ok) {
-        void verify(purchase);
-      } else if (res.status === 503 && res.data.code === VERIFY_UNAVAILABLE_CODE) {
-        // לא מבטלים כשלא ידוע אם שולם: ביטול כאן עלול להוביל לתשלום כפול. הרכישה נשארת פתוחה עד שהאימות יצליח
-        setVerifyUnavailable(res.data.error ?? null);
-        setMessage({
-          tone: "warn",
-          text: "לא ניתן לבטל כרגע: עדיין לא ידוע אם התשלום בוצע, כי האימות מול Grow אינו זמין זמנית. כדי למנוע חיוב כפול, הרכישה נשארת פתוחה עד שהאימות יצליח.",
-        });
-      } else {
-        setMessage({ tone: "error", text: res.data.error ?? "לא ניתן לבדוק את מצב התשלום כעת" });
+        setMessage({ tone: "success", text: `התברר שהתשלום הקודם הושלם: כרטיסיית ${previous.hours} השעות נוספה לחשבונך. אין צורך לשלם שוב.` });
+        onActivated();
+        return;
       }
+      if (!res.data.restarted) {
+        setMessage(resolution === "pending" ? { tone: "warn", text: "הרכישה הקודמת עדיין בבדיקה ולכן לא התחלנו מחדש." } : RESOLUTION_MESSAGE[resolution]);
+        return;
+      }
+      savePurchase(null);
+      setPurchase(null);
+      setMessage(null);
+      const offer = packages.find((p) => p.hours === previous.hours && !p.workshop) ?? packages.find((p) => p.hours === previous.hours);
+      if (offer) buy(offer);
     });
   }
 
-  const canReopen = !!purchase && clock > 0 && canReopenCheckout(purchase, clock);
+  const canReopen = !!purchase && clock > 0 && canContinueCheckout(purchase, clock);
 
   return (
     <div className="space-y-6">
@@ -692,32 +761,87 @@ function BuyTab({
       )}
 
       {purchase && !offer && (
-        <section className="card p-5 sm:p-8 space-y-4" data-testid="purchase-status">
-          <SectionTitle aside={<PaymentStatusBadge status="PENDING" />}>רכישת חבילת {purchase.hours} שעות</SectionTitle>
+        <section className="card p-5 sm:p-8 space-y-5 ring-1 ring-bronze-200" data-testid="purchase-status">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-11 h-11 rounded-full bg-bronze-50 text-bronze-600 ring-1 ring-bronze-200 flex items-center justify-center shrink-0">
+                <Icon name="hourglass" className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-bronze-700">רכישה פתוחה</p>
+                <h2 className="font-display text-xl font-bold text-stone-900">כרטיסיית {purchase.hours} שעות</h2>
+              </div>
+            </div>
+            <PaymentStatusBadge status="PENDING" />
+          </div>
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-3">
+              <dt className="text-stone-500">סכום לתשלום</dt>
+              <dd className="font-display text-xl font-bold text-brand-700 tabular-nums">{shekel(purchase.amountAgorot)}</dd>
+            </div>
+            <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-3">
+              <dt className="text-stone-500">סטטוס</dt>
+              <dd className="font-semibold text-stone-800">ממתינה לתשלום</dd>
+            </div>
+          </dl>
           <p className="text-sm text-stone-600">
-            סכום לתשלום: <strong>{shekel(purchase.amountAgorot)}</strong>. ממתינים לאישור תשלום מאומת. אם כבר שילמתם, החבילה תופעל
-            אוטומטית ברגע שהאישור יתקבל, ואין צורך לשלם שוב. ניתן לרענן את הדף בבטחה.
+            {linkKnown
+              ? "אפשר להמשיך לתשלום באותו קישור מאובטח. אם כבר שילמת, הכרטיסייה תתווסף לחשבונך ברגע שהתשלום יאומת, ואין צורך לשלם שוב."
+              : "אנחנו בודקים את מצב הרכישה הזו מול חברת הסליקה, ולכן קישור התשלום אינו זמין כרגע. אין לבצע תשלום נוסף."}
           </p>
           {verifyUnavailable && (
             <p role="status" className="rounded-xl px-4 py-3 text-sm bg-bronze-50 text-bronze-700 border border-bronze-200" data-testid="verify-unavailable">
               {verifyUnavailable}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
             {canReopen && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={reopen}>
+              <button type="button" className="btn btn-primary" onClick={reopen} data-testid="continue-payment">
                 <Icon name="lock" className="w-4 h-4" />
-                חזרה לדף התשלום
+                המשך לתשלום
               </button>
             )}
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void verify(purchase)}>
-              בדיקת סטטוס עכשיו
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void abandon()} disabled={busy}>
-              ביטול הרכישה
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                pollUntilRef.current = Date.now() + RETURN_POLL_LIMIT_MS;
+                void verify(purchase);
+              }}
+            >
+              בדיקת סטטוס התשלום
             </button>
           </div>
+          <button type="button" className="text-sm font-semibold text-stone-500 underline underline-offset-2 hover:text-stone-700" onClick={() => setRestartOpen(true)} disabled={busy}>
+            התחלת רכישה מחדש
+          </button>
         </section>
+      )}
+
+      {restartOpen && purchase && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 p-4" role="presentation">
+          <div role="dialog" aria-modal="true" aria-labelledby="restart-title" className="card w-full max-w-md p-6 space-y-4">
+            <h2 id="restart-title" className="font-display text-xl font-bold text-stone-900">
+              התחלת רכישה מחדש
+            </h2>
+            <ul className="text-sm text-stone-600 space-y-2 list-disc pr-5">
+              <li>לפני שנתחיל מחדש נבדוק מול חברת הסליקה אם הרכישה הקודמת כבר שולמה. אם כן - הכרטיסייה תתווסף לחשבונך.</li>
+              <li>
+                <strong>קישור התשלום הקודם עשוי להישאר פעיל.</strong> אם כבר שילמת בו, אל תשלם שוב. אם בכל זאת יתקבל בו תשלום, הכרטיסייה
+                תופעל עבורך.
+              </li>
+              <li>אם הבדיקה לא תצליח כרגע, הרכישה הקודמת תישאר פתוחה כדי למנוע חיוב כפול.</li>
+            </ul>
+            <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+              <button type="button" className="btn btn-secondary" onClick={() => setRestartOpen(false)} disabled={busy}>
+                חזרה
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => void restart()} disabled={busy} data-testid="confirm-restart">
+                {busy ? "בודקים..." : "בדיקה והתחלה מחדש"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <LegalPolicyNotice kind="packagePurchase" />

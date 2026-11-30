@@ -2,6 +2,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { RoomKey } from "@/generated/prisma/client";
 import type { PaymentProvider, VerifiedPaymentStatus } from "@/lib/payments/provider";
+import { PaymentError } from "@/lib/payments/provider";
 
 // בדיקות אינטגרציה של חבילות שעות, יתרות ותשלום משולב מול PostgreSQL מקומי ייעודי (נפרד ממסדי הבדיקות האחרים,
 // כי הקבצים רצים במקביל וכל אחד מנקה את הנתונים שלו). רצות רק כש-PACKAGES_TEST_DATABASE_URL מוגדר ומצביע על מסד
@@ -1226,7 +1227,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     const recovery = await import("@/lib/payments/recovery");
     const before = await prisma.hoursPackage.count({ where: { userId: userA } });
     const paid = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
-    const abandoned = await pkgs.startPackagePurchase({ userId: userA, hours: 10, clientKey: nextKey(), provider });
+    const abandoned = await pkgs.startPackagePurchase({ userId: userB, hours: 10, clientKey: nextKey(), provider });
     await provider.completeCheckout(paid.providerPaymentId!, "success");
     // הלקוח סגר את האתר: אין התראה ואין בדיקה מהדפדפן. התשלומים בני חצי שעה (בתוך חלון ההתאוששות)
     const old = new Date(Date.now() - 30 * 60_000);
@@ -1244,40 +1245,286 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(second.checked, 0);
     assert.equal(await prisma.hoursPackage.count({ where: { userId: userA } }), before + 1);
 
-    // תשלום מחוץ לחלון (מעל 48 שעות) לא נבדק בכלל
+    // מעל 48 שעות: "זנב ארוך" - נבדק לכל היותר פעם ביום (כאן נבדק לפני 7 שעות, ולכן בהשהיה ולא פונים לספק)
     await prisma.payment.update({ where: { id: abandoned.paymentId }, data: { createdAt: new Date(Date.now() - 49 * 60 * 60_000) } });
     const third = await recovery.runPaymentRecovery({ provider, now: new Date(Date.now() + 7 * 60 * 60_000) });
-    assert.equal(third.scanned, 0);
+    assert.equal(third.scanned, 1);
+    assert.equal(third.checked, 0);
+    // מעל 90 יום: לא נסרק כלל
+    await prisma.payment.update({ where: { id: abandoned.paymentId }, data: { createdAt: new Date(Date.now() - 91 * DAY) } });
+    assert.equal((await recovery.runPaymentRecovery({ provider })).scanned, 0);
   });
 
-  // ───────────── בדיקות טכניות לזרימת Grow באותה לשונית (נובמבר 2026) ─────────────
+  // ───────────── רכישה פתוחה אחת, התחלה מחדש, קישורים שהוחלפו והתאוששות (דצמבר 2026) ─────────────
 
   const trialUser = (tag: string) =>
     prisma.user.create({
-      data: { name: `pkg ${tag}`, email: `pkg-${tag}-${Date.now()}@test.local`, passwordHash: "x", gender: "MALE", status: "APPROVED", adultDeclaredAt: new Date("2020-01-01") },
+      data: { name: `pkg ${tag}`, email: `pkg-${tag}-${Date.now()}-${keyCounter++}@test.local`, passwordHash: "x", gender: "MALE", status: "APPROVED", adultDeclaredAt: new Date("2020-01-01") },
     });
+  const opsKeys = async (kind: string, paymentId: string) => {
+    const rows = await prisma.mockProviderRecord.findMany({ where: { key: { contains: `${kind}:${paymentId}` } } });
+    return rows.map((r) => r.key.split(":")[1]).sort();
+  };
+  /** ספק שסטטוס התשלום שלו נקבע ידנית לכל מזהה (אחרת כמו ה-Mock), וסופר יצירות קישור */
+  function controllable(base: InstanceType<typeof MockPaymentProvider>) {
+    const status = new Map<string, "PENDING" | "SUCCEEDED" | "THROW">();
+    const counters = { create: 0 };
+    const p = new Proxy(base, {
+      get(target, key) {
+        if (key === "getPaymentStatus") {
+          return async (id: string) => {
+            const s = status.get(id);
+            if (s === "THROW") throw new PaymentError("תקשורת עם Make נכשלה (בדיקה)");
+            if (s === "SUCCEEDED") {
+              const pay = await prisma.payment.findFirstOrThrow({ where: { providerPaymentId: id } });
+              return { providerPaymentId: id, refundedAgorot: 0, status: "SUCCEEDED" as const, amountAgorot: pay.amountAgorot, paidTransactions: [{ transactionId: `TX-${id}`, amountAgorot: pay.amountAgorot }] };
+            }
+            if (s === "PENDING") {
+              const pay = await prisma.payment.findFirstOrThrow({ where: { providerPaymentId: id } });
+              return { providerPaymentId: id, refundedAgorot: 0, status: "PENDING" as const, amountAgorot: pay.amountAgorot };
+            }
+            return target.getPaymentStatus(id);
+          };
+        }
+        if (key === "createPaymentRequest") {
+          return async (input: Parameters<typeof target.createPaymentRequest>[0]) => {
+            counters.create++;
+            return target.createPaymentRequest(input);
+          };
+        }
+        const v = Reflect.get(target, key, target);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as PaymentProvider;
+    return { p, status, counters };
+  }
 
-  test("בדיקה 1: בקשות רכישה מקבילות - אותו מפתח: עסקה אחת; מפתחות שונים: שתי עסקאות נפרדות (התנהגות קיימת)", async () => {
-    const key = nextKey();
-    const same = await Promise.all([1, 2].map(() => pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: key, provider })));
-    assert.equal(same[0].paymentId, same[1].paymentId);
-    assert.equal(await prisma.payment.count({ where: { userId: userA } }), 1);
-
-    // שתי בקשות עם מפתחות שונים (הממשק חוסם זאת; כאן ישירות מול השרת)
-    const diff = await Promise.all([1, 2].map(() => pkgs.startPackagePurchase({ userId: userB, hours: 5, clientKey: nextKey(), provider })));
-    assert.notEqual(diff[0].paymentId, diff[1].paymentId);
-    // תיעוד: השרת אינו חוסם רכישה ממתינה שנייה של אותה כרטיסייה. תשלום על אחת מהן = כרטיסייה אחת
-    assert.equal(await prisma.payment.count({ where: { userId: userB, status: "PENDING" } }), 2);
-    await provider.completeCheckout(diff[0].providerPaymentId!, "success");
-    await Promise.all(diff.map((d) => pkgs.finalizePackagePayment({ paymentId: d.paymentId, provider })));
+  test("רכישה פתוחה אחת: 8 בקשות מקבילות עם מפתחות שונים - עסקה אחת, אותו קישור, ובלי יצירת קישור נוסף", async () => {
+    const c = controllable(provider);
+    const starts = await Promise.all(Array.from({ length: 8 }, () => pkgs.startPackagePurchase({ userId: userB, hours: 5, clientKey: nextKey(), provider: c.p })));
+    assert.equal(new Set(starts.map((s) => s.paymentId)).size, 1);
+    assert.equal(new Set(starts.map((s) => s.providerPaymentId)).size, 1);
+    assert.equal(new Set(starts.map((s) => s.checkoutUrl)).size, 1);
+    assert.equal(starts.filter((s) => s.resumed).length, 7);
+    assert.equal(await prisma.payment.count({ where: { userId: userB } }), 1);
+    // תשלום אחד = כרטיסייה אחת
+    await provider.completeCheckout(starts[0].providerPaymentId!, "success");
+    await Promise.all(starts.map((s) => pkgs.finalizePackagePayment({ paymentId: s.paymentId, provider })));
     assert.equal(await prisma.hoursPackage.count({ where: { userId: userB } }), 1);
   });
 
-  test("בדיקה 1 (הנחת התנסות): רכישות מקבילות עם מפתחות שונים - ההנחה נשמרת לכל היותר לעסקה פתוחה אחת", async () => {
-    const t = await trialUser("trial1");
-    await Promise.allSettled([1, 2, 3].map(() => pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider })));
-    const discounted = await prisma.payment.count({ where: { userId: t.id, discountAgorot: { gt: 0 }, status: { in: ["PENDING", "SUCCEEDED"] } } });
-    assert.ok(discounted <= 1, `discounted=${discounted}`);
+  test("רכישה משני מכשירים: המכשיר השני מקבל את אותה רכישה ואותו קישור, והרכישה הפתוחה מוצגת לפי השרת", async () => {
+    const deviceA = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    const open = await pkgs.getOpenPackagePurchase(userA, provider);
+    assert.equal(open?.paymentId, deviceA.paymentId);
+    const deviceB = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    assert.equal(deviceB.paymentId, deviceA.paymentId);
+    assert.equal(deviceB.checkoutUrl, deviceA.checkoutUrl);
+    assert.equal(deviceB.resumed, true);
+    // כרטיסייה אחרת בזמן שיש רכישה פתוחה: חסימה מפורשת, בלי עסקה חדשה
+    await assert.rejects(() => pkgs.startPackagePurchase({ userId: userA, hours: 10, clientKey: nextKey(), provider }), { code: "PURCHASE_OPEN" });
+    assert.equal(await prisma.payment.count({ where: { userId: userA } }), 1);
+    // משתמש אחר אינו רואה אותה
+    assert.equal(await pkgs.getOpenPackagePurchase(userB, provider), null);
+  });
+
+  test("יציאה מעמוד Grow וחזרה: 'רכישה' שוב ממשיכה את אותה רכישה; רכישה שנכשלה אינה חוסמת רכישה חדשה", async () => {
+    const first = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: first.paymentId, provider })).outcome, "PENDING");
+    const again = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    assert.equal(again.paymentId, first.paymentId);
+    await provider.completeCheckout(first.providerPaymentId!, "failure");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: first.paymentId, provider })).outcome, "PAYMENT_FAILED");
+    const fresh = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    assert.notEqual(fresh.paymentId, first.paymentId);
+  });
+
+  test("כשל/timeout ביצירת קישור דרך Make: אין קישור נוסף ואין עסקה נוספת; מצב לא ידוע חוסם התחלה מחדש ומתריע פעם אחת", async () => {
+    let unknown = false;
+    const failing = new Proxy(provider, {
+      get(target, key) {
+        if (key === "createPaymentRequest") {
+          return async () => {
+            unknown = true;
+            throw new PaymentError("תקשורת עם Make נכשלה או חרגה מהזמן - מצב הקישור לא ידוע");
+          };
+        }
+        if (key === "getCreateRequestState") return async () => (unknown ? "unknown" : "none");
+        const v = Reflect.get(target, key, target);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as PaymentProvider;
+    await assert.rejects(() => pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: failing }));
+    const pay = await prisma.payment.findFirstOrThrow({ where: { userId: userA } });
+    // ניסיון נוסף (מפתח אחר/מכשיר אחר): אותה רכישה, ולא נשלחת בקשה נוספת ל-Make
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(() => pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: failing }), { code: "LINK_UNKNOWN" });
+    }
+    await assert.rejects(() => pkgs.restartPackagePurchase({ userId: userA, paymentId: pay.id, provider: failing }), { code: "LINK_UNKNOWN" });
+    assert.equal(await prisma.payment.count({ where: { userId: userA } }), 1);
+    assert.equal((await payOf(pay.id)).status, "PENDING");
+    // התראה אחת בלבד (אין SMTP בבדיקות: נשארת ממתינה לניסיון חוזר, לא נוצרת שוב)
+    assert.deepEqual(await opsKeys("LINK_UNKNOWN", pay.id), ["pending", "try"]);
+  });
+
+  test("התחלה מחדש: רק אחרי אימות שלא שולם; כשל זמני באימות לא משנה דבר; רכישה שכבר שולמה מופעלת במקום להחליף", async () => {
+    const c = controllable(provider);
+    const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    c.status.set(a.providerPaymentId!, "THROW");
+    await assert.rejects(() => pkgs.restartPackagePurchase({ userId: userA, paymentId: a.paymentId, provider: c.p }));
+    assert.equal((await payOf(a.paymentId)).status, "PENDING");
+
+    c.status.set(a.providerPaymentId!, "SUCCEEDED");
+    const paid = await pkgs.restartPackagePurchase({ userId: userA, paymentId: a.paymentId, provider: c.p });
+    assert.deepEqual(paid, { restarted: false, outcome: "PACKAGE_ACTIVATED" });
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: a.paymentId } }), 1);
+
+    const b = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    c.status.set(b.providerPaymentId!, "PENDING");
+    const r = await pkgs.restartPackagePurchase({ userId: userA, paymentId: b.paymentId, provider: c.p });
+    assert.deepEqual(r, { restarted: true, outcome: "PAYMENT_CANCELLED" });
+    const bRow = await payOf(b.paymentId);
+    assert.equal(bRow.status, "CANCELLED");
+    assert.equal(bRow.failureCode, "superseded_by_customer");
+    // עכשיו אפשר לפתוח רכישה חדשה (קישור חדש)
+    const created = c.counters.create;
+    const n = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    assert.notEqual(n.paymentId, b.paymentId);
+    assert.notEqual(n.providerPaymentId, b.providerPaymentId);
+    assert.equal(c.counters.create, created + 1);
+    // לקוח אחר לא יכול להתחיל מחדש רכישה שאינה שלו
+    await assert.rejects(() => pkgs.restartPackagePurchase({ userId: userB, paymentId: n.paymentId, provider: c.p }), { code: "NOT_FOUND" });
+  });
+
+  test("תשלום בקישור שהוחלף: הכרטיסייה מופעלת אוטומטית, פעם אחת, עם התראה אחת למנהל; תשלום בשני הקישורים = שתי כרטיסיות", async () => {
+    const c = controllable(provider);
+    const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    c.status.set(a.providerPaymentId!, "PENDING");
+    await pkgs.restartPackagePurchase({ userId: userA, paymentId: a.paymentId, provider: c.p });
+    const b = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+
+    // הלקוח משלם בקישור הישן: התראה מ-Grow (כמה משלוחים, במקביל)
+    c.status.set(a.providerPaymentId!, "SUCCEEDED");
+    c.status.set(b.providerPaymentId!, "PENDING");
+    const results = await Promise.all(Array.from({ length: 3 }, () => pkgs.finalizePackagePayment({ paymentId: a.paymentId, provider: c.p, recheck: true })));
+    assert.equal(results.filter((r) => r.outcome === "PACKAGE_ACTIVATED").length, 1);
+    assert.equal((await payOf(a.paymentId)).status, "SUCCEEDED");
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: a.paymentId } }), 1);
+    assert.deepEqual(await opsKeys("SUPERSEDED_PAID", a.paymentId), ["pending", "try"]);
+    assert.equal((await anomaliesOf(a.paymentId)).length, 0);
+    // הרכישה הפתוחה האחרת אומתה כלא-שולמה וסומנה "הוחלפה" - כדי שהלקוח לא יתבקש לשלם שוב
+    assert.equal((await payOf(b.paymentId)).failureCode, "superseded_after_paid");
+
+    // ובכל זאת שילם גם בקישור השני: גם היא מופעלת (לפי ההחלטה העסקית), עם התראה, בלי החזר
+    c.status.set(b.providerPaymentId!, "SUCCEEDED");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: b.paymentId, provider: c.p, recheck: true })).outcome, "PACKAGE_ACTIVATED");
+    assert.equal(await prisma.hoursPackage.count({ where: { userId: userA } }), 2);
+    assert.deepEqual(await opsKeys("SUPERSEDED_PAID", b.paymentId), ["pending", "try"]);
+    assert.equal(await prisma.refund.count({}), 0);
+  });
+
+  test("ביטול מנהל (לא החלפה) ממשיך לעבור לטיפול ידני גם כשהתשלום מאומת", async () => {
+    const c = controllable(provider);
+    const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    await prisma.payment.update({ where: { id: a.paymentId }, data: { status: "CANCELLED", failureCode: "admin_cancelled" } });
+    c.status.set(a.providerPaymentId!, "SUCCEEDED");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: a.paymentId, provider: c.p, recheck: true })).outcome, "PAYMENT_REVIEW");
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: a.paymentId } }), 0);
+    assert.equal((await anomaliesOf(a.paymentId))[0].kind, "PAID_AFTER_CANCEL");
+  });
+
+  test("הנחת התנסות: נשמרת על הרכישה הפתוחה; תשלום בשני קישורים עם הנחה - שתי כרטיסיות במחיר ששולם, התראה, ואין הנחה בעתיד", async () => {
+    const c = controllable(provider);
+    const t = await trialUser("trial-both");
+    const a = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider: c.p });
+    assert.ok(a.discountAgorot > 0);
+    // לחיצה נוספת (מפתח אחר) ממשיכה את אותה רכישה עם אותה הנחה
+    const same = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider: c.p });
+    assert.equal(same.paymentId, a.paymentId);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: t.id } })).trialDiscountReservedPaymentId, a.paymentId);
+
+    c.status.set(a.providerPaymentId!, "PENDING");
+    await pkgs.restartPackagePurchase({ userId: t.id, paymentId: a.paymentId, provider: c.p });
+    const b = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider: c.p });
+    assert.ok(b.discountAgorot > 0, "ההנחה עוברת לרכישה החדשה");
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: t.id } })).trialDiscountReservedPaymentId, b.paymentId);
+
+    c.status.set(a.providerPaymentId!, "SUCCEEDED");
+    c.status.set(b.providerPaymentId!, "PENDING");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: a.paymentId, provider: c.p, recheck: true })).outcome, "PACKAGE_ACTIVATED");
+    c.status.set(b.providerPaymentId!, "SUCCEEDED");
+    assert.equal((await pkgs.finalizePackagePayment({ paymentId: b.paymentId, provider: c.p, recheck: true })).outcome, "PACKAGE_ACTIVATED");
+
+    const cards = await prisma.hoursPackage.findMany({ where: { userId: t.id } });
+    assert.equal(cards.length, 2);
+    assert.ok(cards.every((k) => k.pricePaidAgorot === a.amountAgorot));
+    assert.deepEqual(await opsKeys("SUPERSEDED_PAID_DOUBLE_TRIAL", b.paymentId), ["pending", "try"]);
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: t.id } });
+    assert.ok(u.trialDiscountUsedAt);
+    assert.equal(u.trialDiscountReservedPaymentId, null);
+    // החריג אינו מקנה הנחה נוספת: רכישה חדשה במחיר מלא
+    const later = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider: c.p });
+    assert.equal(later.discountAgorot, 0);
+  });
+
+  test("Webhook במקביל להתחלה מחדש: בכל סדר - כרטיסייה אחת, אין חריגה, ואין רכישה תקועה", async () => {
+    for (let round = 0; round < 4; round++) {
+      await wipe();
+      const c = controllable(newProvider());
+      const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+      // האימות של ההתחלה מחדש רואה "לא שולם", ומיד אחריו מגיע תשלום + התראה
+      let calls = 0;
+      const racing = new Proxy(c.p, {
+        get(target, key) {
+          if (key === "getPaymentStatus") {
+            return async (id: string) => {
+              calls++;
+              c.status.set(id, calls === 1 ? "PENDING" : "SUCCEEDED");
+              return target.getPaymentStatus(id);
+            };
+          }
+          const v = Reflect.get(target, key, target);
+          return typeof v === "function" ? v.bind(target) : v;
+        },
+      }) as PaymentProvider;
+      const [r] = await Promise.all([
+        pkgs.restartPackagePurchase({ userId: userA, paymentId: a.paymentId, provider: racing }).catch((e) => e),
+        pkgs.finalizePackagePayment({ paymentId: a.paymentId, provider: racing, recheck: true }),
+      ]);
+      // התראה מאוחרת נוספת אחרי הכול
+      await pkgs.finalizePackagePayment({ paymentId: a.paymentId, provider: racing, recheck: true });
+      assert.ok(!(r instanceof Error), String(r));
+      assert.equal(await prisma.hoursPackage.count({ where: { paymentId: a.paymentId } }), 1, `round ${round}`);
+      assert.equal((await payOf(a.paymentId)).status, "SUCCEEDED");
+      assert.equal((await anomaliesOf(a.paymentId)).length, 0);
+    }
+  });
+
+  test("תשלום בלי Webhook, גם בקישור שהוחלף וגם בקישור בן 10 ימים: ההתאוששות מפעילה פעם אחת; מעבר ל-90 יום לא נסרק", async () => {
+    const recovery = await import("@/lib/payments/recovery");
+    const c = controllable(provider);
+    // קישור שהוחלף, שולם אחרי 5 ימים
+    const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    c.status.set(a.providerPaymentId!, "PENDING");
+    await pkgs.restartPackagePurchase({ userId: userA, paymentId: a.paymentId, provider: c.p });
+    // רכישה פתוחה של לקוח אחר, בת 10 ימים, שולמה
+    const b = await pkgs.startPackagePurchase({ userId: userB, hours: 5, clientKey: nextKey(), provider: c.p });
+    await prisma.payment.update({ where: { id: a.paymentId }, data: { createdAt: new Date(Date.now() - 5 * DAY) } });
+    await prisma.payment.update({ where: { id: b.paymentId }, data: { createdAt: new Date(Date.now() - 10 * DAY) } });
+    c.status.set(a.providerPaymentId!, "SUCCEEDED");
+    c.status.set(b.providerPaymentId!, "SUCCEEDED");
+
+    const run1 = await recovery.runPaymentRecovery({ provider: c.p });
+    assert.equal(run1.outcomes.PACKAGE_ACTIVATED, 2);
+    const run2 = await recovery.runPaymentRecovery({ provider: c.p });
+    assert.equal(run2.checked, 0);
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: { in: [a.paymentId, b.paymentId] } } }), 2);
+
+    // רכישה בת 100 יום אינה נסרקת אוטומטית
+    const old = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    await prisma.payment.update({ where: { id: old.paymentId }, data: { createdAt: new Date(Date.now() - 100 * DAY) } });
+    const run3 = await recovery.runPaymentRecovery({ provider: c.p, now: new Date(Date.now() + 8 * DAY) });
+    assert.equal(run3.outcomes.PACKAGE_ACTIVATED ?? 0, 0);
   });
 
   test("בדיקה 4: תשלום שנדחה - אין זיכוי; דחייה (קוד 9) משאירה ממתין, כישלון מפורש = PAYMENT_FAILED", async () => {
@@ -1288,48 +1535,6 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "PAYMENT_FAILED");
     assert.equal(await prisma.hoursPackage.count({ where: { userId: userA } }), 0);
     assert.equal(await remaining(userA), 0);
-  });
-
-  test("בדיקה 6: יציאה מעמוד התשלום בלי לשלם - נשאר ממתין, אין זיכוי, וההתאוששות לא מזכה ולא יוצרת עסקה חדשה", async () => {
-    const recovery = await import("@/lib/payments/recovery");
-    const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
-    for (let i = 0; i < 3; i++) assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "PENDING");
-    await prisma.payment.update({ where: { id: started.paymentId }, data: { createdAt: new Date(Date.now() - 30 * 60_000) } });
-    const run = await recovery.runPaymentRecovery({ provider });
-    assert.equal(run.outcomes.PACKAGE_ACTIVATED ?? 0, 0);
-    assert.equal((await payOf(started.paymentId)).status, "PENDING");
-    assert.equal(await prisma.payment.count({ where: { userId: userA } }), 1);
-    assert.equal(await remaining(userA), 0);
-  });
-
-  test("בדיקה 7א: 'ביטול הרכישה' בממשק (מקומי בלבד) ואז תשלום בקישור הישן - הכרטיסייה מופעלת פעם אחת, אין אובדן תשלום", async () => {
-    const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
-    // הממשק רק מוודא שהתשלום עדיין ממתין ומפסיק לעקוב; בשרת אין שינוי
-    assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "PENDING");
-    await provider.completeCheckout(started.providerPaymentId!, "success");
-    const signed = provider.buildWebhook({ eventId: "evt_after_abandon", type: "payment.updated", providerPaymentId: started.providerPaymentId! });
-    assert.equal((await svc.handlePaymentWebhook({ provider, ...signed })).outcome, "PROCESSED");
-    assert.equal((await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider })).outcome, "ALREADY_ACTIVATED");
-    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: started.paymentId } }), 1);
-    assert.equal(await remaining(userA), 300);
-  });
-
-  test("בדיקה 7ב: רכישה עם הנחת התנסות שבוטלה בשרת (נפתחה רכישה חדשה) ושולמה אחר כך בקישור הישן - לא מופעלת, חריגה למנהל", async () => {
-    const t = await trialUser("trial2");
-    const first = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider });
-    assert.ok(first.discountAgorot > 0);
-    const second = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider });
-    assert.equal((await payOf(first.paymentId)).status, "CANCELLED");
-    assert.ok(second.discountAgorot > 0, "ההנחה עוברת לרכישה החדשה");
-    const late = scripted(
-      provider,
-      new Map([[first.providerPaymentId!, { status: "SUCCEEDED" as const, amountAgorot: first.amountAgorot, paidTransactions: [{ transactionId: "OLD1", amountAgorot: first.amountAgorot }] }]])
-    );
-    assert.equal((await pkgs.finalizePackagePayment({ paymentId: first.paymentId, provider: late, recheck: true })).outcome, "PAYMENT_REVIEW");
-    assert.equal(await prisma.hoursPackage.count({ where: { userId: t.id } }), 0);
-    const rows = await anomaliesOf(first.paymentId);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].kind, "PAID_AFTER_CANCEL");
   });
 
   test("בדיקה 8: Webhook מאוחר - אחרי הפעלה מהדפדפן, לפני שהספק עודכן, ואחרי ההתאוששות - בלי זיכוי כפול ובלי אובדן", async () => {
@@ -1349,7 +1554,6 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(await prisma.hoursPackage.count({ where: { paymentId: b.paymentId } }), 0);
     await provider.completeCheckout(b.providerPaymentId!, "success");
     await prisma.payment.update({ where: { id: b.paymentId }, data: { createdAt: new Date(Date.now() - 30 * 60_000) } });
-    await prisma.paymentAttempt.deleteMany({ where: { paymentId: b.paymentId } });
     const run = await recovery.runPaymentRecovery({ provider });
     assert.equal(run.outcomes.PACKAGE_ACTIVATED, 1);
     const lateB = provider.buildWebhook({ eventId: "evt_late_b", type: "payment.updated", providerPaymentId: b.providerPaymentId! });

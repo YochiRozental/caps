@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getFlowProvider } from "@/lib/payments/flow";
 import { recoveryLogLine, runPaymentRecovery } from "@/lib/payments/recovery";
 import { handleStalePendingPayments } from "@/lib/payments/stale-pending";
+import { retryPendingOpsAlerts } from "@/lib/payments/ops-alerts";
 import { acquireCronRun, finishCronRun } from "@/lib/cron-lock";
 import { prisma } from "@/lib/prisma";
 
@@ -36,10 +37,12 @@ export async function POST(request: Request) {
     const summary = await runPaymentRecovery({ provider, now });
     // תשלומים ממתינים מעל 48 שעות: אימות אחרון אחד וסימון לבירור מנהל (ללא ביטול או חיוב אוטומטי)
     const stale = await handleStalePendingPayments({ provider, now });
-    console.log(recoveryLogLine(summary, performance.now() - started));
+    // התראות למנהל שלא נשלחו (למשל SMTP לא זמין): ניסיון חוזר, לכל היותר פעם בחלון לכל התראה
+    const alertsRetried = await retryPendingOpsAlerts({ now });
+    console.log(`${recoveryLogLine(summary, performance.now() - started)} alertsRetried=${alertsRetried}`);
     const failed = summary.errors > 0 || stale.errors > 0;
-    await finishCronRun(prisma, run.id, failed ? "PARTIAL" : "SUCCEEDED", { ...summary, stale });
-    return NextResponse.json({ status: "DONE", ...summary, stale });
+    await finishCronRun(prisma, run.id, failed ? "PARTIAL" : "SUCCEEDED", { ...summary, stale, alertsRetried });
+    return NextResponse.json({ status: "DONE", ...summary, stale, alertsRetried });
   } catch (err) {
     console.error("[payments] recovery failed", err instanceof Error ? err.name : "unknown");
     await finishCronRun(prisma, run.id, "FAILED", { error: err instanceof Error ? err.name : "unknown" }).catch(() => {});

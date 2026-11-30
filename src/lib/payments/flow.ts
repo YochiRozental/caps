@@ -142,6 +142,8 @@ export function errorResponse(err: unknown) {
       INSUFFICIENT_BALANCE: 409,
       PLAN_CHANGED: 409,
       PROVIDER_ERROR: 502,
+      PURCHASE_OPEN: 409,
+      LINK_UNKNOWN: 409,
     }[err.code];
     return NextResponse.json(
       { error: err.message, code: err.code },

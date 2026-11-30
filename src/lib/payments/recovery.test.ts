@@ -5,7 +5,7 @@ import { InMemoryMockStore } from "@/lib/payments/mock-store";
 import { MakeGrowPaymentProvider } from "@/lib/payments/make-provider";
 import { PaymentError, PaymentStateError, type PaymentProvider, type PaymentRequestResult } from "@/lib/payments/provider";
 import {
-  RECOVERY_MAX_AGE_MS,
+  RECOVERY_LONG_TAIL_MAX_AGE_MS,
   RECOVERY_MIN_AGE_MS,
   recheckIntervalMs,
   recoveryLogLine,
@@ -67,12 +67,12 @@ const cand = (id: string, ageMs: number, ref: string | null = `make:${id}`): Rec
   idempotencyKey: `package:u1:${id}`,
 });
 
-test("חלון הזמן: 2 דקות עד 48 שעות, והסריקה מוגבלת", async () => {
+test("חלון הזמן: 2 דקות עד 90 יום (לקישורי Grow אין תוקף מתועד), והסריקה מוגבלת", async () => {
   const { d, calls } = deps([]);
   await runPaymentRecovery({ provider: provider(), now: NOW, limit: 7, deps: d });
-  assert.equal(calls.list[0].from.getTime(), NOW.getTime() - RECOVERY_MAX_AGE_MS);
+  assert.equal(calls.list[0].from.getTime(), NOW.getTime() - RECOVERY_LONG_TAIL_MAX_AGE_MS);
   assert.equal(calls.list[0].to.getTime(), NOW.getTime() - RECOVERY_MIN_AGE_MS);
-  assert.equal(calls.list[0].take, 35);
+  assert.equal(calls.list[0].take, 7 * 25);
 });
 
 test("השהיה גדלה עם הגיל: רבע מהגיל, בין 5 דקות ל-6 שעות", () => {
@@ -80,6 +80,10 @@ test("השהיה גדלה עם הגיל: רבע מהגיל, בין 5 דקות ל
   assert.equal(recheckIntervalMs(60 * MIN), 15 * MIN);
   assert.equal(recheckIntervalMs(8 * 60 * MIN), 2 * 60 * MIN);
   assert.equal(recheckIntervalMs(40 * 60 * MIN), 6 * 60 * MIN);
+  // זנב ארוך: מעל 48 שעות - פעם ביום; מעל 30 יום - פעם בשבוע (חיסכון בפעולות Make)
+  assert.equal(recheckIntervalMs(49 * 60 * MIN), 24 * 60 * MIN);
+  assert.equal(recheckIntervalMs(29 * 24 * 60 * MIN), 24 * 60 * MIN);
+  assert.equal(recheckIntervalMs(31 * 24 * 60 * MIN), 7 * 24 * 60 * MIN);
 });
 
 test("כל בדיקה עוברת דרך finalize; תשלום שנבדק לא נבדק שוב לפני שעבר זמן ההשהיה", async () => {
