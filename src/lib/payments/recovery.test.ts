@@ -177,3 +177,17 @@ test("Make: findExistingPaymentRequest מחזיר את הבקשה שנוצרה, 
   assert.equal(await p.findExistingPaymentRequest(""), null);
   assert.equal(calls, 1);
 });
+
+test("ריצת בדיקה (dryRun): אותה החלטה, בלי finalize, בלי סימון 'נבדק' ובלי שיוך מזהה - ומחזירה מה היה נבדק", async () => {
+  const { d, calls } = deps([cand("a", 60 * MIN), cand("b", 3 * 24 * 60 * MIN), cand("c", 30 * MIN, null)], async () => ({ outcome: "PACKAGE_ACTIVATED" }));
+  const dry = await runPaymentRecovery({ provider: provider(), now: NOW, deps: d, dryRun: true });
+  assert.deepEqual(calls.finalized, []);
+  assert.deepEqual(calls.attached, []);
+  assert.equal(dry.checked, 2);
+  assert.deepEqual(dry.dryRun?.wouldCheck.map((w) => w.id), ["a", "b"]);
+  assert.equal(dry.dryRun?.wouldCheck[1].ageHours, 72);
+  // אין סימון: ריצה אמיתית מיד אחריה בודקת את אותם תשלומים
+  const real = await runPaymentRecovery({ provider: provider(), now: NOW, deps: d });
+  assert.deepEqual(calls.finalized, ["a", "b"]);
+  assert.equal(real.dryRun, undefined);
+});

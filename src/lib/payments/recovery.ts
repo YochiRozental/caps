@@ -68,6 +68,8 @@ export interface RecoverySummary {
   transientFailures: number;
   /** שגיאות אחרות (שם המחלקה בלבד) */
   errors: number;
+  /** ריצת בדיקה בלבד: מה היה נבדק מול הספק (מזהה וגיל בשעות). שום פנייה לספק ושום כתיבה */
+  dryRun?: { wouldCheck: { id: string; ageHours: number }[] };
 }
 
 export interface RecoveryDeps {
@@ -116,6 +118,11 @@ export async function runPaymentRecovery(params: {
   now?: Date;
   limit?: number;
   deps?: RecoveryDeps;
+  /**
+   * ריצת בדיקה מבודדת: אותה סריקה ואותה החלטת השהיה, אבל בלי פנייה לספק (Make), בלי סימון "נבדק" ובלי finalize.
+   * מחזירה את רשימת התשלומים שהיו נבדקים - כלומר גם את מספר הפניות ל-Make שהריצה האמיתית תבצע
+   */
+  dryRun?: boolean;
 }): Promise<RecoverySummary> {
   const now = params.now ?? new Date();
   const limit = params.limit ?? DEFAULT_LIMIT;
@@ -130,6 +137,7 @@ export async function runPaymentRecovery(params: {
     take: limit * SCAN_FACTOR,
   });
   summary.scanned = candidates.length;
+  if (params.dryRun) summary.dryRun = { wouldCheck: [] };
 
   for (const c of candidates) {
     if (summary.checked >= limit) break;
@@ -148,8 +156,15 @@ export async function runPaymentRecovery(params: {
         summary.skippedNoRef++;
         continue;
       }
-      await deps.attachProviderRef(c.id, existing.providerPaymentId);
+      if (!params.dryRun) await deps.attachProviderRef(c.id, existing.providerPaymentId);
       providerPaymentId = existing.providerPaymentId;
+    }
+
+    if (summary.dryRun) {
+      // ריצת בדיקה: רק רושמים מה היה נבדק (= פנייה אחת לתרחיש האימות ב-Make לכל תשלום)
+      summary.checked++;
+      summary.dryRun.wouldCheck.push({ id: c.id, ageHours: Math.round(ageMs / 3_600_000) });
+      continue;
     }
 
     // הסימון נשמר לפני האימות: גם כשל (Make לא זמין) נכנס להשהיה, כדי שתקלה ממושכת לא תגרום לבדיקות חוזרות בכל ריצה

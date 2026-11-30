@@ -21,7 +21,7 @@ export interface StaleSummary {
   errors: number;
 }
 
-export async function handleStalePendingPayments(params: { provider: PaymentProvider; now?: Date; limit?: number }): Promise<StaleSummary> {
+export async function handleStalePendingPayments(params: { provider: PaymentProvider; now?: Date; limit?: number; dryRun?: boolean }): Promise<StaleSummary & { wouldFlag?: string[] }> {
   const now = params.now ?? new Date();
   const summary: StaleSummary = { stale: 0, resolved: 0, flagged: 0, errors: 0 };
   const candidates = await prisma.payment.findMany({
@@ -38,6 +38,8 @@ export async function handleStalePendingPayments(params: { provider: PaymentProv
     take: params.limit ?? DEFAULT_LIMIT,
   });
   summary.stale = candidates.length;
+  // ריצת בדיקה: רק רשימת מי היה מסומן לבירור (ועובר אימות אחרון מול Make). בלי כתיבה ובלי פנייה לספק
+  if (params.dryRun) return { ...summary, wouldFlag: candidates.map((p) => p.id) };
   for (const p of candidates) {
     try {
       // הסימון קודם לאימות: גם אם האימות נכשל, התשלום לא ייבדק שוב בכל ריצה אלא יעבור לבירור מנהל

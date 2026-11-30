@@ -30,9 +30,29 @@ export async function POST(request: Request) {
 
   const started = performance.now();
   const now = new Date();
+  // ריצת בדיקה מבודדת (?dryRun=1): אותה הרשאה, אותה נעילה ואותה סריקה, בלי פנייה ל-Make ובלי שום שינוי בתשלומים.
+  // holdMs (עד 5 שניות, רק בריצת בדיקה) מחזיק את הנעילה כדי לבדוק שהרצה מקבילה נחסמת
+  const q = new URL(request.url).searchParams;
+  const dryRun = q.get("dryRun") === "1";
+  const holdMs = dryRun ? Math.min(5_000, Math.max(0, Number(q.get("holdMs")) || 0)) : 0;
   // ריצה אחת בכל רגע (CronRun): הפעלה כפולה של המתזמן לא מריצה במקביל. ריצה מקבילה מדווחת כהצלחה מוגנת
-  const run = await acquireCronRun(prisma, { job: PAYMENT_RECOVERY_JOB, period: now.toISOString().slice(0, 7), trigger: "cron", now });
+  const run = await acquireCronRun(prisma, { job: PAYMENT_RECOVERY_JOB, period: now.toISOString().slice(0, 7), trigger: dryRun ? "dry-run" : "cron", now });
   if (!run) return NextResponse.json({ status: "DONE", skipped: "ALREADY_RUNNING" });
+  if (dryRun) {
+    try {
+      const summary = await runPaymentRecovery({ provider, now, dryRun: true });
+      const stale = await handleStalePendingPayments({ provider, now, dryRun: true });
+      if (holdMs) await new Promise((r) => setTimeout(r, holdMs));
+      // פנייה אחת לתרחיש האימות ב-Make לכל תשלום שהיה נבדק, ועוד אחת לכל תשלום שהיה מסומן מעל 48 שעות
+      const makeVerifyCalls = summary.checked + stale.stale;
+      console.log(`${recoveryLogLine(summary, performance.now() - started)} dryRun=1 makeVerifyCalls=${makeVerifyCalls}`);
+      await finishCronRun(prisma, run.id, "SUCCEEDED", { dryRun: true, scanned: summary.scanned, wouldCheck: summary.checked, wouldFlagStale: stale.stale, makeVerifyCalls });
+      return NextResponse.json({ status: "DONE", dryRun: true, ...summary, stale, makeVerifyCalls });
+    } catch (err) {
+      await finishCronRun(prisma, run.id, "FAILED", { dryRun: true, error: err instanceof Error ? err.name : "unknown" }).catch(() => {});
+      return NextResponse.json({ error: "הריצה נכשלה" }, { status: 500 });
+    }
+  }
   try {
     const summary = await runPaymentRecovery({ provider, now });
     // תשלומים ממתינים מעל 48 שעות: אימות אחרון אחד וסימון לבירור מנהל (ללא ביטול או חיוב אוטומטי)

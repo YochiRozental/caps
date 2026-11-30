@@ -14,6 +14,10 @@ const SECRET = process.env.CRON_SECRET ?? "";
 const SERVICE_KEY = process.env.STAGING_GATE_SERVICE_KEY ?? "";
 const TIMEOUT_MS = Number(process.env.CRON_TIMEOUT_MS ?? 120_000);
 const ATTEMPTS = 3;
+// ריצת בדיקה מבודדת: node scripts/cron-payment-recovery.mjs --dry-run [--hold=3000] (בלי פנייה ל-Make ובלי שינוי בתשלומים)
+const DRY_RUN = process.argv.includes("--dry-run");
+const HOLD = Number((process.argv.find((a) => a.startsWith("--hold=")) ?? "").slice(7)) || 0;
+const QUERY = DRY_RUN ? `?dryRun=1${HOLD ? `&holdMs=${HOLD}` : ""}` : "";
 
 if (!/^https?:\/\//.test(SITE_URL) || SECRET.length < 24) {
   console.error("[cron] חסרים או לא תקינים: SITE_URL (כתובת מלאה) ו-CRON_SECRET (לפחות 24 תווים)");
@@ -23,7 +27,7 @@ if (!/^https?:\/\//.test(SITE_URL) || SECRET.length < 24) {
 async function callOnce() {
   const headers = { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" };
   if (SERVICE_KEY) headers["x-staging-service-key"] = SERVICE_KEY;
-  const res = await fetch(`${SITE_URL}/api/cron/payment-recovery`, {
+  const res = await fetch(`${SITE_URL}/api/cron/payment-recovery${QUERY}`, {
     method: "POST",
     headers,
     body: "{}",
@@ -67,6 +71,14 @@ if (status !== 200 || body?.status !== "DONE") {
     : "";
   console.error(`[cron] נכשל: HTTP ${status}${hint}`);
   process.exit(1);
+}
+if (body.skipped === "ALREADY_RUNNING") {
+  console.log("[cron] דילוג: ריצה אחרת פעילה כרגע (נעילה)");
+  process.exit(0);
+}
+if (body.dryRun) {
+  console.log(`[cron] ריצת בדיקה: נסרקו ${body.scanned}, היו נבדקים ${body.checked}, בהשהיה ${body.skippedBackoff}, ללא מזהה ${body.skippedNoRef}, מעל 48 שעות לסימון ${body.stale?.stale ?? 0}, פניות לתרחיש האימות ב-Make ${body.makeVerifyCalls}`);
+  process.exit(0);
 }
 const outcomes = Object.entries(body.outcomes ?? {}).map(([k, v]) => `${k}:${v}`).join(",") || "-";
 console.log(
