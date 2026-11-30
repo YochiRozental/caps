@@ -6,6 +6,9 @@
 
 > **עדכון 30.11.2026 (ערב):** שלוש הכרטיסיות נבדקו ידנית ב-Staging (קומיט `f2f37a7`) ואומתו במסד ובלוגים — ראו סעיף 16.
 > נוספו שני פריטים לטיפול לפני Production: סוג המע"מ בתרחיש Make (ח7) ומסך "שדות נוספים" ב-Grow (סעיף 17).
+>
+> **עדכון 30.11.2026 (לילה):** מחקר בתיעוד הרשמי של Grow ו-Make, בתרחישים המיוצאים ובקוד, בקריאה בלבד: סעיף 19.
+> מסקנה: רוב השאלות ל-Grow נענו בתיעוד או ניתנות לבדיקה עצמאית. רשימת השאלות שנשארו ל-Grow: סעיף 19.9.
 **מה בוצע בבדיקה הזו:** קריאת קוד, השוואת ענפים, ובדיקות מקומיות בלבד. **לא** בוצעו merge, deploy, מיגרציות, שינוי ב-Production,
 תשלום או פתיחת שירות בתשלום.
 
@@ -17,11 +20,11 @@
 |---|---|---|---|
 | ~~ח1~~ | ~~ספק Make חסום מחוץ ל-Staging/Sandbox~~ — **טופל בענף השחרור:** מצב live מבוקר (`MAKE_LIVE_ENABLED`), סעיף 6 | — | סעיפים 6 ו-18 |
 | ~~ח2~~ | ~~מיזוג ל-main עם 22 התנגשויות~~ — **טופל בענף השחרור** `release/production-2026-12`: כל ההתנגשויות נפתרו לגרסת Staging, ו-main תורם רק 6 שורות `.gitignore` | — | סעיף 18 |
-| ח3 | **פרטי Grow Production** (חשבון סליקה פעיל, חיבור API ל-Make, דומיין דף התשלום החי) | את, מול Grow | סעיף 4 |
+| ח3 | **חיבור Grow Production ב-Make** (חשבון סליקה פעיל, דומיין דף התשלום החי). לפי התיעוד: חיבור מסוג `Grow` עם מספר עסק, טלפון ו-OTP, בלי userId, pageCode או apiKey. נבדק עצמאית ביצירת החיבור (כשתאשרי), בלי פנייה מראש | את, עצמאית | סעיפים 4 ו-19.1 |
 | ח4 | **מצב Production לא ידוע לי:** אילו מיגרציות הוחלו ב-Neon Production, אילו משתני סביבה מוגדרים, ומה סוג המופע ב-Render | את (או אני בקריאה בלבד, אם תתני גישה) | סעיף 3 ושלב 0 בסעיף 11 |
 | ח5 | **SMTP ב-Production לא נבדק מעולם** (ב-Staging חסום ע"י Render Free) | את + אני | סעיף 8. אם גם Production על מופע Free, SMTP לא יעבוד שם |
 | ~~ח6~~ | ~~בדיקת "התחלה מחדש" בחשבון נקי ב-Staging~~ — **הושלמה** (כולל החלפת סוג כרטיסייה 5→20) | — | סעיף 16 |
-| ח7 | **סוג מע"מ בתרחיש Make:** התרחיש שולח `vatType=1` ("Regular VAT"). לעוסק פטור המודול מציע `3` ("VAT Exempt"). לפי Grow, ב-Sandbox החשבון מוגדר עם מע"מ, ולכן התנהגות פטור נבדקת רק ב-Production | את, עם Grow ורואה החשבון | סעיפים 4 ו-17 |
+| ח7 | **סוג מע"מ בתרחיש Make:** התרחיש שולח `vatType=1` ("Regular VAT"). **אושר בתיעוד:** לעסק פטור `vatType=3` ("VAT Exempt"), ואין צורך לשאול את Grow. נשאר: לשנות ל-`3` בתרחיש Production, לבדוק בממשק Grow שסוג המסמך הוא קבלה, ולבדוק את הקבלה ברכישה האמיתית הראשונה (ב-Sandbox אי אפשר) | את, עצמאית (+רואה החשבון לסוג המסמך) | סעיפים 17 ו-19.3 |
 
 **מצב איכות הקוד בענף (נבדק מקומית היום):** `tsc --noEmit` עבר; `npm run test:db` עבר: 294 בדיקות, 0 כשלונות;
 `tools/test-db/migration-safety.mjs` עבר ("ALL CHECKS PASSED"). `eslint` ו-`npm run build` לא הורצו בבדיקה הזו, ויורצו בענף השחרור.
@@ -133,6 +136,9 @@ SELECT environment, status, count(*) FROM "Payment" GROUP BY 1,2;
 
 ## 4. מה נדרש מ-Grow ל-Payment Link בלבד
 
+> **עודכן בסעיף 19:** פריטים 2, 3, 5, 6, 7, 8, 10 ו-11 נענו בתיעוד או ניתנים לבדיקה עצמאית. הטבלה נשארת כרשימת בדיקה,
+> ולא כרשימת שאלות ל-Grow. השאלות שנשארו: סעיף 19.9.
+
 | # | פריט | למה |
 |---|---|---|
 | 1 | חשבון סליקה **חי** ופעיל (מסוף, חשבון בנק, אישור עסק) | בלי זה אין סליקה |
@@ -161,13 +167,13 @@ SELECT environment, status, count(*) FROM "Payment" GROUP BY 1,2;
 |---|---|---|
 | `Hakapsula | Grow LIVE - Create Payment Link` | שכפול של תרחיש 1 החי ב-Staging (כולל `notifyUrl` ו-`successUrl={{1.returnUrl}}`) | `MAKE_PAYMENT_WEBHOOK_URL`, `MAKE_PAYMENT_API_KEY` |
 | `Hakapsula | Grow LIVE - Verify Payment v2` | שכפול של תרחיש 2 v2 (מערך עסקאות, ארבעה שדות) | `MAKE_VERIFY_WEBHOOK_URL`, `MAKE_VERIFY_API_KEY` |
-| (אופציונלי) `Grow LIVE - Approve Transaction` | תרחיש 3, עם כתובת Grow חיה ו-pageCode חי | `MAKE_APPROVE_*` |
+| (אופציונלי) `Grow LIVE - Approve Transaction` | **לא** תרחיש 3 שבריפו (מודול HTTP עם pageCode). במקומו: המודול המובנה `Approve Transaction` של Grow על חיבור `Grow LIVE`, בלי pageCode. ראו 19.2 | `MAKE_APPROVE_*` |
 
 **הכנה (את, ב-Make):**
 1. חיבור Grow חדש עם פרטי API חיים, בשם ברור (`Grow LIVE`).
 2. שכפול (Clone) של שני התרחישים החיים מ-Staging — לא ייבוא מהקבצים בריפו, כי תרחיש 2 v2 הוקם ידנית ואינו בריפו.
 3. בכל תרחיש: Webhook **חדש** + מפתח API **חדש** של 24+ תווים (שונה מ-Staging); בחירת חיבור `Grow LIVE` בכל מודול Grow.
-4. בתרחיש 3 (אם בשימוש): החלפת `sandbox.meshulam.co.il` בכתובת החיה.
+4. בתרחיש Create של Production: `vatType=3` (VAT Exempt), במקום `1` שבתרחיש ה-Sandbox (ח7).
 5. הגדרות תרחיש: **Data is confidential = ON** (לא לשמור שם/טלפון בהיסטוריה), התראת שגיאה במייל, ו**להשאיר OFF** עד שלב
    ההפעלה.
 6. לשמור את כתובות ה-Webhook והמפתחות במנהל סיסמאות בלבד.
@@ -282,7 +288,7 @@ POLICY_AUTO_DEBTS_ENABLED=false     # או לא להגדיר
 מקרא: **[אני]** פעולה שלי · **[את]** פעולה שלך בממשק · ⛔ עצירה לאישורך
 
 ### שלב 0 — הכנה (אפס שינוי ב-Production)
-1. [את] Grow: בקשת כל פריטי סעיף 4.
+1. [את, או אני בקריאה בלבד] Grow ו-Make: בדיקות 🔍 של סעיף 19. פנייה ל-Grow רק לשאלות המותנות ב-19.9, אם יתממשו.
 2. [את] Render: לבדוק סוג המופע של Production, רשימת משתני הסביבה (שמות וערכים לא-סודיים), ושהמסד של Staging נפרד מזה של Production.
 3. [את] Neon: להריץ את שאילתות הקריאה בסעיף 3 (או לתת לי חיבור קריאה בלבד), ולבדוק את חלון ה-Point-in-time restore בתוכנית שלך.
 4. ~~[את] Staging: בדיקת סעיף 9~~ — בוצע.
@@ -436,6 +442,9 @@ POLICY_AUTO_DEBTS_ENABLED=false     # או לא להגדיר
 
 שום תרחיש Make או הגדרת Grow לא שונו.
 
+> **עודכן בסעיף 19.4:** שני השדות אינם חובה במודול, כך שאפשר גם להשאיר אותם לא מוגדרים. אם זה מסתיר את המסך, נבדק
+> ב-Sandbox בתרחיש ניסוי (דורש את אישורך). רק אם גם זה וגם הגדרות Grow לא מסתירים את המסך, נשאלת שאלה ל-Grow.
+
 ---
 
 ## 18. ענף השחרור `release/production-2026-12` (30.11.2026)
@@ -460,3 +469,145 @@ POLICY_AUTO_DEBTS_ENABLED=false     # או לא להגדיר
 
 **לפני פריסה ל-Staging (ממתין לאישורך):** פריסת הקומיט האחרון של הענף ל-`caps-staging` תחיל את מיגרציית ה-expand (שם זו
 פעולה ריקה, כי העמודה כבר נמחקה) ותריץ את הקוד המאוחד. אחר כך: רכישת Sandbox של כל אחת משלוש הכרטיסיות.
+
+---
+
+## 19. מחקר Grow ו-Make: תיעוד, תרחישים וקוד (30.11.2026, קריאה בלבד)
+
+**מה נבדק:** התיעוד הרשמי (רשימה למטה), התרחישים המיוצאים ב-`make/`, והקוד ב-`src/lib/payments/`.
+**מה לא נבדק:** ממשקי Grow ו-Make עצמם. בדפדפן של Claude שני האתרים דורשים התחברות (Grow: מספר חשבון, טלפון ו-OTP).
+כל בדיקות הממשק נשארו כרשימת בדיקה (סימון 🔍), שאני יכול לבצע בקריאה בלבד אחרי שתתחברי בחלונית הדפדפן, או שאת מבצעת.
+**לא בוצע:** שינוי קוד, שינוי בתרחישי Make, שינוי בהגדרות Grow, חיבור Production, תשלום, או פנייה לתמיכה.
+
+**מקורות:**
+[Make app](https://developers.grow.business/docs/grow-app-for-make) (עודכן 13.10.2026) ·
+[Create Payment Link](https://developers.grow.business/reference/create-payment-link) ·
+[Payment request callback](https://developers.grow.business/reference/payment-request-callback) ·
+[Get Payment Link Info](https://developers.grow.business/reference/get-payment-link-info) ·
+[ApproveTransaction](https://developers.grow.business/reference/post_api-light-server-1-0-approvetransaction-1) ·
+[Webhooks](https://developers.grow.business/docs/webhooks) ·
+[Live environment](https://developers.grow.business/reference/live-environment) ·
+[Testing environment](https://developers.grow.business/reference/testing-environment) ·
+[guidelines](https://grow.business/guidelines/) · [payment-links](https://grow.business/payment-links/) ·
+[automated-invoices-faq](https://grow.business/automated-invoices-faq/) · [israel-invoices-faq](https://grow.business/israel-invoices-faq/) ·
+[payment-links-guides](https://grow.business/payment-links-guides/)
+
+### 19.1 מעבר ל-Production דרך Make
+
+| | |
+|---|---|
+| **תיעוד** | יש שני סוגי חיבור: `Grow` ל-Production ו-`Grow Sandbox` לבדיקות. החיבור דורש מספר זיהוי של העסק (ח.פ. או ת.ז.), את הטלפון שמשמש להתחברות ל-Grow, ו-OTP. בלשון התיעוד: "You do not need to provide a userId or pageCode when connecting through Make". apiKey לא מוזכר בכלל. בשאלות הנפוצות, המעבר מ-Sandbox ל-Production הוא בחירת `Grow` במקום `Grow Sandbox`, ותו לא. |
+| **סתירה לכאורה** | דף [Live environment](https://developers.grow.business/reference/live-environment) מחייב "production review" ופנייה ל-Grow לפני קבלת pageCode, userId ו-apiKey. זה נוגע לאינטגרציית API ישירה, שבה הקוד שולח את המזהים. ב-Make החיבור עצמו מטפל במזהים, ודף Make לא מזכיר בדיקה כזו. |
+| **בפועל** | תרחישים 1 ו-2 משתמשים במודולים המובנים (`grow:CreatePaymentLink`, `grow:getPaymentLinkInfo`) עם חיבור מסוג `account:grow,grow3`. אין בהם מזהי API. לכן: **אין צורך ב-apiKey מאיתנו**, ומספיק חשבון Grow הקיים. |
+| **עצמאי** | יצירת חיבור `Grow` (OTP לטלפון שלך). אחר כך, הרצה חד-פעמית (Run once) של תרחיש Create של Production, שיוצרת קישור חי **בלי לשלם בו**. אם שתי הפעולות מצליחות, החשבון פתוח ל-Make ואין צורך באישור נוסף. **לא בוצע**, לפי הנחייתך. |
+| **לא ודאי** | (1) אם Grow חוסם Create Payment Link בחשבון חי שלא עבר review. נבדק בצעד הקודם, בלי פנייה. (2) שם המארח של דף התשלום החי. נקרא מה-`url` שמוחזר בהרצה הזו, ונכנס ל-`MAKE_PAYMENT_CHECKOUT_HOSTS`. |
+| **🔍 בממשק Grow** | באיזו מערכת החשבון: grow.website (החדשה) או meshulam.co.il/business (הישנה). ב-[payment-links-guides](https://grow.business/payment-links-guides/) כתוב שב-31.12.2026 יפסיקו לפעול עמודי מכירה שהוקמו במערכת הישנה. קישורי ה-Sandbox שלנו על `sandbox.grow.link`, ככל הנראה המערכת החדשה, אבל צריך לוודא שגם החשבון החי שם. |
+| **תמיכה** | רק אם החיבור או יצירת הקישור נכשלים. התיעוד עצמו מפנה לתמיכה רק במקרה הזה. |
+| **השקה** | **חוסם:** חיבור עובד ושם המארח החי (ח3). **בדיקה:** המערכת הישנה מול החדשה. אם החשבון בישנה, זה חוסם עד ההעברה. |
+
+### 19.2 Approve Transaction (תרחיש 3)
+
+**תיעוד:**
+- [Make](https://developers.grow.business/docs/grow-app-for-make): קיים מודול מובנה `Approve Transaction`, שמאשר שההתראה התקבלה. הוא נשלח "after receiving a transaction status update through the Notify URL Webhook". העסקה מעובדת גם בלי אישור, אבל בלעדיו "Grow may continue sending additional notifications", בהפרשים של כ-10, 20 ו-30 דקות.
+- [Live environment](https://developers.grow.business/reference/live-environment): בעסקה רגילה חובה לשלוח ApproveTransaction אחרי ההתראה. בעסקת J4/J5 לא שולחים. אצלנו `chargeType=1` (חיוב רגיל), ולכן שולחים.
+- [Callback](https://developers.grow.business/reference/payment-request-callback): "The transaction will be processed even if the ApproveTransaction request is not executed or fails".
+- הפרמטרים של המודול המובנה לא מתועדים. הם גלויים רק בממשק Make (🔍).
+
+**מה נמצא בתרחיש 3 (`make/3-grow-approve-transaction.blueprint.json`): לא תואם את מסלול Make.**
+1. התרחיש משתמש במודול HTTP עם `pageCode` (`PASTE_GROW_PAGE_CODE`). במסלול Make אין לנו pageCode, ולפי התיעוד גם אין צורך בו. צריך לבנות אותו מחדש עם המודול המובנה על החיבור הקיים.
+2. כתובת ה-Sandbox (`sandbox.meshulam.co.il`) כתובה בו ישירות. במודול המובנה, הסביבה נקבעת לפי החיבור.
+3. התרחיש מעביר את כל נתוני ההתראה, כולל שם, טלפון, מייל וספרות כרטיס. המודול המובנה צריך ככל הנראה רק מזהי עסקה. 🔍 לבדוק אילו שדות הוא מבקש, ולהעביר רק אותם.
+4. `maxErrors: 3`: במודול המובנה, שגיאה של Grow זורקת חריגה. אחרי כמה שגיאות רצופות Make עלול לכבות תרחיש מיידי. צריך להוסיף Error handler (Resume) שמחזיר 502.
+
+**מה נמצא באתר (`make-provider.ts`, `parseWebhook` → `approveBestEffort`):**
+- ✔ הזיכוי לא תלוי באישור. כשל באישור נבלע, ואין לו השפעה על הזיכוי (נבדק ב-`make-provider.notify.test.ts`).
+- ✔ אישור מוצלח נרשם פעם אחת לכל עסקה (`make-approved:<transactionId>`). אישור שנכשל ינוסה שוב בהתראה הבאה.
+- ✔ Webhook כפול: כל משלוח מאמת מחדש מול Grow, והזיכוי חד-פעמי (`HoursPackage.paymentId` ייחודי, תוצאה `ALREADY_ACTIVATED`).
+- ⚠ **תזמון:** האישור נשלח **לפני** האימות והזיכוי (בתוך `parseWebhook`, לפני `finalizePayment`). אם האימות נכשל זמנית (503), Grow כבר קיבל אישור ועלול להפסיק לשלוח התראות. הזיכוי יגיע מדף החזרה או מה-Cron (כל 15 דקות), כך שאין אובדן. אבל רשת הביטחון של ההתראות החוזרות הולכת לאיבוד. הסדר הנכון: אימות ← זיכוי (או `ALREADY_ACTIVATED`, או חריגה שנרשמה) ← אישור.
+- ⚠ האישור נשלח בתוך הבקשה של Grow ומחכה ל-Make (timeout של עד 20 שניות בתרחיש). כך התשובה ל-Grow מתעכבת. עדיף לשלוח אחרי התשובה (`after()` של Next).
+- שני התיקונים הם שינוי קוד, ו**לא בוצעו**. התרחיש אופציונלי ואינו חוסם השקה.
+
+**תוכנית בדיקה ב-Sandbox (בכל שלב שמשנה Make או Render נדרש אישורך):**
+
+| # | בדיקה | הכנה | צפוי | איפה מאמתים |
+|---|---|---|---|---|
+| A0 | בסיס, בלי אישור | המצב הנוכחי ב-Staging | רכישה אחת: התראה ראשונה ועוד כ-3 משלוחים חוזרים בתוך כ-70 דקות. כרטיסייה אחת | יומן Render: `notify make-grow` עם `PACKAGE_ACTIVATED`, ואחריו `ALREADY_ACTIVATED`. מונים את השורות |
+| A1 | 🔍 שדות המודול | פתיחת המודול `Approve Transaction` בתרחיש **חדש** (לא שמור, בלי הפעלה) | רשימת השדות הנדרשים. משווים מול שדות ההתראה (`transactionId`, `transactionToken`, `transactionTypeId`, `sum`, `asmachta`, `paymentLinkProcessId`...) | ממשק Make |
+| A2 | תרחיש 3 חדש | **⛔ אישור:** תרחיש `Grow Sandbox - Approve Transaction v2`: Webhook ← Approve Transaction (חיבור Sandbox) ← תשובה `{"status":"1"}`, ו-Error handler ← 502. ב-Render Staging: `MAKE_APPROVE_WEBHOOK_URL/KEY` | — | — |
+| A3 | אישור מוצלח | רכישת Sandbox אחת | הרצה אחת בתרחיש 3 עם תשובה תקינה מ-Grow. **התראה אחת בלבד** בתוך 70 דקות (אם יש משלוחים חוזרים, האישור לא עוצר אותם, וזה ממצא). כרטיסייה אחת | Make History, יומן Render |
+| A4 | כשל באישור | **⛔ אישור:** כיבוי זמני של תרחיש 3 (או מפתח שגוי), ואז רכישה | הכרטיסייה מזוכה כרגיל. Grow שולח שוב. בכל משלוח האתר מנסה לאשר שוב. אחרי הדלקה מחדש: אישור אחד ועצירת המשלוחים | יומן Render, Make History |
+| A5 | Webhook כפול | סימולציה: `updateMyUrl` של Grow ([Testing](https://developers.grow.business/reference/testing-environment)), או שליחה חוזרת של אותה התראה | `ALREADY_ACTIVATED`, בלי אישור נוסף לאותה עסקה | יומן, `HoursPackage` |
+| A6 | אחרי תיקון התזמון (אם יאושר) | אותן A3 ו-A4 | האישור נשלח רק אחרי `PACKAGE_ACTIVATED` או `ALREADY_ACTIVATED` | יומן |
+
+### 19.3 מע"מ וקבלות
+
+| | |
+|---|---|
+| **תיעוד** | [Create Payment Link](https://developers.grow.business/reference/create-payment-link): `vatType=1` מע"מ רגיל, `vatType=3` פטור. המודול ב-Make מציע בדיוק את זה (`Regular VAT`=1, `VAT Exempt`=3, אומת בייצוא התרחיש). ב-[Make](https://developers.grow.business/docs/grow-app-for-make): חשבון ה-Sandbox מוגדר עם מע"מ, והתנהגות פטור נבדקת רק ב-Production. [automated-invoices-faq](https://grow.business/automated-invoices-faq/): המסמך נשלח ללקוח במייל או ב-SMS בסיום התשלום, וסוג המסמך "נקבע מראש בהגדרות המסמכים". [israel-invoices-faq](https://grow.business/israel-invoices-faq/): עוסק פטור מוציא קבלות בלבד. |
+| **קישור לקבלה** | ב-callback של notifyUrl אין קישור למסמך. למודול יש שדה `Invoice Notify URL`. ב-[Webhooks](https://developers.grow.business/docs/webhooks), התראת "Invoice creation" כוללת `invoiceNumber` ו-`invoiceUrl`, אבל הפעלת Webhooks ברמת החשבון דורשת פנייה לתמיכה. `invoiceNotifyUrl` לכל קישור **לא** דורש פנייה. האתר לא צריך את הקישור להשקה. |
+| **מייל** | ב-API שדה המייל רשות. המסמך נשלח במייל **או ב-SMS**, ולכן ככל הנראה הטלפון מספיק. לא כתוב במפורש. |
+| **שם על הקבלה** | לא מתועד מה מופיע כש"שם לחשבונית" ריק. |
+| **🔍 בממשק Grow** | הגדרות מסמכים: סוג העוסק (פטור), סוג המסמך האוטומטי (קבלה), האם ההפקה האוטומטית פעילה לקישורי תשלום, ערוץ השליחה (מייל או SMS). בעסקת Sandbox קיימת: האם נוצר מסמך ומה השם עליו. |
+| **עצמאי** | הכול, חוץ מהתנהגות הפטור עצמה. היא נבדקת ברכישה האמיתית הראשונה (שלב 4, צעד 23), שגם ממילא מוחזרת. |
+| **השקה** | **חוסם:** `vatType=3` בתרחיש Production, והגדרת המסמכים בחשבון החי (קבלה, הפקה אוטומטית). **לא חוסם:** קישור לקבלה באתר. |
+
+### 19.4 מסך "שדות נוספים"
+
+| | |
+|---|---|
+| **תיעוד** | API: `pageFieldSettings[invoiceName][isRequired]` ו-`[invoiceLicenseNumber][isRequired]` מקבלים ערך בוליאני. "If set to false (or 0), the field remains optional". אין פרמטר הסתרה. התיעוד לא אומר מה קורה כשלא שולחים את הפרמטר כלל. ב-Make: required או optional, "Depends on configuration". |
+| **בפועל (ייצוא התרחיש)** | בשני השדות `enum [1, 0]`, **בלי `required`**. כלומר במודול אפשר לשלוח 0 (המצב היום), 1, או **לא להגדיר את השדה בכלל**. אולי במצב האחרון Grow לא מציג אותם. לא נבדק. |
+| **שלוש האפשרויות** | (א) `0`: נבדק ב-Staging, השדות מופיעים כרשות. (ב) "להשאיר ריק" במודול = (ג) לא לשלוח: ב-Make שדה select שלא נבחר לא נשלח, כך שזו אותה אפשרות. לא נבדק. |
+| **🔍 בממשק Grow** | הגדרות קישורי תשלום ו"הגדרות מתקדמות" ([payment-links-advanced-settings](https://grow.business/payment-links-advanced-settings/)): שם מתועדת רק **הוספה** של שדות. לבדוק אם השדות הקבועים (שם לחשבונית, ת.ז.) ניתנים לכיבוי, וגם בהגדרות המסמכים. |
+| **עצמאי** | ניסוי ב-Sandbox: **⛔ אישור:** שכפול תרחיש 1 לתרחיש ניסוי עם Webhook משלו (לא הפעיל), בלי להגדיר את שני השדות, והרצה ידנית (Run once) עם נתוני בדיקה. פותחים את הקישור שנוצר ובודקים אם המסך מופיע. **לא משלמים.** |
+| **תמיכה** | רק אם הניסוי וגם הגדרות הממשק לא מסירים את המסך. |
+| **השקה** | **לא חוסם.** השדות רשות, האתר לא שולח ת.ז., והלקוח יכול לדלג. שיפור חוויה בלבד. |
+
+### 19.5 sendingMode
+
+- **תיעוד:** ב-API: `1=SMS`, `2=Mail`. בלי ערך = בלי שליחה, ואז `messageText` לא נדרש. ב-Make: `sms`, `mail`, `none`, ו-"none" יוצר קישור בלי שליחה.
+- **בפועל:** בייצוא התרחיש `sendingMode: 3`, ובמטא-דאטה של המודול הערך `3` מסומן `"label": "none"` (`enum [1,2,3]`). **אומת: 3 = None.**
+- **🔍 עצמאי:** האם הטלפון ששימש ברכישות ה-Staging קיבל SMS או מייל עם הקישור. צפוי: לא (חוץ מהקבלה אחרי התשלום, שהיא נפרדת).
+- **השקה:** לא חוסם. ההגדרה כבר נכונה.
+
+### 19.6 ביטול ותוקף של קישורים
+
+| שאלה | תיעוד | עוד |
+|---|---|---|
+| עריכה ב-Make | "Existing payment links cannot be edited directly through Make", ועדכון נעשה בממשק Grow ([Make](https://developers.grow.business/docs/grow-app-for-make)) | אין מודול Update או Deactivate |
+| השבתה | ב-[guidelines](https://grow.business/guidelines/): קישור במצב "לא פעיל" כשהוא הושבת ידנית, כשקישור חד-פעמי שולם, או כש"פג תוקפו המוגדר". **כלומר: השבתה ידנית ותוקף קיימים בממשק.** איך בדיוק: 🔍 | — |
+| רשימת קישורים פתוחים | לשונית Payment Links, עם סטטוס "שולם" או "פתוח" ([guidelines](https://grow.business/guidelines/), [online-payment-link](https://grow.business/online-payment-link/)) | 🔍 סינון לפי פתוח |
+| ייצוא | עסקאות ומסמכים: כן, עם סינון ([guidelines](https://grow.business/guidelines/)). קישורים: לא נמצא | 🔍 כפתור ייצוא בלשונית הקישורים |
+| API | אין endpoint מתועד להשבתה, תוקף, עדכון או רשימה. ב-Create, `isActive` מוסתר במודול וקבוע 1. אין פרמטר תוקף | — |
+| getPaymentLinkInfo | הבקשה מתועדת. **תשובה לא מתועדת** (סכמה ריקה) | 🔍 ב-Make History של תרחיש 2: פלט המודול. לבדוק אם יש שדה סטטוס, פעיל או תוקף מעבר למערך העסקאות |
+
+**השקה:** לא חוסם. ההתאמה החודשית (סעיף 10) נשענת על ייצוא העסקאות, שקיים. השבתה ידנית בממשק היא שיפור.
+
+### 19.7 מה אפשר לדמות ב-Sandbox
+
+| בדיקה | אפשרי? | איך |
+|---|---|---|
+| דחייה בתשלום אחד | **לא מתועד.** כרטיס `4580458045804580` מתועד לכשל רק בעסקה **בכמה תשלומים**, ואצלנו `paymentsPaymentNum=1` | אפשר לנסות תוקף או CVV שגויים, בלי ודאות. האתר מכוסה בבדיקות יחידה (statusCode 9 לא סוגר רכישה) |
+| התראה בלי אישור ועם אישור | כן | A0 ו-A3 ב-19.2. גם `updateMyUrl` מדמה callback |
+| מסמך חשבונאי | לא ודאי | 🔍 בעסקאות ה-Sandbox הקיימות בממשק Grow. אם צריך: `invoiceNotifyUrl` בתרחיש הניסוי (⛔ אישור). פטור ממע"מ: רק ב-Production |
+| קישור בלי הודעה ללקוח | כן, כבר קורה | 🔍 לבדוק בטלפון הבדיקה |
+| הסרת המסך | כן | תרחיש הניסוי ב-19.4 (⛔ אישור) |
+
+**אזהרה מהתיעוד:** ב-Sandbox, Bit, Apple Pay ו-Google Pay מחייבים **כסף אמיתי**. בבדיקות משלמים רק בכרטיסי הבדיקה:
+`4580000000000000`, `4580111111111121`, `4580458045804580`.
+
+### 19.8 שינויים ב-Make שמחכים לאישורך (לא בוצעו)
+
+1. **תרחיש ניסוי** (שכפול של תרחיש 1, Webhook חדש, לא מחובר לאתר): בלי `invoiceName` ו-`invoiceLicenseNumber`, ועם `invoiceNotifyUrl` שמפנה ל-Webhook ניסוי ב-Make. מריצים ידנית ולא משלמים. התרחיש הפעיל לא משתנה.
+2. **Approve Transaction v2** ב-Sandbox, עם המודול המובנה (A2), ומשתני `MAKE_APPROVE_*` ב-Render Staging.
+3. (קוד, אחרי ההשקה או לפניה, לבחירתך) העברת האישור אחרי האימות והזיכוי, ושליחתו אחרי התשובה ל-Grow.
+
+### 19.9 שאלות שבאמת צריך להפנות ל-Grow
+
+**כרגע אין שאלה שחובה לשלוח מראש.** כל השאר נענה בתיעוד או נבדק עצמאית (19.1–19.7). נשארות רק שאלות מותנות:
+
+1. **רק אם** יצירת חיבור `Grow` או קישור חי ב-Make נכשלת: "מה נדרש כדי להפעיל את מודולי Make (Create Payment Link, Get Payment Link Info) בחשבון החי?"
+2. **רק אם** בניסוי ב-Sandbox השדות לא הוסרו, וגם אין הגדרה בממשק: "איך מסירים לגמרי את מסך השדות הנוספים (שם לחשבונית, ת.ז.) בקישור שנוצר ב-API או ב-Make, לעוסק פטור?"
+3. **רק אם** בממשק החשבון החי נמצא במערכת הישנה: "מתי החשבון יועבר למערכת החדשה, והאם קישורים שנוצרים ב-API יפסיקו לפעול ב-31.12.2026?"
+
+**לא צריך לשאול** (התשובות כבר ידועות): userId, pageCode ו-apiKey במסלול Make; ערך ה-vatType לפטור; sendingMode=None; Approve Transaction וההתראות החוזרות; עריכת קישורים; ייצוא עסקאות; כתובות הסביבות; הפקת קבלה אוטומטית.
