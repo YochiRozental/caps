@@ -454,6 +454,12 @@ function BuyTab({
   /** האם קישור התשלום של הרכישה הפתוחה ידוע (אחרת: הבקשה ל-Make נשלחה בלי תשובה, בבירור) */
   const [linkKnown, setLinkKnown] = useState(true);
   const [restartOpen, setRestartOpen] = useState(false);
+  /** עד מתי מותרות בדיקות אוטומטיות מול השרת (חיסכון בפעולות Make) */
+  const pollUntilRef = useRef(0);
+  /** הכרטיסייה שתיפתח אחרי ההתחלה מחדש (ברירת מחדל: הכרטיסייה של הרכישה הפתוחה). הבחירה אינה משנה את הרכישה הקיימת */
+  const [restartHours, setRestartHours] = useState<number | null>(null);
+  /** כרטיסיות רגילות שאפשר לעבור אליהן בהתחלה מחדש (רק מה שהשרת הציע לרכישה) */
+  const switchOptions = packages.filter((p) => !p.workshop);
 
   const closeModal = useCallback(() => {
     openKeyRef.current = null;
@@ -539,7 +545,6 @@ function BuyTab({
   }, [loadOpen]);
 
   // בדיקות אוטומטיות מול השרת רק לזמן מוגבל אחרי טעינה/פעולה (חיסכון בפעולות Make). אחר כך - "בדיקת סטטוס" ידנית
-  const pollUntilRef = useRef(0);
   useEffect(() => {
     if (!purchase) return;
     const id = window.setInterval(() => {
@@ -710,11 +715,14 @@ function BuyTab({
 
   /**
    * התחלת רכישה מחדש: השרת מאמת מול Grow שהרכישה הפתוחה לא שולמה, ורק אז מסמן אותה "הוחלפה". כשל זמני או מצב לא
-   * ידוע - לא מתחילים מחדש (כדי לא לגרום לתשלום כפול). אחרי החלפה נפתחת מיד רכישה חדשה לאותה כרטיסייה.
+   * ידוע - לא מתחילים מחדש (כדי לא לגרום לתשלום כפול). אחרי החלפה נפתחת מיד רכישה חדשה לכרטיסייה שנבחרה בחלונית
+   * (אותה כרטיסייה, או החלפה ל-5/10/20 שעות). המחיר והשעות של הרכישה החדשה נקבעים בשרת; תשלום מאוחר בקישור הקודם
+   * מפעיל את הכרטיסייה הקודמת בלבד (לפי הסכום והשעות שנקבעו לה), ולעולם לא את הכרטיסייה החדשה.
    */
   async function restart() {
     if (!purchase) return;
     const previous = purchase;
+    const targetHours = restartHours ?? previous.hours;
     await run(async () => {
       const res = await api<{ restarted?: boolean; outcome?: string }>(`/api/payments/packages/${previous.paymentId}/restart`, { body: {} });
       setRestartOpen(false);
@@ -742,7 +750,7 @@ function BuyTab({
       savePurchase(null);
       setPurchase(null);
       setMessage(null);
-      const offer = packages.find((p) => p.hours === previous.hours && !p.workshop) ?? packages.find((p) => p.hours === previous.hours);
+      const offer = switchOptions.find((p) => p.hours === targetHours) ?? switchOptions.find((p) => p.hours === previous.hours);
       if (offer) buy(offer);
     });
   }
@@ -826,8 +834,17 @@ function BuyTab({
               בדיקת סטטוס התשלום
             </button>
           </div>
-          <button type="button" className="text-sm font-semibold text-stone-500 underline underline-offset-2 hover:text-stone-700" onClick={() => setRestartOpen(true)} disabled={busy}>
-            התחלת רכישה מחדש
+          <button
+            type="button"
+            className="text-sm font-semibold text-stone-500 underline underline-offset-2 hover:text-stone-700"
+            onClick={() => {
+              setRestartHours(purchase.hours);
+              setRestartOpen(true);
+            }}
+            disabled={busy}
+            data-testid="open-restart"
+          >
+            התחלה מחדש או החלפת כרטיסייה
           </button>
         </section>
       )}
@@ -836,13 +853,48 @@ function BuyTab({
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 p-4" role="presentation">
           <div role="dialog" aria-modal="true" aria-labelledby="restart-title" className="card w-full max-w-md p-6 space-y-4">
             <h2 id="restart-title" className="font-display text-xl font-bold text-stone-900">
-              התחלת רכישה מחדש
+              התחלה מחדש או החלפת כרטיסייה
             </h2>
+            {switchOptions.length > 1 && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold text-stone-700 mb-1">איזו כרטיסייה לרכוש?</legend>
+                {switchOptions.map((p) => {
+                  const price = p.priceAgorot - (p.trialDiscountAgorot ?? 0);
+                  const selected = (restartHours ?? purchase.hours) === p.hours;
+                  return (
+                    <label
+                      key={p.hours}
+                      className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm ring-1 cursor-pointer ${
+                        selected ? "bg-brand-50 ring-brand-300" : "bg-white ring-cream-200 hover:ring-stone-300"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="restart-card"
+                          value={p.hours}
+                          checked={selected}
+                          onChange={() => setRestartHours(p.hours)}
+                          disabled={busy}
+                          data-testid={`restart-card-${p.hours}`}
+                        />
+                        <span className="font-semibold text-stone-800">כרטיסיית {p.hours} שעות</span>
+                        {p.hours === purchase.hours && <span className="text-xs text-stone-500">(הנוכחית)</span>}
+                      </span>
+                      <span className="tabular-nums font-semibold text-brand-700">{shekel(price)}</span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
             <ul className="text-sm text-stone-600 space-y-2 list-disc pr-5">
-              <li>לפני שנתחיל מחדש נבדוק מול חברת הסליקה אם הרכישה הקודמת כבר שולמה. אם כן - הכרטיסייה תתווסף לחשבונך.</li>
+              <li>
+                לפני שנתחיל מחדש נבדוק מול חברת הסליקה אם הרכישה הקודמת (כרטיסיית {purchase.hours} שעות) כבר שולמה. אם כן - היא תתווסף
+                לחשבונך, ולא תיפתח רכישה חדשה.
+              </li>
               <li>
                 <strong>קישור התשלום הקודם עשוי להישאר פעיל.</strong> אם כבר שילמת בו, אל תשלם שוב. אם בכל זאת יתקבל בו תשלום, הכרטיסייה
-                תופעל עבורך.
+                תופעל עבורך: כרטיסיית {purchase.hours} השעות שעליה שילמת, ולא הכרטיסייה החדשה.
               </li>
               <li>אם הבדיקה לא תצליח כרגע, הרכישה הקודמת תישאר פתוחה כדי למנוע חיוב כפול.</li>
             </ul>
@@ -860,7 +912,7 @@ function BuyTab({
 
       <LegalPolicyNotice kind="packagePurchase" />
 
-      {[false, true].map((workshop) => (
+      {[false, true].filter((workshop) => packages.some((p) => p.workshop === workshop)).map((workshop) => (
         <section key={workshop ? "workshop" : "regular"}>
           <SectionTitle
             hint={

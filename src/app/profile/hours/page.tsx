@@ -35,7 +35,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
 
   const pricing = await getRegularPricing();
   const provider = getFlowProvider();
-  // מוצגות לרכישה רק כרטיסיות שבהיקף התשלום המקוון (בהשקה: כרטיסייה רגילה של 5 שעות). השרת אוכף שוב בכל רכישה
+  // מוצגות לרכישה רק כרטיסיות שבהיקף התשלום המקוון (כרטיסיות רגילות של 5/10/20 שעות). השרת אוכף שוב בכל רכישה
   const packages = [false, true].flatMap((workshop) =>
     packageOptionsFor(pricing, workshop).filter((p) => !provider || isOnlinePackageAllowed(provider, p.hours, workshop)).map((p) => ({
       ...p,
