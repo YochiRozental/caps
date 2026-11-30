@@ -80,6 +80,19 @@ export function HoursCenter({
     // מנקים את מזהה הרכישה מהכתובת, בלי טעינה מחדש
     window.history.replaceState(null, "", PURCHASE_START_PATH);
   }, []);
+  /** הודעת ההצלחה נסגרה: הפאנל יורד, נשארים בלשונית היתרה (המעודכנת), ומזהה הרכישה מוסר מהכתובת כדי שרענון לא יציג
+   *  את ההודעה שוב. replaceState בלבד: בלי טעינה מחדש ובלי רשומה חדשה בהיסטוריית הדפדפן */
+  const dismissReturn = useCallback(() => {
+    setReturnId(null);
+    setTab("balance");
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("purchase");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    } catch {
+      // כתובת לא תקינה: לא משנים דבר
+    }
+  }, []);
   const [balanceVersion, setBalanceVersion] = useState(0);
   const bump = useCallback(() => setBalanceVersion((v) => v + 1), []);
   const [recovered, setRecovered] = useState<string | null>(null);
@@ -121,9 +134,10 @@ export function HoursCenter({
 
   return (
     <div className="space-y-6">
-      {returnId && <PurchaseReturnPanel paymentId={returnId} onActivated={bump} onSettled={settleReturn} onBackToPurchase={backToPurchase} />}
+      {returnId && <PurchaseReturnPanel paymentId={returnId} onActivated={bump} onSettled={settleReturn} onBackToPurchase={backToPurchase} onDismiss={dismissReturn} />}
       {recovered && <Alert tone="success">{recovered}</Alert>}
-      <div role="tablist" aria-label="חבילות שעות" className="flex gap-2 overflow-x-auto pb-1">
+      {/* שלוש לשוניות ברוחב שווה שתמיד נכנסות במסך (בלי גלילה אופקית). במסך צר מאוד האייקון מוסתר והטקסט מוקטן */}
+      <div role="tablist" aria-label="חבילות שעות" className="grid grid-cols-3 gap-1.5 sm:gap-2 sm:flex">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -131,10 +145,10 @@ export function HoursCenter({
             aria-selected={tab === t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`btn btn-sm shrink-0 ${tab === t.id ? "btn-primary" : "btn-secondary"}`}
+            className={`btn btn-sm w-full min-w-0 px-2! sm:w-auto sm:px-3.5! ${tab === t.id ? "btn-primary" : "btn-secondary"}`}
           >
-            <Icon name={t.icon} className="w-4 h-4" />
-            {t.label}
+            <Icon name={t.icon} className="hidden min-[400px]:block w-4 h-4 shrink-0" />
+            <span className="truncate">{t.label}</span>
           </button>
         ))}
       </div>

@@ -19,11 +19,16 @@ import {
  * כל מצב מוצג לפי תשובת השרת מ-GET /api/payments/[id], שמאמת מול Grow ומזכה פעם אחת בלבד, ונגיש לבעל התשלום
  * בלבד (לאחר - 404). הצלחה מוצגת רק כשהשרת החזיר שהחבילה הופעלה בפועל. PENDING לעולם אינו מוצג ככישלון.
  */
+/** כמה זמן הודעת ההצלחה מוצגת, ומשך אנימציית ההיעלמות */
+export const SUCCESS_VISIBLE_MS = 8000;
+const SUCCESS_FADE_MS = 500;
+
 export function PurchaseReturnPanel({
   paymentId,
   onActivated,
   onSettled,
   onBackToPurchase,
+  onDismiss,
 }: {
   paymentId: string;
   /** החבילה הופעלה: רענון היתרה בעמוד */
@@ -31,16 +36,32 @@ export function PurchaseReturnPanel({
   /** הגענו למצב סופי (הצלחה/כישלון/בדיקה): אפשר לשחרר את נעילת הרכישה */
   onSettled: () => void;
   onBackToPurchase: () => void;
+  /** הודעת ההצלחה נסגרה (אוטומטית או ב-X): ההורה מסיר את הפאנל ואת מזהה הרכישה מהכתובת */
+  onDismiss: () => void;
 }) {
   const [state, setState] = useState<ReturnPanelState>("verifying");
   const [hours, setHours] = useState<number | null>(null);
   const [balanceMinutes, setBalanceMinutes] = useState<number | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [round, setRound] = useState(0);
-  const cbRef = useRef({ onActivated, onSettled });
+  /** היעלמות הדרגתית של הודעת ההצלחה לפני ההסרה */
+  const [fading, setFading] = useState(false);
+  const cbRef = useRef({ onActivated, onSettled, onDismiss });
   useEffect(() => {
-    cbRef.current = { onActivated, onSettled };
+    cbRef.current = { onActivated, onSettled, onDismiss };
   });
+
+  const dismiss = useCallback(() => {
+    setFading(true);
+    window.setTimeout(() => cbRef.current.onDismiss(), SUCCESS_FADE_MS);
+  }, []);
+
+  // רק אחרי הצלחה מאומתת מהשרת: ההודעה נעלמת מעצמה אחרי 8 שניות. הודעות המתנה/כישלון לעולם לא נעלמות מעצמן
+  useEffect(() => {
+    if (state !== "activated") return;
+    const id = window.setTimeout(dismiss, SUCCESS_VISIBLE_MS);
+    return () => window.clearTimeout(id);
+  }, [state, dismiss]);
 
   useEffect(() => {
     let stopped = false;
@@ -94,7 +115,24 @@ export function PurchaseReturnPanel({
   }, []);
 
   return (
-    <section className="card p-6 sm:p-8 text-center space-y-4" role="status" aria-live="polite" data-testid="purchase-return" data-state={state}>
+    <section
+      className={`card relative p-6 sm:p-8 text-center space-y-4 motion-safe:transition-opacity motion-safe:duration-500 ${fading ? "opacity-0" : "opacity-100"}`}
+      role="status"
+      aria-live="polite"
+      data-testid="purchase-return"
+      data-state={state}
+    >
+      {state === "activated" && (
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="סגירת ההודעה"
+          className="absolute top-3 left-3 w-9 h-9 rounded-full flex items-center justify-center text-stone-400 hover:bg-cream-100 hover:text-stone-700"
+          data-testid="purchase-return-close"
+        >
+          <Icon name="x" className="w-5 h-5" />
+        </button>
+      )}
       {state === "verifying" && (
         <>
           <span className="mx-auto w-12 h-12 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
