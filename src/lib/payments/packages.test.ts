@@ -1576,6 +1576,52 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(await remaining(userA), 0);
   });
 
+  test("אישור לספק (approveTransaction) רק אחרי אימות וטיפול מוצלחים: לא בתשלום ממתין, לא בכשל אימות, כן אחרי הפעלה", async () => {
+    const acks: string[] = [];
+    let failVerify = false;
+    const acking = new Proxy(provider, {
+      get(target, key) {
+        if (key === "parseWebhook") {
+          return async (input: Parameters<PaymentProvider["parseWebhook"]>[0]) => {
+            const ev = await target.parseWebhook(input);
+            return { ...ev, acknowledge: async () => void acks.push(ev.eventId) };
+          };
+        }
+        if (key === "getPaymentStatus" && failVerify) return async () => { throw new Error("verify down"); };
+        const v = Reflect.get(target, key, target);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as PaymentProvider;
+    const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
+    const hook = (id: string) => provider.buildWebhook({ eventId: id, type: "payment.updated", providerPaymentId: started.providerPaymentId! });
+
+    // לפני תשלום: ממתין, בלי אישור
+    assert.equal((await svc.handlePaymentWebhook({ provider: acking, ...hook("ack_pending") })).finalize?.outcome, "PENDING");
+    assert.deepEqual(acks, []);
+    await provider.completeCheckout(started.providerPaymentId!, "success");
+    // אימות נכשל: שגיאה, בלי אישור, בלי זיכוי. האירוע נשאר לא-מעובד
+    failVerify = true;
+    await assert.rejects(() => svc.handlePaymentWebhook({ provider: acking, ...hook("ack_fail") }));
+    assert.deepEqual(acks, []);
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: started.paymentId } }), 0);
+    // ניסיון חוזר של אותה התראה אחרי שהאימות חזר: זיכוי ואז אישור
+    failVerify = false;
+    assert.equal((await svc.handlePaymentWebhook({ provider: acking, ...hook("ack_fail") })).finalize?.outcome, "PACKAGE_ACTIVATED");
+    assert.deepEqual(acks, ["ack_fail"]);
+    // התראה חוזרת: כבר זוכה, מאשרים שוב (מניעת כפילות האישור עצמו היא בספק), בלי זיכוי כפול
+    assert.equal((await svc.handlePaymentWebhook({ provider: acking, ...hook("ack_again") })).finalize?.outcome, "ALREADY_ACTIVATED");
+    assert.deepEqual(acks, ["ack_fail", "ack_again"]);
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: started.paymentId } }), 1);
+    // אירוע שכבר עובד: DUPLICATE, בלי אישור נוסף
+    assert.equal((await svc.handlePaymentWebhook({ provider: acking, ...hook("ack_again") })).outcome, "DUPLICATE");
+    assert.equal(acks.length, 2);
+  });
+
+  test("isWebhookHandled: רק תוצאות שהושלמו מאושרות לספק", () => {
+    for (const o of ["PACKAGE_ACTIVATED", "ALREADY_ACTIVATED", "PAYMENT_REVIEW", "CONFIRMED", "ALREADY_CONFIRMED"]) assert.equal(svc.isWebhookHandled(o), true, o);
+    for (const o of ["PENDING", "PAYMENT_FAILED", "PAYMENT_CANCELLED", "AMOUNT_MISMATCH"]) assert.equal(svc.isWebhookHandled(o), false, o);
+  });
+
   test("בדיקה 8: Webhook מאוחר - אחרי הפעלה מהדפדפן, לפני שהספק עודכן, ואחרי ההתאוששות - בלי זיכוי כפול ובלי אובדן", async () => {
     const recovery = await import("@/lib/payments/recovery");
     const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });

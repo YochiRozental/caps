@@ -86,6 +86,11 @@ export interface PaymentWebhookEvent {
   eventId: string;
   type: "payment.updated" | "refund.updated";
   providerPaymentId: string;
+  /**
+   * אישור קבלה לספק (Grow: approveTransaction). נקרא רק אחרי שהתשלום אומת וטופל בהצלחה (ראו handlePaymentWebhook),
+   * כדי שכל עוד הטיפול לא הושלם, הספק ימשיך לשלוח את ההתראה. best-effort: לא זורק, ואישור שנכשל ינוסה בהתראה הבאה
+   */
+  acknowledge?: () => Promise<void>;
 }
 
 export interface PaymentProvider {

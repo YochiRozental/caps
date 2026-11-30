@@ -977,7 +977,30 @@ export async function handlePaymentWebhook(params: {
 
   const finalize = await finalizePayment({ paymentId: payment.id, provider, now, recheck: true });
   await markProcessed();
+  // אישור לספק רק אחרי אימות וטיפול שהושלמו. בכל מצב אחר (ממתין, שגיאה, 503) לא מאשרים, והספק ישלח שוב
+  if (event.acknowledge && isWebhookHandled(finalize.outcome)) {
+    try {
+      await event.acknowledge();
+    } catch {
+      // best-effort: הטיפול כבר הושלם; אישור שנכשל ינוסה בהתראה הבאה
+    }
+  }
   return { outcome: "PROCESSED", finalize };
+}
+
+/**
+ * תוצאות שבהן התשלום אומת והטיפול בו הושלם, ולכן מותר לאשר לספק שההתראה התקבלה: זוכה (או כבר זוכה), או תועד
+ * לבדיקה ידנית עם התראה למנהל. ממתין, נכשל, בוטל או אי-התאמת סכום אינם מאושרים, והספק ימשיך לשלוח
+ */
+const HANDLED_OUTCOMES: ReadonlySet<string> = new Set([
+  "PACKAGE_ACTIVATED",
+  "ALREADY_ACTIVATED",
+  "PAYMENT_REVIEW",
+  "CONFIRMED",
+  "ALREADY_CONFIRMED",
+]);
+export function isWebhookHandled(outcome: string): boolean {
+  return HANDLED_OUTCOMES.has(outcome);
 }
 
 // ───────────────────────────── הזמנת מנהל עם חוב ─────────────────────────────

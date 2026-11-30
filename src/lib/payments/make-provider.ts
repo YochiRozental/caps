@@ -701,8 +701,13 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
         `[payments] notify processId differs ref=${ref} stored=${record.processId} notify=${body.processId.slice(0, 32)} tx=${body.transactionId ? "present" : "absent"} fields=${Object.keys(body).sort().join(",").slice(0, 400)}`
       );
     }
-    await this.approveBestEffort(ref, body);
-    return { eventId: `notify:${ref}:${randomUUID()}`, type: "payment.updated", providerPaymentId: ref };
+    // האישור ל-Grow לא נשלח כאן: handlePaymentWebhook קורא לו רק אחרי אימות וטיפול מוצלחים
+    return {
+      eventId: `notify:${ref}:${randomUUID()}`,
+      type: "payment.updated",
+      providerPaymentId: ref,
+      acknowledge: () => this.approveBestEffort(ref, body),
+    };
   }
 
   /**

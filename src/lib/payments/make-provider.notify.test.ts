@@ -195,13 +195,24 @@ test("פענוח גוף ההתראה: JSON, טופס שטוח וטופס בסג�
   assert.deepEqual(flattenGrowNotifyBody(""), {});
 });
 
+test("approveTransaction דרך Make: parseWebhook לבדו לא מאשר; האישור נשלח רק דרך acknowledge", async () => {
+  const { p, calls } = setup({ approve: true });
+  await p.createPaymentRequest(PKG_REQ);
+  const query = queryOf(calls[0].body.notifyUrl);
+  const ev = await p.parseWebhook({ rawBody: "data[transactionId]=TX9", headers: {}, query });
+  assert.equal(calls.filter((c) => c.url === APPROVE_HOOK).length, 0, "לפני אימות וטיפול לא נשלח אישור");
+  assert.equal(typeof ev.acknowledge, "function");
+  await ev.acknowledge!();
+  assert.equal(calls.filter((c) => c.url === APPROVE_HOOK).length, 1);
+});
+
 test("approveTransaction דרך Make: נשלח פעם אחת עם נתוני ההתראה, וכשל בו לא חוסם", async () => {
   const { p, calls } = setup({ approve: true });
   await p.createPaymentRequest(PKG_REQ);
   const query = queryOf(calls[0].body.notifyUrl);
   const body = `data[transactionId]=TX9&data[processId]=777&data[sum]=500&data[asmachta]=123&data[customFields][cField1]=${query.ref}`;
-  await p.parseWebhook({ rawBody: body, headers: {}, query });
-  await p.parseWebhook({ rawBody: body, headers: {}, query });
+  await (await p.parseWebhook({ rawBody: body, headers: {}, query })).acknowledge!();
+  await (await p.parseWebhook({ rawBody: body, headers: {}, query })).acknowledge!();
   const approves = calls.filter((c) => c.url === APPROVE_HOOK);
   assert.equal(approves.length, 1, "אישור שהצליח לא נשלח שוב בהתראה חוזרת");
   assert.equal(approves[0].body.transactionId, "TX9");
@@ -213,17 +224,18 @@ test("approveTransaction דרך Make: נשלח פעם אחת עם נתוני ה�
   const q2 = queryOf(failing.calls[0].body.notifyUrl);
   const ev = await failing.p.parseWebhook({ rawBody: "data[transactionId]=TX9", headers: {}, query: q2 });
   assert.equal(ev.providerPaymentId, q2.ref);
-  await failing.p.parseWebhook({ rawBody: "data[transactionId]=TX9", headers: {}, query: q2 });
+  await ev.acknowledge!(); // לא זורק
+  await (await failing.p.parseWebhook({ rawBody: "data[transactionId]=TX9", headers: {}, query: q2 })).acknowledge!();
   assert.equal(failing.calls.filter((c) => c.url === APPROVE_HOOK).length, 2, "אישור שנכשל ינוסה שוב בהתראה הבאה");
 });
 
 test("בלי תרחיש אישור או בלי transactionId - אין פנייה לאישור", async () => {
   const { p, calls } = setup();
   await p.createPaymentRequest(PKG_REQ);
-  await p.parseWebhook({ rawBody: "data[transactionId]=TX9", headers: {}, query: queryOf(calls[0].body.notifyUrl) });
+  await (await p.parseWebhook({ rawBody: "data[transactionId]=TX9", headers: {}, query: queryOf(calls[0].body.notifyUrl) })).acknowledge!();
   const withApprove = setup({ approve: true });
   await withApprove.p.createPaymentRequest(PKG_REQ);
-  await withApprove.p.parseWebhook({ rawBody: "", headers: {}, query: queryOf(withApprove.calls[0].body.notifyUrl) });
+  await (await withApprove.p.parseWebhook({ rawBody: "", headers: {}, query: queryOf(withApprove.calls[0].body.notifyUrl) })).acknowledge!();
   assert.equal(calls.filter((c) => c.url === APPROVE_HOOK).length + withApprove.calls.filter((c) => c.url === APPROVE_HOOK).length, 0);
 });
 
