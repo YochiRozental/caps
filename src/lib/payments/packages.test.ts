@@ -1527,6 +1527,45 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(run3.outcomes.PACKAGE_ACTIVATED ?? 0, 0);
   });
 
+  test("הרצה ידנית של מנגנון ההתאוששות כמו נתיב ה-Cron: הרצה מקבילה נחסמת, זיכוי חד-פעמי, והתראות שלא נשלחו מנוסות שוב פעם אחת", async () => {
+    const recovery = await import("@/lib/payments/recovery");
+    const { handleStalePendingPayments } = await import("@/lib/payments/stale-pending");
+    const { retryPendingOpsAlerts } = await import("@/lib/payments/ops-alerts");
+    const { acquireCronRun, finishCronRun } = await import("@/lib/cron-lock");
+    await prisma.cronRun.deleteMany({ where: { job: "payment-recovery-test" } });
+    const c = controllable(provider);
+    // קישור שהוחלף ושולם בלי Webhook, ורכישה נטושה
+    const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    c.status.set(a.providerPaymentId!, "PENDING");
+    await pkgs.restartPackagePurchase({ userId: userA, paymentId: a.paymentId, provider: c.p });
+    const abandoned = await pkgs.startPackagePurchase({ userId: userB, hours: 5, clientKey: nextKey(), provider: c.p });
+    await prisma.payment.updateMany({ where: { id: { in: [a.paymentId, abandoned.paymentId] } }, data: { createdAt: new Date(Date.now() - 30 * 60_000) } });
+    c.status.set(a.providerPaymentId!, "SUCCEEDED");
+
+    const now = new Date();
+    const runs = await Promise.all([1, 2].map(() => acquireCronRun(prisma, { job: "payment-recovery-test", period: "2026-12", trigger: "cron", now })));
+    assert.equal(runs.filter(Boolean).length, 1, "רק ריצה אחת בכל רגע");
+    const run = runs.find(Boolean)!;
+    const summary = await recovery.runPaymentRecovery({ provider: c.p, now });
+    const stale = await handleStalePendingPayments({ provider: c.p, now });
+    const sent: string[] = [];
+    const alertsRetried = await retryPendingOpsAlerts({ now: new Date(now.getTime() + 11 * 60_000), send: async (x) => void sent.push(x.subject) });
+    await finishCronRun(prisma, run.id, "SUCCEEDED", { ...summary, stale, alertsRetried });
+
+    assert.equal(summary.outcomes.PACKAGE_ACTIVATED, 1);
+    assert.equal((await payOf(a.paymentId)).status, "SUCCEEDED");
+    assert.equal((await payOf(abandoned.paymentId)).status, "PENDING");
+    // ההתראה על הקישור שהוחלף נוצרה בהפעלה (אין SMTP), ונשלחה פעם אחת בניסיון החוזר
+    assert.equal(alertsRetried, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(await retryPendingOpsAlerts({ now: new Date(now.getTime() + 60 * 60_000), send: async (x) => void sent.push(x.subject) }), 0);
+    // ריצה חוזרת: אין זיכוי נוסף ואין פנייה לספק (השהיה)
+    const again = await recovery.runPaymentRecovery({ provider: c.p });
+    assert.equal(again.checked, 0);
+    assert.equal(await prisma.hoursPackage.count({ where: { paymentId: a.paymentId } }), 1);
+    await prisma.cronRun.deleteMany({ where: { job: "payment-recovery-test" } });
+  });
+
   test("בדיקה 4: תשלום שנדחה - אין זיכוי; דחייה (קוד 9) משאירה ממתין, כישלון מפורש = PAYMENT_FAILED", async () => {
     const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider });
     const declined = scripted(provider, new Map([[started.providerPaymentId!, { status: "PENDING" as const, amountAgorot: 30000 }]]));
