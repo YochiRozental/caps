@@ -10,8 +10,8 @@ import { jerusalemWallInstant } from "@/lib/jerusalem-time";
 
 export const SHIFT_PERIOD_MONTHS = 3;
 
-/** כמה ימים קדימה מותר לבחור תאריך התחלה. שמרני בכוונה: לא נועלים חדרים לחודשים מראש */
-export const MAX_START_AHEAD_DAYS = 31;
+/** כמה חודשים קלנדריים קדימה מותר לבחור תאריך התחלה (חצי שנה מהיום). חל על המפגש הראשון בלבד */
+export const MAX_START_AHEAD_MONTHS = 6;
 
 /** ימי שבוע ששייכים למשמרת: ראשון עד שישי. שבת סגורה */
 export const SHIFT_WEEKDAYS = [0, 1, 2, 3, 4, 5] as const;
@@ -142,10 +142,15 @@ export function occurrencePriceAgorot(monthlyPriceAgorot: number, startIso: stri
   return count === 0 ? 0 : Math.round(monthlyPriceAgorot / count);
 }
 
+/** התאריך האחרון שמותר לבחור כתאריך התחלה: חצי שנה קלנדרית מהיום (31.8 -> 28.2) */
+export function maxStartDate(todayIso: string): string {
+  return addMonthsClamped(todayIso, MAX_START_AHEAD_MONTHS);
+}
+
 /** תאריך התחלה תקין: פורמט, לא בעבר (לפי היום בירושלים), ולא רחוק מדי קדימה. מחזיר הודעת שגיאה או null */
 export function validateStartDate(startIso: string, todayIso: string): string | null {
   if (!parseIso(startIso)) return "תאריך התחלה לא תקין";
   if (startIso < todayIso) return "תאריך ההתחלה לא יכול להיות בעבר";
-  if (startIso > addDays(todayIso, MAX_START_AHEAD_DAYS)) return `ניתן לבחור תאריך התחלה עד ${MAX_START_AHEAD_DAYS} ימים קדימה`;
+  if (startIso > maxStartDate(todayIso)) return "ניתן לבחור תאריך התחלה עד חצי שנה קדימה";
   return null;
 }

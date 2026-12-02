@@ -13,6 +13,7 @@ import {
   sessionsInPeriod,
   shiftEndDate,
   validateStartDate,
+  maxStartDate,
   weekdayOf,
 } from "@/lib/shifts/calendar";
 import type { ShiftWindowDef } from "@/lib/shifts/windows";
@@ -145,8 +146,11 @@ test("שעון קיץ/חורף: שעות המשמרת נשארות בשעון ק
 
 test("אימות תאריך התחלה: פורמט, עבר, וטווח קדימה", () => {
   assert.equal(validateStartDate("2026-11-18", "2026-11-18"), null);
-  assert.equal(validateStartDate("2026-12-19", "2026-11-18"), null); // 31 יום
-  assert.match(validateStartDate("2026-12-20", "2026-11-18")!, /עד 31 ימים/);
+  assert.equal(validateStartDate("2027-05-18", "2026-11-18"), null); // בדיוק חצי שנה
+  assert.match(validateStartDate("2027-05-19", "2026-11-18")!, /עד חצי שנה/);
+  assert.equal(maxStartDate("2026-08-31"), "2027-02-28"); // יום שאינו קיים בחודש היעד
+  assert.equal(validateStartDate("2027-02-28", "2026-08-31"), null);
+  assert.match(validateStartDate("2027-03-01", "2026-08-31")!, /עד חצי שנה/);
   assert.match(validateStartDate("2026-11-17", "2026-11-18")!, /בעבר/);
   for (const bad of ["", "2026-13-01", "2026-02-30", "18/11/2026", "2026-1-1"]) assert.match(validateStartDate(bad, "2026-11-18")!, /לא תקין/, bad);
 });

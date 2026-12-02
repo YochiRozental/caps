@@ -9,6 +9,7 @@ import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { todayIsoDate } from "@/lib/slots";
 import { dateLabel } from "@/lib/shifts/labels";
+import { maxStartDate } from "@/lib/shifts/calendar";
 import { windowLabelOf, type ShiftWindowDef } from "@/lib/shifts/windows";
 
 /**
@@ -262,7 +263,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
           </div>
           <div>
             <label className="field-label" htmlFor="np-date">תאריך המפגש הראשון</label>
-            <input id="np-date" type="date" className="field" value={startDate} min={todayIsoDate()} onChange={(e) => { setStartDate(e.target.value); setQuote(null); }} />
+            <input id="np-date" type="date" className="field" value={startDate} min={todayIsoDate()} max={maxStartDate(todayIsoDate())} onChange={(e) => { setStartDate(e.target.value); setQuote(null); }} />
           </div>
         </div>
         <button type="button" className="btn btn-secondary" disabled={busy || !ready} onClick={calc}>

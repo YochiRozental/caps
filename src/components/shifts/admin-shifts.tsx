@@ -7,7 +7,7 @@ import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge, jerusalemTime } from "@/components/shifts/bits";
 import { WindowsTab } from "@/components/shifts/windows-tab";
 import { todayIsoDate } from "@/lib/slots";
-import { parseIso, weekdayOf } from "@/lib/shifts/calendar";
+import { maxStartDate, parseIso, weekdayOf } from "@/lib/shifts/calendar";
 import { windowLabelOf, windowPriceFor, type ShiftWindowDef } from "@/lib/shifts/windows";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
@@ -281,7 +281,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
             </div>
             <div>
               <label className="field-label" htmlFor="cs-start">תאריך התחלה</label>
-              <input id="cs-start" type="date" className="field" value={startDate} min={todayIsoDate()} onChange={(e) => setStartDate(e.target.value)} />
+              <input id="cs-start" type="date" className="field" value={startDate} min={todayIsoDate()} max={maxStartDate(todayIsoDate())} onChange={(e) => setStartDate(e.target.value)} />
             </div>
             <div>
               <span className="field-label" id="cs-day-label">יום בשבוע</span>
