@@ -114,6 +114,34 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.deepEqual((await charges(s.shiftId)).map((c) => [c.month, c.status, c.amountAgorot, c.paymentId]), [["S1", "PENDING", PRICE, null], ["S2", "PENDING", PRICE, null], ["S3", "PENDING", PRICE, null]]);
   });
 
+  test("מספר תשלומים מרבי לפי הסכום הכולל (גם בחידוש, שעובר באותו מסלול): 1 עד 500 ₪, 2 עד פחות מ-1,000 ₪, 3 מ-1,000 ₪", async () => {
+    const sent: Record<string, string>[] = [];
+    const spy = new Proxy(provider, {
+      get(target, k) {
+        if (k === "createPaymentRequest") {
+          return async (input: { metadata?: Record<string, string> }) => {
+            sent.push(input.metadata ?? {});
+            return (target as never as { createPaymentRequest: (i: unknown) => Promise<unknown> }).createPaymentRequest(input);
+          };
+        }
+        const v = Reflect.get(target, k, target);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as typeof provider;
+    // מחיר קבוצה x3 = סכום כולל: 49,998 (1) | 50,001 (2) | 99,999 (2) | 100,002 (3)
+    for (const [group, total, want] of [[16666, 49998, 1], [16667, 50001, 2], [33333, 99999, 2], [33334, 100002, 3]] as const) {
+      await wipe();
+      await prisma.shiftWindow.update({ where: { id: "MORNING" }, data: { monthlyPriceAgorot: group } });
+      const q = await buy.quoteShiftPurchase({ userId: ids.a, roomKey: "ROOM3", windowId: "MORNING", startDate: START, now: NOW });
+      assert.equal(q.totalAgorot, total);
+      assert.equal(q.maxPayments, want, String(total));
+      const st = await buy.startShiftPurchase({ userId: ids.a, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), provider: spy, now: NOW });
+      assert.equal(st.maxPayments, want);
+      assert.equal(sent.at(-1)?.maxPayments, String(want), `ספק: ${total}`);
+    }
+    await prisma.shiftWindow.update({ where: { id: "MORNING" }, data: { monthlyPriceAgorot: PRICE } });
+  });
+
   test("הצלחה: אימות מלא מפעיל את הססיה אטומית, שלושת החיובים נסגרים, עסקה אחת נספרת, ולא נוצר חוב/חסד/השעיה", async () => {
     const s = await start();
     assert.equal((await fin(s.paymentId)).outcome, "PENDING");

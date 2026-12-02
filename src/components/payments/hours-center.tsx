@@ -1,5 +1,6 @@
 "use client";
 
+import { installmentsText, maxPaymentsForAmount } from "@/lib/payments/installments";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, EmptyState, Icon, Loading, SectionTitle, StatCard } from "@/components/ui";
 import type { IconName } from "@/components/ui";
@@ -944,6 +945,7 @@ function BuyTab({
                     <li>{shekel(Math.round(p.priceAgorot / p.hours))} לשעה</li>
                     <li>חיסכון של {shekel(p.savingsAgorot)} לעומת מחיר רגיל</li>
                     <li>תוקף: שנה מיום הרכישה</li>
+                    <li data-testid="package-installments">{installmentsText(maxPaymentsForAmount(p.priceAgorot - (p.trialDiscountAgorot ?? 0)))}</li>
                   </ul>
                   <button
                     type="button"

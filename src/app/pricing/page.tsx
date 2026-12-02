@@ -50,7 +50,7 @@ export default async function PricingPage() {
 
       {/* משמרות קבועות */}
       <section className="mb-10">
-        <SectionTitle index="1" hint="יום קבוע בחדר קבוע, פעם בשבוע — 12 מפגשים בעסקה אחת באתר, אפשר לפרוס עד 3 תשלומים בכרטיס אשראי">
+        <SectionTitle index="1" hint="יום קבוע בחדר קבוע, פעם בשבוע — 12 מפגשים בעסקה אחת באתר, תשלום אחד, ובסכומים מעל 500 ₪ אפשר לפרוס לתשלומים">
           משמרות קבועות
         </SectionTitle>
         <div className="card overflow-hidden">

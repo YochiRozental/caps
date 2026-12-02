@@ -24,7 +24,7 @@ import {
 import { consumeBalance, loadUsableBalances, restoreAppointmentBalance, toPackageBalance } from "@/lib/payments/balances";
 import { finalizePackagePayment, type PackageFinalizeResult } from "@/lib/payments/packages";
 import { finalizeShiftPayment, type ShiftFinalizeResult } from "@/lib/shifts/purchase";
-import { SHIFT_PURCHASE_MAX_PAYMENTS } from "@/lib/shifts/policy";
+import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { waiveOpenDebtForAppointment } from "@/lib/payments/debts";
 
 export { PaymentFlowError } from "@/lib/payments/shared";
@@ -1033,10 +1033,10 @@ export async function reconcilePendingPayments(params: { provider: PaymentProvid
           idempotencyKey: p.idempotencyKey,
           customerRef: p.userId,
           metadata: shiftId
-            ? { shiftId, paymentId: p.id, maxPayments: String(SHIFT_PURCHASE_MAX_PAYMENTS) }
+            ? { shiftId, paymentId: p.id, maxPayments: String(maxPaymentsForAmount(p.amountAgorot)) }
             : p.appointmentId
               ? { appointmentId: p.appointmentId }
-              : { packageHours: String(p.packageHours), paymentId: p.id },
+              : { packageHours: String(p.packageHours), paymentId: p.id, maxPayments: String(maxPaymentsForAmount(p.amountAgorot)) },
         });
         await prisma.payment.updateMany({ where: { id: p.id, providerPaymentId: null }, data: { providerPaymentId: req.providerPaymentId } });
       }

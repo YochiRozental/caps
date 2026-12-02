@@ -1,3 +1,4 @@
+import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { RoomKey } from "@/generated/prisma/client";
@@ -1431,6 +1432,32 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal((await pkgs.finalizePackagePayment({ paymentId: a.paymentId, provider: c.p, recheck: true })).outcome, "PAYMENT_REVIEW");
     assert.equal(await prisma.hoursPackage.count({ where: { paymentId: a.paymentId } }), 0);
     assert.equal((await anomaliesOf(a.paymentId))[0].kind, "PAID_AFTER_CANCEL");
+  });
+
+  test("מספר תשלומים מרבי נקבע לפי הסכום הסופי אחרי הנחה, ונשלח לספק", async () => {
+    const seen: { amount: number; max: string | undefined }[] = [];
+    const spy = new Proxy(provider, {
+      get(target, key) {
+        if (key === "createPaymentRequest") {
+          return async (input: { amountAgorot: number; metadata?: Record<string, string> }) => {
+            seen.push({ amount: input.amountAgorot, max: input.metadata?.maxPayments });
+            return (target as never as { createPaymentRequest: (i: unknown) => Promise<unknown> }).createPaymentRequest(input);
+          };
+        }
+        const v = Reflect.get(target, key, target);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as typeof provider;
+    const t = await trialUser("inst-trial");
+    const discounted = await pkgs.startPackagePurchase({ userId: t.id, hours: 5, clientKey: nextKey(), provider: spy });
+    assert.ok(discounted.discountAgorot > 0);
+    assert.equal(seen[0].amount, discounted.amountAgorot);
+    assert.equal(seen[0].max, String(maxPaymentsForAmount(discounted.amountAgorot)), "לפי הסכום אחרי ההנחה");
+    const u = await trialUser("inst-regular");
+    await prisma.user.update({ where: { id: u.id }, data: { trialDiscountUsedAt: new Date("2020-01-01") } });
+    const full = await pkgs.startPackagePurchase({ userId: u.id, hours: 20, clientKey: nextKey(), provider: spy });
+    assert.equal(seen[1].amount, full.amountAgorot);
+    assert.equal(seen[1].max, String(maxPaymentsForAmount(full.amountAgorot)));
   });
 
   test("הנחת התנסות: נשמרת על הרכישה הפתוחה; תשלום בשני קישורים עם הנחה - שתי כרטיסיות במחיר ששולם, התראה, ואין הנחה בעתיד", async () => {

@@ -455,9 +455,9 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
         // התראת שרת ישירה מ-Grow: מפעילה את החבילה גם אם הלקוח סגר את הדפדפן. תרחיש 1 צריך להעביר אותה ל-Grow
         notifyUrl: this.notifyUrlFor(providerPaymentId),
       };
-      // רכישת ססיה בלבד: מספר התשלומים המרבי שהלקוח רשאי לפרוס ב-Grow (עסקה אחת, עד N תשלומים). השדה נשלח רק כאן, כך שגוף הבקשה של
-      // כרטיסיות והזמנות נשאר זהה בייט-לבייט. תרחיש 1 ב-Make צריך מסלול נפרד ל-purpose = SHIFT שמעביר אותו (ראו make/README)
-      if (input.metadata?.shiftId) {
+      // כרטיסיות וססיות בלבד: מספר התשלומים המרבי שהלקוח רשאי לפרוס ב-Grow (עסקה אחת, עד N תשלומים; 1 = בלי פריסה), לפי
+      // maxPaymentsForAmount על הסכום הסופי. הזמנות חדר אינן שולחות את השדה, וגוף הבקשה שלהן נשאר זהה בייט-לבייט (ראו make/README)
+      if (input.metadata?.shiftId || input.metadata?.packageHours) {
         const n = Number(input.metadata.maxPayments);
         if (Number.isInteger(n) && n >= 1 && n <= 12) payload.maxPayments = String(n);
       }

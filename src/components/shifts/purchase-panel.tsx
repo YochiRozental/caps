@@ -1,5 +1,6 @@
 "use client";
 
+import { installmentsText } from "@/lib/payments/installments";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, SectionTitle } from "@/components/ui";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
@@ -18,7 +19,6 @@ import { windowLabelOf, type ShiftWindowDef } from "@/lib/shifts/windows";
 export interface OnlinePurchaseInfo {
   available: boolean;
   sessions: number;
-  maxPayments: number;
 }
 
 interface Quote {
@@ -181,8 +181,7 @@ export function OpenShiftPurchase({ onChanged }: { onChanged: () => void }) {
     <section className="card p-5 space-y-3" data-testid="open-shift-purchase">
       <h3 className="font-display text-lg font-bold text-stone-900">רכישת ססיה ממתינה לתשלום</h3>
       <p className="text-sm text-stone-600">
-        {open.room.name} · {dateLabel(open.startDate)} עד {dateLabel(open.endDate)} · <strong>{shekel(open.totalAgorot)}</strong> ל-12 מפגשים (אפשר לפרוס עד {open.maxPayments} תשלומים בכרטיס
-        אשראי). המפגשים שמורים עד {new Date(open.holdExpiresAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}.
+        {open.room.name} · {dateLabel(open.startDate)} עד {dateLabel(open.endDate)} · <strong>{shekel(open.totalAgorot)}</strong> ל-12 מפגשים ({installmentsText(open.maxPayments)}). המפגשים שמורים עד {new Date(open.holdExpiresAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}.
       </p>
       {error && <Alert tone="error">{error}</Alert>}
       {info && <Alert tone="success">{info}</Alert>}
@@ -241,7 +240,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
   const ready = !!windowId && !!startDate;
   return (
     <section className="space-y-4" data-testid="new-shift-purchase">
-      <SectionTitle hint={`${info.sessions} מפגשים שבועיים באותו חדר, יום ושעה. תשלום אחד, עם אפשרות לפריסה לעד ${info.maxPayments} תשלומים בכרטיס אשראי`}>רכישת ססיה</SectionTitle>
+      <SectionTitle hint={`${info.sessions} מפגשים שבועיים באותו חדר, יום ושעה. מספר התשלומים האפשרי מוצג לפי סכום הרכישה`}>רכישת ססיה</SectionTitle>
       <div className="card p-5 space-y-4">
         <div className="grid sm:grid-cols-3 gap-3">
           <div>
@@ -276,7 +275,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
               מחיר כולל: <strong className="text-lg tabular-nums">{shekel(quote.totalAgorot)}</strong> (כולל מע&quot;מ) · {quote.sessions} מפגשים · {dateLabel(quote.startDate)} עד {dateLabel(quote.endDate)}
             </p>
             <p className="text-stone-600">
-              התשלום מתבצע בעסקה אחת מול Grow, ובדף התשלום אפשר לבחור לפרוס אותו <strong>עד {quote.maxPayments} תשלומים</strong> בכרטיס אשראי. אין חיוב חודשי, הוראת קבע או שמירת כרטיס באתר.
+              התשלום מתבצע בעסקה אחת מול Grow: <strong>{installmentsText(quote.maxPayments)}</strong>{quote.maxPayments > 1 && " (בכרטיס אשראי, הבחירה בדף התשלום)"}. אין חיוב חודשי, הוראת קבע או שמירת כרטיס באתר.
             </p>
             {quote.postponed.length > 0 && <p className="text-stone-500">מועדים שנדחו (חג או סגירה): {quote.postponed.map((p) => dateLabel(p.date)).join(", ")}. הססיה מתארכת בהתאם.</p>}
             {quote.conflicts.length > 0 ? (

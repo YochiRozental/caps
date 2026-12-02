@@ -140,7 +140,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
           </p>
           {shift.onlinePurchase ? (
             <p className="text-xs text-stone-500 mt-1" data-testid="online-paid-note">
-              {shift.status === "PENDING" ? "ממתינה לתשלום בעסקה אחת (אפשר לפרוס עד 3 תשלומים בכרטיס אשראי)." : "שולמה בעסקה אחת באתר. אין חיובים חודשיים נוספים."}
+              {shift.status === "PENDING" ? "ממתינה לתשלום בעסקה אחת (תשלום אחד, ובסכומים גבוהים אפשר לפרוס לתשלומים)." : "שולמה בעסקה אחת באתר. אין חיובים חודשיים נוספים."}
             </p>
           ) : (
             <p className="text-xs text-stone-500 mt-1">תשלום בתיאום עם ההנהלה: אין חיוב אוטומטי, ההנהלה מתעדת כל תשלום שהתקבל.</p>

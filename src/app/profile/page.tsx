@@ -81,7 +81,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           </span>
           <span className="flex-1">
             <span className="block font-display font-bold text-stone-900">המשמרות שלי</span>
-            <span className="block text-sm text-stone-500">ססיות קבועות, רכישה אונליין (12 מפגשים, עד 3 תשלומים) ובקשות שינוי וביטול</span>
+            <span className="block text-sm text-stone-500">ססיות קבועות, רכישה אונליין (12 מפגשים, בעסקה אחת) ובקשות שינוי וביטול</span>
           </span>
           <Icon name="chevronLeft" className="w-5 h-5 text-stone-400" />
         </Link>

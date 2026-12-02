@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getMyShifts } from "@/lib/shifts/views";
 import { gateProvider, notFound, requireClient, shiftErrorResponse } from "@/lib/shifts/http";
 import { isOnlineShiftPurchaseAvailable } from "@/lib/payments/online-scope";
-import { SHIFT_PURCHASE_MAX_PAYMENTS } from "@/lib/shifts/policy";
 import { SESSIONS_TOTAL } from "@/lib/shifts/sessions-model";
 
 /**
@@ -17,7 +16,7 @@ export async function GET() {
   if (authed.response) return authed.response;
   try {
     const view = await getMyShifts({ userId: authed.user.id });
-    return NextResponse.json({ ...view, onlinePurchase: { available: isOnlineShiftPurchaseAvailable(provider), sessions: SESSIONS_TOTAL, maxPayments: SHIFT_PURCHASE_MAX_PAYMENTS } });
+    return NextResponse.json({ ...view, onlinePurchase: { available: isOnlineShiftPurchaseAvailable(provider), sessions: SESSIONS_TOTAL } });
   } catch (err) {
     return shiftErrorResponse(err);
   }

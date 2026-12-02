@@ -1,3 +1,4 @@
+import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { prisma } from "@/lib/prisma";
 import { findHoursPackage, packageExpiry, packageMinutes, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db";
@@ -205,7 +206,7 @@ export async function startPackagePurchase(params: {
     description: `רכישת חבילת ${option.hours} שעות${workshop ? " (חדר סדנאות)" : ""}`,
     idempotencyKey: payment.idempotencyKey,
     customerRef: userId,
-    metadata: { packageHours: String(option.hours), paymentId: payment.id, ...(workshop ? { packageWorkshop: "true" } : {}) } as Record<string, string>,
+    metadata: { packageHours: String(option.hours), paymentId: payment.id, maxPayments: String(maxPaymentsForAmount(payment.amountAgorot)), ...(workshop ? { packageWorkshop: "true" } : {}) } as Record<string, string>,
   };
   const request = await timeStep("provider", () => provider.createPaymentRequest(requestInput));
   if (!payment.providerPaymentId) {

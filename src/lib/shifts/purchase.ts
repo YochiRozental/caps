@@ -1,3 +1,4 @@
+import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import type { PrismaClient, RoomKey } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { blockingAppointmentWhere, lockRoomZone } from "@/lib/booking";
@@ -12,7 +13,7 @@ import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/
 import { PaymentFlowError, audit, environmentOf, isUniqueViolation, lockPaymentRow, lockUserRow } from "@/lib/payments/shared";
 import { addDays, weekdayOf } from "@/lib/shifts/calendar";
 import { ShiftError } from "@/lib/shifts/errors";
-import { SHIFT_HOLD_MINUTES, SHIFT_PURCHASE_MAX_PAYMENTS, MAX_OPEN_SHIFTS_PER_USER } from "@/lib/shifts/policy";
+import { SHIFT_HOLD_MINUTES, MAX_OPEN_SHIFTS_PER_USER } from "@/lib/shifts/policy";
 import { assertShiftEligible, buildPlan, findRoomConflicts, shiftWeekdayForStart } from "@/lib/shifts/schedule";
 import { rebalanceSessions12, SESSIONS_MODEL } from "@/lib/shifts/sessions12";
 import { SESSIONS_TOTAL } from "@/lib/shifts/sessions-model";
@@ -84,7 +85,7 @@ export async function quoteShiftPurchase(params: { userId: string; roomKey: Room
   return {
     totalAgorot: plan.totalAgorot,
     sessions: SESSIONS_TOTAL,
-    maxPayments: SHIFT_PURCHASE_MAX_PAYMENTS,
+    maxPayments: maxPaymentsForAmount(plan.totalAgorot),
     startDate,
     endDate: plan.endDate,
     dates: plan.occurrences.filter((o) => !o.skipReason).map((o) => o.date),
@@ -220,7 +221,7 @@ export async function startShiftPurchase(params: {
     providerPaymentId: payment!.providerPaymentId ?? undefined,
     totalAgorot: payment!.amountAgorot,
     sessions: SESSIONS_TOTAL,
-    maxPayments: SHIFT_PURCHASE_MAX_PAYMENTS,
+    maxPayments: maxPaymentsForAmount(payment!.amountAgorot),
     holdExpiresAt: (shift.holdExpiresAt ?? now).toISOString(),
     status: payment!.status,
     ...(resumed ? { resumed: true } : {}),
@@ -236,7 +237,7 @@ export async function startShiftPurchase(params: {
   }
 
   // אידמפוטנטי מול הספק לפי אותו מפתח: קריסה לפני שמירת המזהה לא תיצור תשלום שני, והמשך רכישה מחזיר את הקישור הקיים.
-  // maxPayments: Make מעביר ל-Grow את מספר התשלומים המרבי (עסקה אחת, פריסה עד 3). הסכום תמיד המחיר הכולל
+  // maxPayments: Make מעביר ל-Grow את מספר התשלומים המרבי (עסקה אחת, פריסה לפי maxPaymentsForAmount). הסכום תמיד המחיר הכולל
   const roomName = (await prisma.room.findUnique({ where: { id: shift.roomId }, select: { name: true } }))?.name ?? "";
   const request = await provider.createPaymentRequest({
     amountAgorot: payment!.amountAgorot,
@@ -244,7 +245,7 @@ export async function startShiftPurchase(params: {
     description: `ססיה: ${SESSIONS_TOTAL} מפגשים${roomName ? ` (${roomName})` : ""}`,
     idempotencyKey: payment!.idempotencyKey,
     customerRef: userId,
-    metadata: { shiftId: shift.id, paymentId: payment!.id, maxPayments: String(SHIFT_PURCHASE_MAX_PAYMENTS) },
+    metadata: { shiftId: shift.id, paymentId: payment!.id, maxPayments: String(maxPaymentsForAmount(payment!.amountAgorot)) },
   });
   if (!payment!.providerPaymentId) {
     await prisma.payment.updateMany({ where: { id: payment!.id, providerPaymentId: null }, data: { providerPaymentId: request.providerPaymentId } });
@@ -505,7 +506,7 @@ export async function getOpenShiftPurchase(userId: string, provider: PaymentProv
     endDate: shift.endDate,
     totalAgorot: shift.purchasePayment.amountAgorot,
     sessions: SESSIONS_TOTAL,
-    maxPayments: SHIFT_PURCHASE_MAX_PAYMENTS,
+    maxPayments: maxPaymentsForAmount(shift.purchasePayment.amountAgorot),
     holdExpiresAt: shift.holdExpiresAt!.toISOString(),
     checkoutUrl: existing?.checkoutUrl ?? null,
   };
