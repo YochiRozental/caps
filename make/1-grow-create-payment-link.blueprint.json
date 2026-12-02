@@ -51,7 +51,7 @@
                             "version": 1,
                             "parameters": {},
                             "filter": {
-                                "name": "Validated package purchase",
+                                "name": "Validated package or booking purchase",
                                 "conditions": [
                                     [
                                         {
@@ -67,6 +67,63 @@
                                         {
                                             "a": "{{1.purpose}}",
                                             "b": "PACKAGE",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{1.currency}}",
+                                            "b": "ILS",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{if(ifempty(1.reference; \"missing\") = \"missing\"; \"no\"; \"yes\")}}",
+                                            "b": "yes",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{if(ifempty(1.idempotencyKey; \"missing\") = \"missing\"; \"no\"; \"yes\")}}",
+                                            "b": "yes",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{if(ifempty(1.description; \"missing\") = \"missing\"; \"no\"; \"yes\")}}",
+                                            "b": "yes",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{if(ifempty(1.fullName; \"missing\") = \"missing\"; \"no\"; \"yes\")}}",
+                                            "b": "yes",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{if(ifempty(1.phone; \"missing\") = \"missing\"; \"no\"; \"yes\")}}",
+                                            "b": "yes",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{if(ifempty(1.amount; \"missing\") = \"missing\"; \"no\"; \"yes\")}}",
+                                            "b": "yes",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{if(ifempty(1.returnUrl; \"missing\") = \"missing\"; \"no\"; \"yes\")}}",
+                                            "b": "yes",
+                                            "o": "text:equal"
+                                        }
+                                    ],
+                                    [
+                                        {
+                                            "a": "{{ifempty(1.diagnostic; \"none\")}}",
+                                            "b": "none",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{ifempty(1.test; \"none\")}}",
+                                            "b": "none",
+                                            "o": "text:equal"
+                                        },
+                                        {
+                                            "a": "{{1.purpose}}",
+                                            "b": "BOOKING",
                                             "o": "text:equal"
                                         },
                                         {

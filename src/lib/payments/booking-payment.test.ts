@@ -793,4 +793,198 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     const { started: again } = await holdAndStart(u, "ROOM4", 11);
     assert.equal(again.amountAgorot, 7500, "אין הנחה שנייה");
   });
+
+  // ───────────── תשלום מקוון להזמנה (Make): תשלום מאוחר, קישור ישן, החזרים ידניים והתאוששות ─────────────
+
+  /** ספק כמו Make: אימות וסטטוס עובדים, אבל אין API להחזר (refund זורק) */
+  function makeLikeProvider(base: PaymentProvider): PaymentProvider {
+    return {
+      name: base.name,
+      environment: base.environment,
+      createPaymentRequest: (i) => base.createPaymentRequest(i),
+      cancelPayment: (id) => base.cancelPayment(id),
+      parseWebhook: (i) => base.parseWebhook(i),
+      getPaymentStatus: (id) => base.getPaymentStatus(id),
+      refund: async () => {
+        throw new Error("החזר אינו נתמך דרך Make");
+      },
+    };
+  }
+
+  /** ספק כמו Grow: עמוד התשלום נשאר פתוח אחרי ביטול מקומי, ולכן אימות מדווח בדיעבד שהתשלום הצליח (והחזר אפשרי) */
+  function lateSuccessProvider(base: PaymentProvider): PaymentProvider {
+    return {
+      name: base.name,
+      environment: base.environment,
+      createPaymentRequest: (i) => base.createPaymentRequest(i),
+      cancelPayment: (id) => base.cancelPayment(id),
+      parseWebhook: (i) => base.parseWebhook(i),
+      getPaymentStatus: async (id) => ({ ...(await base.getPaymentStatus(id)), status: "SUCCEEDED", refundedAgorot: 0 }),
+      refund: async (input) => ({ providerRefundId: `late:${input.providerPaymentId}`, status: "SUCCEEDED", amountAgorot: input.amountAgorot ?? 0 }),
+    };
+  }
+
+  test("תיאור העסקה ב-Grow כולל חדר, תאריך ושעות, בלי פרטי לקוח", async () => {
+    const h = await hold(userA, "ROOM1_2", 10);
+    const appt = await prisma.appointment.findUniqueOrThrow({ where: { id: h.id }, include: { room: true } });
+    const text = svc.bookingPaymentDescription(appt);
+    assert.match(text, /קפסולה 1\+2/);
+    assert.doesNotMatch(text, /\(/);
+    assert.match(text, /\d{2}\.\d{2}\.\d{4}/);
+    assert.match(text, /\d{2}:\d{2}-\d{2}:\d{2}/);
+    assert.doesNotMatch(text, /pay a|@/);
+  });
+
+  test("מחיר: קפסולה 1+2 כפולה, חדר סדנאות במחיר הנפרד שלו", async () => {
+    const { getRegularPricing } = await import("@/lib/payments/pricing-db");
+    const pricing = await getRegularPricing();
+    const combined = await holdAndStart(userA, "ROOM1_2", 10);
+    assert.equal(combined.started.amountAgorot, 2 * pricing.hourlyAgorot);
+    const workshop = await holdAndStart(userB, "WORKSHOP", 10);
+    assert.equal(workshop.started.amountAgorot, pricing.workshopHourlyAgorot);
+  });
+
+  test("ספק בלי API החזר: תשלום מאוחר אינו מאשר הזמנה, נוצרת רשומת החזר ממתינה אחת, ונרשמת התראה למנהל", async () => {
+    const { hold: h, started } = await holdAndStart(userA, "ROOM3", 10);
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    const later = new Date(Date.now() + 11 * MIN);
+    const makeLike = makeLikeProvider(provider);
+
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider: makeLike, now: later })).outcome, "LATE_REFUND_FAILED");
+    assert.equal((await apptOf(h.id)).status, "CANCELLED");
+    assert.notEqual((await apptOf(h.id)).paymentStatus, "PAID");
+    // ניסיון חוזר (למשל התראה חוזרת מ-Grow או ה-cron): אין רשומת החזר כפולה
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider: makeLike, now: later })).outcome, "LATE_REFUND_FAILED");
+    const refunds = await prisma.refund.findMany({ where: { paymentId: started.paymentId } });
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].status, "PENDING");
+    assert.equal(refunds[0].amountAgorot, started.amountAgorot);
+    // ההתראה נרשמה (נשלחה, או ממתינה לשליחה חוזרת אם אין SMTP)
+    assert.ok((await prisma.mockProviderRecord.count({ where: { key: { contains: `BOOKING_REFUND_NEEDED:${started.paymentId}` } } })) > 0);
+    assert.equal(svc.isWebhookHandled("LATE_REFUND_FAILED"), true);
+  });
+
+  test("תשלום בקישור ישן להזמנה שכבר אושרה בתשלום אחר: מוחזר, וההזמנה המאושרת לא נפגעת", async () => {
+    const { hold: h, started } = await holdAndStart(userA, "ROOM3", 10);
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider })).outcome, "CONFIRMED");
+
+    // תשלום קודם (קישור ישן) שבוטל אצלנו, אך הלקוח שילם בו בכל זאת
+    const oldReq = await provider.createPaymentRequest({
+      amountAgorot: started.amountAgorot,
+      currency: "ILS",
+      description: "x",
+      idempotencyKey: `booking:${h.id}:old`,
+      customerRef: userA,
+      metadata: { appointmentId: h.id },
+    });
+    const old = await prisma.payment.create({
+      data: {
+        userId: userA,
+        appointmentId: h.id,
+        purpose: "BOOKING",
+        amountAgorot: started.amountAgorot,
+        status: "CANCELLED",
+        environment: "SANDBOX",
+        provider: provider.name,
+        providerPaymentId: oldReq.providerPaymentId,
+        idempotencyKey: `booking:${h.id}:old`,
+      },
+    });
+
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: old.id, provider: lateSuccessProvider(provider) })).outcome, "LATE_REFUNDED");
+    assert.equal((await payOf(old.id)).status, "CANCELLED", "אינדקס ייחודי: תשלום מוצלח אחד בלבד להזמנה, והכפול לא מסומן SUCCEEDED");
+    assert.equal((await payOf(old.id)).failureCode, "duplicate_paid");
+    // אימות חוזר: בלי החזר נוסף
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: old.id, provider: lateSuccessProvider(provider) })).outcome, "LATE_REFUNDED");
+    const appt = await apptOf(h.id);
+    assert.equal(appt.status, "CONFIRMED");
+    assert.equal(appt.paymentStatus, "PAID", "החזר של התשלום הכפול אינו משנה את סטטוס התשלום של ההזמנה המאושרת");
+    assert.equal(await prisma.refund.count({ where: { paymentId: started.paymentId } }), 0, "התשלום שאישר את ההזמנה לא מוחזר");
+    assert.equal(await prisma.refund.count({ where: { paymentId: old.id } }), 1);
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider })).outcome, "ALREADY_CONFIRMED");
+  });
+
+  test("expireStaleHolds משחרר את הנחת ההתנסות של ההזמנה שפקעה בלבד, גם בלי תשלום ממתין, ולא של הזמנה אחרת פעילה", async () => {
+    const u = await mkEligibleUser();
+    const expired = await hold(u, "ROOM3", 10);
+    const live = await hold(u, "ROOM4", 10);
+    await prisma.user.update({ where: { id: u }, data: { trialDiscountReservedAppointmentId: expired.id } });
+    await prisma.appointment.update({ where: { id: expired.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+    await svc.expireStaleHolds({ provider });
+    assert.equal((await userOf(u)).trialDiscountReservedAppointmentId, null);
+
+    await prisma.user.update({ where: { id: u }, data: { trialDiscountReservedAppointmentId: live.id } });
+    await svc.expireStaleHolds({ provider });
+    assert.equal((await userOf(u)).trialDiscountReservedAppointmentId, live.id, "הזמנה פעילה שומרת את ההטבה");
+  });
+
+  test("תשלום מאוחר ללא webhook וללא חזרת הלקוח: ה-cron מוצא את התשלום שבוטל ומטפל בו, עם השהיה מדורגת", async () => {
+    const { runPaymentRecovery } = await import("@/lib/payments/recovery");
+    const { hold: h, started } = await holdAndStart(userA, "ROOM3", 10);
+    await prisma.appointment.update({ where: { id: h.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+    await svc.expireStaleHolds({ provider });
+    assert.equal((await payOf(started.paymentId)).status, "CANCELLED");
+
+    // הלקוח משלם בקישור הפתוח אחרי הפקיעה (Grow לא מבטל קישור); אין webhook ואין חזרה לאתר
+    const grow = lateSuccessProvider(provider);
+    const later = new Date(Date.now() + 15 * MIN);
+    const run = await runPaymentRecovery({ provider: grow, now: later });
+    assert.equal(run.outcomes.LATE_REFUNDED, 1);
+    assert.equal((await payOf(started.paymentId)).status, "SUCCEEDED");
+    assert.equal((await apptOf(h.id)).status, "CANCELLED");
+    assert.equal(await prisma.refund.count({ where: { paymentId: started.paymentId } }), 1);
+
+    // ריצה נוספת מיד: אין פנייה נוספת לתשלום (השהיה), ואין החזר כפול
+    const again = await runPaymentRecovery({ provider: grow, now: new Date(later.getTime() + MIN) });
+    assert.equal(again.checked, 0);
+    assert.equal(await prisma.refund.count({ where: { paymentId: started.paymentId } }), 1);
+  });
+
+  test("ביטול מוקדם בספק בלי API החזר: החזר ממתין; ביטול מאוחר של הזמנה ששולמה לא יוצר חוב נוסף", async () => {
+    const makeLike = makeLikeProvider(provider);
+    const early = await paidBooking(10);
+    const res = await svc.cancelBooking({
+      appointmentId: early.h.id,
+      requester: { id: userA, role: "CLIENT" },
+      provider: makeLike,
+      now: new Date(early.h.startTime.getTime() - 48 * 3600_000),
+    });
+    assert.equal(res.outcome, "CANCELLED_REFUND_PENDING");
+    const statuses = (await prisma.refund.findMany({ where: { paymentId: early.started.paymentId } })).map((r) => r.status);
+    assert.deepEqual(statuses, ["PENDING"]);
+
+    const late = await paidBooking(12);
+    const res2 = await svc.cancelBooking({
+      appointmentId: late.h.id,
+      requester: { id: userA, role: "CLIENT" },
+      provider,
+      now: new Date(late.h.startTime.getTime() - 2 * 3600_000),
+    });
+    assert.equal(res2.outcome, "CANCELLED_NO_REFUND");
+    assert.equal(await prisma.debt.count({ where: { appointmentId: late.h.id } }), 0, "הזמנה ששולמה אינה מקבלת חוב ביטול מאוחר");
+  });
+
+  test("הנחה ששמורה להזמנה שההחזקה שלה פגה משתחררת בניסיון הרכישה הבא, בלי להמתין ל-cron", async () => {
+    const u = await mkEligibleUser();
+    const a = await holdAndStart(u, "ROOM3", 10);
+    assert.equal(a.started.amountAgorot, 5625);
+    // ההחזקה פגה, ואף ניקוי (expireStaleHolds) לא רץ
+    await prisma.appointment.update({ where: { id: a.hold.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+    assert.equal((await userOf(u)).trialDiscountReservedAppointmentId, a.hold.id);
+
+    const b = await holdAndStart(u, "ROOM4", 10);
+    assert.equal(b.started.amountAgorot, 5625, "ההטבה עברה להזמנה החדשה");
+    assert.equal((await userOf(u)).trialDiscountReservedAppointmentId, b.hold.id);
+    assert.equal((await userOf(u)).trialDiscountUsedAt, null);
+  });
+
+  test("הנחה ששמורה להחזקה פעילה אינה משתחררת בניסיון רכישה נוסף (אין ניצול כפול)", async () => {
+    const u = await mkEligibleUser();
+    const a = await holdAndStart(u, "ROOM3", 10);
+    const b = await holdAndStart(u, "ROOM4", 10);
+    assert.equal(a.started.amountAgorot, 5625);
+    assert.equal(b.started.amountAgorot, 7500);
+    assert.equal((await userOf(u)).trialDiscountReservedAppointmentId, a.hold.id);
+  });
 });

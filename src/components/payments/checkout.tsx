@@ -64,7 +64,7 @@ function noticeForOutcome(outcome: string): Notice | null {
     case "BALANCE_CHANGED_REFUND_FAILED":
       return {
         tone: "error",
-        text: "ההזמנה לא אושרה, וההחזר הכספי עדיין לא הושלם. ההחזר בטיפול. אם הוא לא מופיע בהיסטוריה בקרוב, צרו קשר.",
+        text: "התשלום התקבל אך ההזמנה לא אושרה. ההחזר לא בוצע עדיין: הוא יבוצע ידנית על ידי הצוות, והודעה נשלחה אליו. אין צורך לשלם שוב. אם לא תקבלו עדכון בקרוב, צרו קשר.",
       };
     case "AMOUNT_MISMATCH":
       return {
@@ -163,6 +163,16 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
 
   const pending =
     details?.payment?.status === "PENDING" ? details.payment : null;
+
+  // תשלום שבוטל (למשל אחרי פקיעת ההחזקה) שהלקוח שילם בו בכל זאת: בחזרה לדף בודקים פעם אחת מול השרת. אם התקבל תשלום
+  // מאוחר, השרת לא יאשר הזמנה ויסדר החזר, והלקוח יראה הודעה מדויקת במקום מסך ריק
+  const cancelledPaymentId = details?.payment?.status === "CANCELLED" ? details.payment.id : null;
+  const verifiedCancelled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cancelledPaymentId || verifiedCancelled.current === cancelledPaymentId) return;
+    verifiedCancelled.current = cancelledPaymentId;
+    void verifyPayment(cancelledPaymentId);
+  }, [cancelledPaymentId, verifyPayment]);
 
   // בזמן שיש תשלום ממתין: אימות תקופתי מול השרת. אחרי פקיעת ההחזקה זה גם מה שמסדר החזר לתשלום שהתקבל באיחור
   useEffect(() => {

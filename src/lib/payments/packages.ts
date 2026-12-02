@@ -5,6 +5,7 @@ import { assertOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/lib/payments/provider";
 import { recordPaymentAnomaly } from "@/lib/payments/anomalies";
 import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
+import { releaseStaleAppointmentReservation } from "@/lib/payments/trial-reservation";
 import { timeStep } from "@/lib/payments/timing";
 import {
   PaymentFlowError,
@@ -65,6 +66,7 @@ const trialFree = (u: TrialUser, paymentId?: string) =>
 
 /** תצוגה בלבד: ההנחה שהלקוח יקבל כרגע על כרטיסיית 5 שעות (ההכרעה הנעולה היא ב-startPackagePurchase) */
 export async function previewTrialCardDiscount(userId: string, listPriceAgorot: number): Promise<number> {
+  await releaseStaleAppointmentReservation(userId);
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { trialDiscountUsedAt: true, trialDiscountReservedAppointmentId: true, trialDiscountReservedPaymentId: true } });
   if (!u || u.trialDiscountUsedAt || u.trialDiscountReservedAppointmentId) return 0;
   if (u.trialDiscountReservedPaymentId) {
@@ -123,7 +125,10 @@ export async function startPackagePurchase(params: {
 
   const idempotencyKey = `package:${userId}:${clientKey}`;
   const trialOffer = isTrialCardOffer(option.hours, workshop);
-  if (trialOffer) await releaseStaleTrialReservation(userId, idempotencyKey);
+  if (trialOffer) {
+    await releaseStaleTrialReservation(userId, idempotencyKey);
+    await releaseStaleAppointmentReservation(userId);
+  }
   let payment;
   try {
     payment = await timeStep("db.payment", () =>

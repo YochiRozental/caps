@@ -73,7 +73,8 @@ async function markAppointmentRefunded(tx: Tx, paymentId: string) {
   const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { refunds: true } });
   if (!payment?.appointmentId) return;
   const done = payment.refunds.filter((r) => r.status === "SUCCEEDED").reduce((n, r) => n + r.amountAgorot, 0);
-  if (done >= payment.amountAgorot) await tx.appointment.updateMany({ where: { id: payment.appointmentId }, data: { paymentStatus: "REFUNDED" } });
+  // רק החזר של התשלום שהצליח: תשלום כפול שבוטל אצלנו (הזמנה כבר אושרה בתשלום אחר) אינו משנה את סטטוס ההזמנה
+  if (payment.status === "SUCCEEDED" && done >= payment.amountAgorot) await tx.appointment.updateMany({ where: { id: payment.appointmentId }, data: { paymentStatus: "REFUNDED" } });
 }
 
 /** יוצר שורת Refund ממתינה תחת נעילת התשלום. משותף להחזר מנהל ולביטול חבילה */

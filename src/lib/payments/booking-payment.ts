@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { BookingError, blockingAppointmentWhere, createBookingHold, lockRoomZone } from "@/lib/booking";
-import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
+import { CONFLICTING_ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
+import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
+import { releaseStaleAppointmentReservation } from "@/lib/payments/trial-reservation";
 import { balanceMinutesFor, isWorkshopRoom, regularPriceAgorot, splitBookingPrice, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
@@ -43,6 +45,18 @@ function durationOf(appt: { startTime: Date; endTime: Date }): number {
 /** דקות יתרה שהזמנה מנכה: קפסולה 1+2 מנכה כפול (שעת שכירות = שעתיים מהכרטיסייה), כמו המחיר הכפול בכסף */
 function balanceMinutesOf(appt: { startTime: Date; endTime: Date; room: { key: string } }): number {
   return balanceMinutesFor(appt.room.key, durationOf(appt));
+}
+
+const DESCRIPTION_DATE = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric" });
+const DESCRIPTION_TIME = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", hour12: false });
+
+/**
+ * תיאור העסקה שמוצג ב-Grow (שם המוצר): חדר, תאריך ושעות בשעון ישראל. בלי שם לקוח, טלפון או מזהים פנימיים.
+ * אין בו מידע שמשפיע על הסכום או על הזיהוי (הם נקבעים בשרת לפי ה-idempotencyKey).
+ */
+export function bookingPaymentDescription(appt: { startTime: Date; endTime: Date; room: { key: string } }): string {
+  const label = (ROOM_LABELS as Record<string, string>)[appt.room.key]?.replace(/\s*\(.*\)\s*$/, "") ?? "חדר";
+  return `הזמנת ${label}, ${DESCRIPTION_DATE.format(appt.startTime)} ${DESCRIPTION_TIME.format(appt.startTime)}-${DESCRIPTION_TIME.format(appt.endTime)}`;
 }
 
 function priceFor(appt: { startTime: Date; endTime: Date }, hourlyAgorot: number): number {
@@ -128,6 +142,7 @@ function trialDiscountEligible(user: { trialDiscountUsedAt: Date | null; trialDi
 /** תצוגה בלבד (הצעת מחיר): לא נועל ולא שומר כלום. ההכרעה הסופית, הנעולה, היא ב-ensurePendingPayment */
 async function previewTrialDiscount(userId: string, appointmentId: string, baseCashAgorot: number, packageMinutesUsed: number): Promise<number> {
   if (packageMinutesUsed > 0 || baseCashAgorot <= 0) return 0;
+  await releaseStaleAppointmentReservation(userId);
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { trialDiscountUsedAt: true, trialDiscountReservedAppointmentId: true, trialDiscountReservedPaymentId: true },
@@ -232,7 +247,7 @@ export async function startBookingPayment(params: {
   const request = await provider.createPaymentRequest({
     amountAgorot: payment.amountAgorot,
     currency: "ILS",
-    description: "תשלום על הזמנת חדר",
+    description: bookingPaymentDescription(appt),
     idempotencyKey: payment.idempotencyKey,
     customerRef: userId,
     metadata: { appointmentId },
@@ -264,6 +279,8 @@ export async function startBookingPayment(params: {
 async function reserveTrialDiscount(tx: Tx, userId: string, appointmentId: string, baseCashAgorot: number, packageMinutesUsed: number): Promise<number> {
   if (packageMinutesUsed > 0 || baseCashAgorot <= 0) return 0;
   await lockUserRow(tx, userId);
+  // הטבה ששמורה להזמנה שההחזקה שלה פגה משתחררת כאן, תחת נעילת המשתמש, בלי להמתין ל-cron
+  await releaseStaleAppointmentReservation(userId, new Date(), tx);
   const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
   if (!trialDiscountEligible(user, appointmentId)) return 0;
   if (!user.trialDiscountReservedAppointmentId) {
@@ -494,6 +511,8 @@ export async function finalizeBookingPayment(params: {
   if (!payment.providerPaymentId) return result("PENDING");
   if (payment.status === "FAILED") return result("PAYMENT_FAILED");
   if (payment.status === "CANCELLED") {
+    // כבר זוהה כתשלום כפול (קישור ישן שהוחלף) על הזמנה שאושרה: אין שום אימות נוסף מול Make, רק מצב ההחזר
+    if (payment.failureCode === DUPLICATE_PAID_CODE) return settleDuplicateCancelled(payment, provider, result);
     // ייתכן שהתשלום בוטל אצלנו (למשל תפוגת החזקה של 10 דקות) לפני שהספק אישר שום דבר, אבל אצל ספק שאין לו API
     // לבטל עמוד תשלום פתוח (כיום Grow) הלקוח יכול להשלים את התשלום בכל זאת, מאוחר יותר. מאמתים מול הספק פעם
     // נוספת - בדיוק כמו תשלום SUCCEEDED "מאוחר" למטה - ואם אכן הצליח, לא מאשרים הזמנה שכבר שוחררה/נמכרה מחדש
@@ -504,10 +523,20 @@ export async function finalizeBookingPayment(params: {
       verifiedLate.status === "SUCCEEDED" &&
       verifiedLate.amountAgorot === payment.amountAgorot
     ) {
-      const { count } = await prisma.payment.updateMany({
-        where: { id: payment.id, status: "CANCELLED" },
-        data: { status: "SUCCEEDED", paidAt: now, failureCode: null },
-      });
+      // התשלום בוטל אצלנו, ולכן אינו יכול היה לאשר את ההזמנה. אם ההזמנה כבר אושרה (בתשלום אחר או מיתרה), זה תשלום כפול:
+      // אינדקס ייחודי במסד מתיר תשלום מוצלח אחד בלבד להזמנה, ולכן לא מסמנים אותו SUCCEEDED אלא מחזירים אותו כפי שהוא
+      if (payment.appointment.status === "CONFIRMED") return settleDuplicateCancelled(payment, provider, result);
+      let count = 0;
+      try {
+        ({ count } = await prisma.payment.updateMany({
+          where: { id: payment.id, status: "CANCELLED" },
+          data: { status: "SUCCEEDED", paidAt: now, failureCode: null },
+        }));
+      } catch (err) {
+        // הזמנה שאושרה במקביל (תשלום מוצלח אחר): אותו טיפול כמו תשלום כפול
+        if (isUniqueViolation(err)) return settleDuplicateCancelled(payment, provider, result);
+        throw err;
+      }
       if (count === 1) await audit(payment.id, "status", "ok", "late_success_after_cancel");
       return settledResult(payment.id, payment.appointment.status, provider, result, "late");
     }
@@ -553,7 +582,10 @@ export async function finalizeBookingPayment(params: {
     if (pay.status !== "SUCCEEDED") {
       await tx.payment.update({ where: { id: pay.id }, data: { status: "SUCCEEDED", paidAt: now, failureCode: null } });
     }
-    if (appt.status === "CONFIRMED" && appt.paymentStatus === "PAID") return "CONFIRMED";
+    if (appt.status === "CONFIRMED" && appt.paymentStatus === "PAID") {
+      // ההזמנה כבר אושרה: אם זה התשלום שאישר אותה - תקין; אחרת זה תשלום כפול (קישור ישן) שיוחזר ולא יאשר דבר
+      return (await isConfirmingPayment(tx, pay.id)) ? "CONFIRMED" : "LATE";
+    }
 
     const holdActive = appt.status === "PENDING_PAYMENT" && !!appt.holdExpiresAt && appt.holdExpiresAt.getTime() > now.getTime();
     if (holdActive && !(await hasBlockingConflict(tx, appt, payment.appointment!.room.key, now))) {
@@ -613,17 +645,78 @@ async function settledResult(
   result: (o: FinalizeOutcome) => FinalizeResult,
   kind: SettleKind
 ): Promise<FinalizeResult> {
-  if (appointmentStatus === "CONFIRMED") return result("ALREADY_CONFIRMED");
+  // הזמנה מאושרת פוטרת מהחזר רק אם התשלום הזה הוא שאישר אותה. תשלום נוסף (קישור ישן/כפול) מוחזר
+  const duplicate = appointmentStatus === "CONFIRMED" && !(await isConfirmingPayment(prisma, paymentId));
+  if (appointmentStatus === "CONFIRMED" && !duplicate) return result("ALREADY_CONFIRMED");
   try {
     await refundPaymentFull({
       paymentId,
       provider,
-      reason: kind === "balance" ? "balance_changed_during_payment" : "late_payment_no_confirmation",
+      reason: duplicate ? "duplicate_payment_for_confirmed_booking" : kind === "balance" ? "balance_changed_during_payment" : "late_payment_no_confirmation",
     });
     return result(kind === "balance" ? "BALANCE_CHANGED_REFUNDED" : "LATE_REFUNDED");
   } catch (err) {
     console.error("[payments] settle refund failed", err instanceof Error ? err.message : "unknown");
+    await alertRefundNeeded(paymentId, provider);
     return result(kind === "balance" ? "BALANCE_CHANGED_REFUND_FAILED" : "LATE_REFUND_FAILED");
+  }
+}
+
+/** סימון על תשלום שבוטל אצלנו ושולם בכל זאת, אחרי שההזמנה כבר אושרה: תשלום כפול שיש להחזיר (לא נבדק שוב מול Make) */
+export const DUPLICATE_PAID_CODE = "duplicate_paid";
+
+/**
+ * תשלום כפול בקישור שבוטל (למשל קישור ישן שהוחלף) להזמנה שכבר אושרה: ההזמנה לא נפגעת. מסומן פעם אחת (failureCode),
+ * נוצרת רשומת החזר ממתינה אחת, ובספק בלי API החזר (Make) נשלחת התראה למנהל, שמבצע את ההחזר ב-Grow ומסמן אותו.
+ */
+async function settleDuplicateCancelled(
+  payment: { id: string },
+  provider: PaymentProvider,
+  result: (o: FinalizeOutcome) => FinalizeResult
+): Promise<FinalizeResult> {
+  const { count } = await prisma.payment.updateMany({ where: { id: payment.id, status: "CANCELLED", failureCode: null }, data: { failureCode: DUPLICATE_PAID_CODE } });
+  if (count === 1) await audit(payment.id, "status", "ok", "duplicate_paid_after_confirmation");
+  try {
+    await refundPaymentFull({ paymentId: payment.id, provider, reason: "duplicate_payment_for_confirmed_booking", allowCancelled: true });
+    return result("LATE_REFUNDED");
+  } catch (err) {
+    console.error("[payments] duplicate refund failed", err instanceof Error ? err.message : "unknown");
+    await alertRefundNeeded(payment.id, provider);
+    return result("LATE_REFUND_FAILED");
+  }
+}
+
+/**
+ * התשלום שאישר את ההזמנה הוא התשלום המוצלח הראשון שלה (לפי paidAt, ואז מזהה) והסכום שלו הוא מה שנרשם בהזמנה.
+ * כל תשלום מוצלח אחר באותה הזמנה (קישור ישן שהוחלף, תשלום כפול, או הזמנה שאושרה מיתרה) הוא כפול ויש להחזיר אותו.
+ */
+async function isConfirmingPayment(db: Pick<typeof prisma, "payment" | "appointment">, paymentId: string): Promise<boolean> {
+  const pay = await db.payment.findUnique({ where: { id: paymentId }, select: { id: true, appointmentId: true, amountAgorot: true, paidAt: true } });
+  if (!pay?.appointmentId) return false;
+  const appt = await db.appointment.findUnique({ where: { id: pay.appointmentId }, select: { paidCashAgorot: true } });
+  if (!appt || appt.paidCashAgorot !== pay.amountAgorot) return false;
+  const earlier = await db.payment.count({
+    where: {
+      appointmentId: pay.appointmentId,
+      purpose: "BOOKING",
+      status: "SUCCEEDED",
+      id: { not: pay.id },
+      ...(pay.paidAt ? { OR: [{ paidAt: { lt: pay.paidAt } }, { paidAt: pay.paidAt, id: { lt: pay.id } }] } : {}),
+    },
+  });
+  return earlier === 0;
+}
+
+/**
+ * תשלום שהתקבל וההזמנה לא אושרה, וההחזר אינו אוטומטי (Make אינו תומך בהחזר): רשומת ההחזר נשארת ממתינה, ונשלחת
+ * התראה אחת למנהל (נשמרת ונוסה שוב עד הצלחה). ההחזר עצמו מבוצע ב-Grow ומסומן בניהול ההחזרים (resolveRefundManually).
+ */
+async function alertRefundNeeded(paymentId: string, provider: PaymentProvider) {
+  try {
+    const p = await prisma.payment.findUnique({ where: { id: paymentId }, select: { amountAgorot: true } });
+    await sendOpsAlertOnce({ kind: "BOOKING_REFUND_NEEDED", paymentId, environment: environmentOf(provider), amountAgorot: p?.amountAgorot });
+  } catch {
+    // התראה אינה מפילה את עיבוד התשלום
   }
 }
 
@@ -638,11 +731,13 @@ export async function refundPaymentFull(params: {
   provider: PaymentProvider;
   reason: string;
   createdById?: string;
+  /** תשלום כפול שבוטל אצלנו ושולם בכל זאת (ראו settleDuplicateCancelled): מותר להחזיר אותו אף שאינו SUCCEEDED */
+  allowCancelled?: boolean;
 }) {
-  const { paymentId, provider, reason, createdById } = params;
+  const { paymentId, provider, reason, createdById, allowCancelled = false } = params;
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { refunds: true } });
   if (!payment || !payment.providerPaymentId) throw new PaymentFlowError("התשלום לא נמצא", "NOT_FOUND");
-  if (payment.status !== "SUCCEEDED") throw new PaymentFlowError("ניתן להחזיר רק תשלום שהצליח", "INVALID");
+  if (payment.status !== "SUCCEEDED" && !(allowCancelled && payment.status === "CANCELLED")) throw new PaymentFlowError("ניתן להחזיר רק תשלום שהצליח", "INVALID");
   if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
     throw new PaymentFlowError("התשלום אינו שייך לספק הנוכחי", "INVALID");
   }
@@ -680,7 +775,8 @@ export async function refundPaymentFull(params: {
         data: { status: "SUCCEEDED", providerRefundId: res.providerRefundId },
       });
       if (payment.appointmentId) {
-        await tx.appointment.update({ where: { id: payment.appointmentId }, data: { paymentStatus: "REFUNDED" } });
+        // רק הזמנה שבוטלה מסומנת "הוחזר". החזר של תשלום כפול על הזמנה מאושרת אינו משנה את סטטוס התשלום שלה
+        await tx.appointment.updateMany({ where: { id: payment.appointmentId, status: { not: "CONFIRMED" } }, data: { paymentStatus: "REFUNDED" } });
       }
       return updated;
     });
@@ -784,6 +880,7 @@ export async function cancelBooking(params: {
     return { outcome: "REFUNDED", ...cancelled };
   } catch (err) {
     console.error("[payments] cancellation refund failed", err instanceof Error ? err.message : "unknown");
+    await alertRefundNeeded(paid.id, provider);
     return { outcome: "CANCELLED_REFUND_PENDING", ...cancelled };
   }
 }
@@ -849,6 +946,17 @@ async function cancelPendingPayments(appointmentId: string, provider: PaymentPro
 
 // ───────────────────────────── ניקוי והתאמה ─────────────────────────────
 
+/**
+ * שחרור הנחת ההתנסות השמורה להזמנה שפקעה. נקרא רק אחרי שההזמנה הפכה ל-CANCELLED בעדכון מותנה (ולכן לא יכולה עוד
+ * להיות מאושרת) ואחרי ש-cancelPendingPayments אימת/סגר את התשלומים הממתינים שלה. הזמנה שאושרה בינתיים, או שתשלום
+ * מקביל שלה אושר, אינה מגיעה לכאן: ההנחה אצלה כבר סומנה כמנוצלת וה-updateMany המותנה לא ישנה דבר.
+ */
+async function releaseExpiredHoldDiscount(appointmentId: string) {
+  const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, select: { userId: true, status: true } });
+  if (appt?.status !== "CANCELLED") return;
+  await releaseTrialDiscountReservation(appt.userId, appointmentId);
+}
+
 /** מבטל החזקות שפגו. לא תנאי לזמינות (פקיעה נבדקת מול הזמן); זה רק סדר בנתונים. בטוח להרצה מקבילית וחוזרת */
 export async function expireStaleHolds(params: { provider: PaymentProvider; now?: Date }) {
   const { provider, now = new Date() } = params;
@@ -864,6 +972,7 @@ export async function expireStaleHolds(params: { provider: PaymentProvider; now?
     });
     expired += count;
     await cancelPendingPayments(id, provider, now);
+    if (count === 1) await releaseExpiredHoldDiscount(id);
   }
   return { expired };
 }
@@ -998,6 +1107,11 @@ const HANDLED_OUTCOMES: ReadonlySet<string> = new Set([
   "PAYMENT_REVIEW",
   "CONFIRMED",
   "ALREADY_CONFIRMED",
+  // תשלום מאוחר/כפול: הוחזר, או נרשם החזר ממתין והמנהל קיבל התראה (נשמרת ונוסה שוב עד הצלחה)
+  "LATE_REFUNDED",
+  "LATE_REFUND_FAILED",
+  "BALANCE_CHANGED_REFUNDED",
+  "BALANCE_CHANGED_REFUND_FAILED",
 ]);
 export function isWebhookHandled(outcome: string): boolean {
   return HANDLED_OUTCOMES.has(outcome);

@@ -98,6 +98,10 @@ export function defaultRecoveryDeps(provider: PaymentProvider, now: Date): Recov
             { purpose: { in: ["BOOKING", "PACKAGE"] }, status: "PENDING" },
             // רכישות שהלקוח החליף: הקישור שלהן עשוי להישאר פעיל ב-Grow, ותשלום בהן מכובד אם יאומת
             { purpose: "PACKAGE", status: "CANCELLED", failureCode: { in: [...SUPERSEDED_FAILURE_CODES] } },
+            // הזמנות שההחזקה שלהן פקעה או שבוטלו: הקישור ב-Grow נשאר פעיל, ותשלום בו מאוחר חייב להימצא ולהוחזר
+            // (finalizeBookingPayment מאמת ומחזיר, ולעולם לא מאשר הזמנה שבוטלה). אותה השהיה מדורגת, בלי פנייה לתשלום
+            // שאין לו מזהה ספק (אין קישור שאפשר לשלם בו)
+            { purpose: "BOOKING", status: "CANCELLED", providerPaymentId: { not: null }, failureCode: null },
           ],
         },
         select: { id: true, createdAt: true, providerPaymentId: true, idempotencyKey: true },

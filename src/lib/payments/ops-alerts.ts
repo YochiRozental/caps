@@ -15,7 +15,7 @@ import { ALERT_RETRY_MS } from "@/lib/payments/anomalies";
  *  כשל בהתראה לעולם אינו מפיל את עיבוד התשלום.
  */
 
-export type OpsAlertKind = "SUPERSEDED_PAID" | "SUPERSEDED_PAID_DOUBLE_TRIAL" | "LINK_UNKNOWN";
+export type OpsAlertKind = "SUPERSEDED_PAID" | "SUPERSEDED_PAID_DOUBLE_TRIAL" | "LINK_UNKNOWN" | "BOOKING_REFUND_NEEDED";
 
 type Db = Pick<PrismaClient, "mockProviderRecord">;
 export type SendAlert = (alert: { subject: string; text: string }) => Promise<void>;
@@ -37,6 +37,12 @@ const TEXT: Record<OpsAlertKind, { subject: string; action: string }> = {
     action:
       "הלקוח שילם בשני קישורים שכללו הנחת התנסות. לפי ההחלטה העסקית שתי הכרטיסיות הופעלו במחיר ששולם; ההטבה מסומנת " +
       "כמנוצלת ואינה מקנה הנחה נוספת בעתיד. לא בוצע החזר.",
+  },
+  BOOKING_REFUND_NEEDED: {
+    subject: "תשלום על הזמנת חדר התקבל וההזמנה לא אושרה – נדרש החזר ידני",
+    action:
+      "הלקוח שילם (באיחור, בקישור ישן, בתשלום כפול או אחרי שינוי יתרה) וההזמנה לא אושרה בגינו. ההחזר אינו אוטומטי: " +
+      "יש לבצע אותו ב-Grow ולסמן בניהול ההחזרים (תור החזרים ממתינים) עם אסמכתה. רשומת ההחזר הממתינה כבר נוצרה.",
   },
   LINK_UNKNOWN: {
     subject: "רכישה פתוחה שמצב קישור התשלום שלה אינו ידוע – נדרש בירור",

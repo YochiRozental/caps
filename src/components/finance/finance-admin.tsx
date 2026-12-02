@@ -40,6 +40,14 @@ export interface Overview {
 
 type Tab = "overview" | "pricing" | "debts" | "refunds" | "manualRefunds" | "packages" | "unknown" | "shifts" | "audit";
 
+/** סיבות החזר אוטומטיות (נוצרות בשרת) בעברית ברורה. החזר דרך Make אינו אוטומטי: יש לבצעו ב-Grow ולסמן כאן */
+const REFUND_REASON_LABELS: Record<string, string> = {
+  late_payment_no_confirmation: "תשלום התקבל אחרי פקיעת ההחזקה – ההזמנה לא אושרה. נדרש החזר ב-Grow",
+  duplicate_payment_for_confirmed_booking: "תשלום כפול/קישור ישן להזמנה שכבר אושרה. נדרש החזר ב-Grow",
+  balance_changed_during_payment: "היתרה השתנתה בזמן התשלום – ההזמנה לא אושרה. נדרש החזר ב-Grow",
+  cancellation_24h_or_more: "ביטול הזמנה 24 שעות לפחות מראש. נדרש החזר ב-Grow",
+};
+
 export function FinanceAdmin() {
   const [tab, setTab] = useState<Tab>("overview");
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -458,7 +466,7 @@ function AuditTab({ version }: { version: number }) {
                   <td>
                     <ToneBadge tone={r.outcome === "ok" ? "ok" : r.outcome === "unknown" ? "pending" : "bad"}>{r.outcome}</ToneBadge>
                   </td>
-                  <td className="text-xs max-w-xs">{r.reason}</td>
+                  <td className="text-xs max-w-xs">{REFUND_REASON_LABELS[r.reason ?? ""] ?? r.reason}</td>
                 </tr>
               ))}
             </tbody>

@@ -27,9 +27,19 @@ export function assertOnlinePackageAllowed(provider: Pick<PaymentProvider, "name
   }
 }
 
-/** תשלום בכסף על הזמנה בודדת אינו חלק מהיקף התשלום המקוון: הזמנה משולמת מיתרת הכרטיסייה (או חוב באישור מנהל) */
-export function assertOnlineBookingPaymentAllowed(provider: Pick<PaymentProvider, "name">) {
-  if (isScopedProvider(provider)) {
+/** דגל הפעלה לתשלום מקוון בכסף על הזמנה בודדת (Grow דרך Make). כבוי כברירת מחדל: רק הערך המפורש "true" מפעיל */
+export const ONLINE_BOOKING_PAYMENT_FLAG = "ONLINE_BOOKING_PAYMENT_ENABLED";
+
+export function isOnlineBookingPaymentEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env[ONLINE_BOOKING_PAYMENT_FLAG] === "true";
+}
+
+/**
+ * תשלום בכסף על הזמנה בודדת: מותר רק כשהדגל ONLINE_BOOKING_PAYMENT_ENABLED=true (ספק אמיתי). כל הגנות התשלום הקיימות
+ * (אימות מול Make, סכום, שיוך עסקה, החזקה, התנגשויות) חלות כרגיל. בלי הדגל: הזמנה מיתרת הכרטיסייה בלבד
+ */
+export function assertOnlineBookingPaymentAllowed(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env) {
+  if (isScopedProvider(provider) && !isOnlineBookingPaymentEnabled(env)) {
     throw new PaymentFlowError("בשלב זה תשלום מקוון זמין רק לרכישת כרטיסייה. ניתן להזמין מיתרת הכרטיסייה", "INVALID");
   }
 }

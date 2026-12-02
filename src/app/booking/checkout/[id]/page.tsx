@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
 import { Checkout } from "@/components/payments/checkout";
 import { getFlowProvider } from "@/lib/payments/flow";
 
@@ -8,6 +9,9 @@ export const dynamic = "force-dynamic";
 
 export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
   if (!getFlowProvider()) notFound();
-  const { id } = await params;
+  const { id: raw } = await params;
+  // Grow מוסיף לסוף כתובת ההחזרה "&response=success&..." (כמו בכרטיסיות): קוראים רק את המזהה התקין
+  const id = parseReturnPaymentId(raw);
+  if (!id) notFound();
   return <Checkout appointmentId={id} />;
 }
