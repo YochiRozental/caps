@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge } from "@/components/shifts/bits";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
+import { refundReasonLabel } from "@/lib/finance/refund-reasons";
 import { DEBT_STATUS, Money, PAYMENT_STATUS, PURPOSE_LABEL, fmtDate, fmtDateTime } from "@/components/finance/bits";
 import { DebtBookingDialog, DebtDialog, RefundDialog, type DebtView } from "@/components/finance/finance-actions";
 import { SHIFT_STATUS_TEXT, WEEKDAY_NAMES, monthLabel, windowLabel } from "@/lib/shifts/labels";
@@ -207,7 +208,7 @@ export function CustomerFinance({ id }: { id: string }) {
           <ul className="card divide-y divide-cream-100 mt-3 text-sm">
             {card.refunds.map((r) => (
               <li key={r.id} className="p-3 flex justify-between gap-2">
-                <span>החזר · {fmtDate(r.createdAt)}{r.reason ? ` · ${r.reason}` : ""}</span>
+                <span>החזר · {fmtDate(r.createdAt)}{r.reason ? ` · ${refundReasonLabel(r.reason)}` : ""}</span>
                 <span className="flex items-center gap-2"><Money agorot={r.amountAgorot} /><ToneBadge tone={r.status === "SUCCEEDED" ? "ok" : r.status === "FAILED" ? "bad" : "pending"}>{r.status === "SUCCEEDED" ? "בוצע" : r.status === "FAILED" ? "נכשל" : "ממתין"}</ToneBadge></span>
               </li>
             ))}

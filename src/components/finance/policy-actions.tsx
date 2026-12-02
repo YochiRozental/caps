@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge } from "@/components/shifts/bits";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
+import { refundReasonLabel } from "@/lib/finance/refund-reasons";
 import { Money, fmtDate, fmtDateTime, toAgorot, useIntentKey } from "@/components/finance/bits";
 
 /**
@@ -537,7 +538,7 @@ export function ManualRefundsPanel({ version, onChanged, tell }: { version: numb
                     <td>{r.user.name}</td>
                     <td><Money agorot={r.amountAgorot} strong /></td>
                     <td className="text-xs">{r.payment.purpose} · <Money agorot={r.payment.amountAgorot} /> · {r.payment.provider === "manual" ? "תשלום ידני" : "Grow"}</td>
-                    <td className="text-xs">{r.reason}</td>
+                    <td className="text-xs">{refundReasonLabel(r.reason)}</td>
                     <td><button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(r)}>סימון כבוצע</button></td>
                   </tr>
                 ))}

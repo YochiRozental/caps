@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { assertOnlineBookingPaymentAllowed, isOnlineBookingPaymentEnabled } from "@/lib/payments/online-scope";
 import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
 import { PaymentFlowError } from "@/lib/payments/shared";
+import { refundReasonLabel } from "@/lib/finance/refund-reasons";
 
 describe("תשלום מקוון להזמנה: דגל ההפעלה", () => {
   const make = { name: "make-grow" };
@@ -35,16 +36,19 @@ describe("blueprint תרחיש 1: פילטר היצירה", () => {
   type Cond = { a: string; b: string; o: string };
   const bp = JSON.parse(readFileSync("make/1-grow-create-payment-link.blueprint.json", "utf8"));
   const groups: Cond[][] = bp.flow[1].routes[0].flow[0].filter.conditions;
-  const purposeOf = (g: Cond[]) => g.find((c) => c.a === "{{1.purpose}}")?.b;
 
-  test("שתי קבוצות OR מפורשות: PACKAGE ו-BOOKING בלבד", () => {
-    assert.deepEqual(groups.map(purposeOf), ["PACKAGE", "BOOKING"]);
+  test("תנאי purpose: Matches pattern ^(PACKAGE|BOOKING)$ בלבד, בקבוצה אחת (כמו שהוגדר בפועל ב-Make)", () => {
+    assert.equal(groups.length, 1);
+    const c = groups[0].find((x) => x.a === "{{1.purpose}}");
+    assert.equal(c?.o, "text:pattern");
+    assert.equal(c?.b, "^(PACKAGE|BOOKING)$");
+    const re = new RegExp(c!.b);
+    for (const ok of ["PACKAGE", "BOOKING"]) assert.ok(re.test(ok), ok);
+    for (const bad of ["package", "BOOKINGX", "XPACKAGE", "DEBT", "SESSION", "", "PACKAGE|BOOKING"]) assert.ok(!re.test(bad), bad);
   });
 
-  test("כל שאר תנאי האימות זהים בשתי הקבוצות (diagnostic, test, ILS, שדות חובה)", () => {
-    const strip = (g: Cond[]) => g.filter((c) => c.a !== "{{1.purpose}}");
-    assert.deepEqual(strip(groups[0]), strip(groups[1]));
-    const text = JSON.stringify(strip(groups[0]));
+  test("שאר תנאי האימות נשארו (diagnostic, test, ILS, שדות חובה)", () => {
+    const text = JSON.stringify(groups[0]);
     for (const must of ["diagnostic", "1.test", "ILS", "1.reference", "1.idempotencyKey", "1.description", "1.fullName", "1.phone", "1.amount", "1.returnUrl"]) {
       assert.ok(text.includes(must), must);
     }
@@ -55,5 +59,18 @@ describe("blueprint תרחיש 1: פילטר היצירה", () => {
       const text = readFileSync(`make/${f}.blueprint.json`, "utf8");
       assert.ok(!/1\.purpose|PACKAGE|BOOKING/.test(text), f);
     }
+  });
+});
+
+describe("סיבות החזר ידני בעברית", () => {
+  test("כל קוד סיבה שהשרת יוצר מוצג בעברית; טקסט חופשי נשמר; ריק נשאר ריק", () => {
+    const src = readFileSync("src/lib/payments/booking-payment.ts", "utf8");
+    const codes = new Set(
+      src.split("\n").filter((l) => /reason: /.test(l) && /refund|duplicate/.test(l)).flatMap((l) => [...l.matchAll(/"([a-z][a-z_0-9]{8,})"/g)].map((m) => m[1])),
+    );
+    assert.ok(codes.size >= 5, [...codes].join());
+    for (const c of codes) assert.match(refundReasonLabel(c), /[א-ת]/, c);
+    assert.equal(refundReasonLabel("החזר לבקשת הלקוחה"), "החזר לבקשת הלקוחה");
+    assert.equal(refundReasonLabel(null), "");
   });
 });
