@@ -20,7 +20,7 @@ export default async function ShiftsPage() {
   const windows = await listShiftWindows();
   return (
     <div className="max-w-4xl mx-auto">
-      <PageHeader eyebrow="האזור האישי" title="המשמרות שלי" subtitle="משמרות קבועות, תשלומים חודשיים ובקשות שינוי וביטול" />
+      <PageHeader eyebrow="האזור האישי" title="הססיות שלי" subtitle="ססיות של 12 מפגשים, רכישה ותשלום, ובקשות שינוי וביטול" />
       <ShiftWindowsProvider windows={windows}>
         <ShiftsCenter windows={windows} />
       </ShiftWindowsProvider>

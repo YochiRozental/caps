@@ -30,6 +30,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         amountAgorot: true,
         appointment: { select: { id: true, status: true, paymentStatus: true } },
         hoursPackage: { select: { id: true, hours: true, minutesRemaining: true, expiresAt: true } },
+        shiftPurchase: { select: { id: true, status: true, startDate: true, endDate: true } },
       },
     });
     return NextResponse.json({
@@ -39,6 +40,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       purpose: current.purpose,
       appointment: current.appointment,
       package: current.hoursPackage,
+      shift: current.shiftPurchase,
     });
   } catch (err) {
     // תקלה זמנית מול Make/Grow: התשלום נשאר ממתין (לא מאושר ולא נדחה), והלקוח מקבל הסבר ברור במקום שגיאה כללית

@@ -207,6 +207,8 @@ enum PaymentPurpose {
   PACKAGE
   SHIFT_MONTH
   DEBT
+  /// רכישה מקוונת של ססיה שלמה (12 מפגשים) בעסקה אחת מול Grow, עם פריסה לעד 3 תשלומים. קשורה לססיה דרך Shift.purchasePaymentId
+  SHIFT_PURCHASE
 }
 
 /// sandbox = בדיקות (Mock); live = סליקה אמיתית. נשמר על כל שורה כדי ששורת בדיקות לא תיחשב אמיתית
@@ -251,6 +253,8 @@ model Payment {
   discountAgorot    Int                @default(0)
   hoursPackage      HoursPackage?
   shiftCharge       ShiftCharge?
+  /// רכישה מקוונת של ססיה (purpose = SHIFT_PURCHASE): הססיה שהתשלום הזה מפעיל
+  shiftPurchase     Shift?             @relation("ShiftPurchasePayment")
   debtSettlement    DebtSettlement?
   /// חריגות שזוהו באימות (חיוב מרובה, תשלום אחרי ביטול) לטיפול ידני
   anomalies         PaymentAnomaly[]
@@ -764,6 +768,12 @@ model Shift {
   /// (מודל ישן של שלושה חודשים קלנדריים; נשאר רק עד ההמרה). קבוצות התשלום ב-SESSIONS_12 הן ShiftCharge.month = S1..S3
   sessionModel   String        @default("MONTHS_3")
   sessionsTotal  Int           @default(12)
+  /// רכישה מקוונת: העסקה היחידה (Payment, purpose = SHIFT_PURCHASE) שמכסה את כל 12 המפגשים. null = ססיה שנוצרה ע"י מנהל
+  /// (תשלום ידני). שלושת ה-ShiftCharge נשארים כשורות פריסה פנימיות ומסומנים כשולמים יחד, בלי Payment נפרד לכל אחד
+  purchasePaymentId String? @unique
+  purchasePayment Payment? @relation("ShiftPurchasePayment", fields: [purchasePaymentId], references: [id], onDelete: Restrict)
+  /// ססיה ממתינה לתשלום מקוון (PENDING): עד מתי המפגשים שמורים. אחרי המועד המפגשים אינם חוסמים והססיה משוחררת
+  holdExpiresAt  DateTime?
   /// חידוש: הססיה הקודמת שממנה נוצרה תקופה זו (באישור מפורש)
   renewedFromShiftId String?
   /// המרה מהמודל הישן: מועד ותיעוד (או סיבת העברה לבדיקה ידנית)

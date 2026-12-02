@@ -23,6 +23,8 @@ import {
 } from "@/lib/payments/shared";
 import { consumeBalance, loadUsableBalances, restoreAppointmentBalance, toPackageBalance } from "@/lib/payments/balances";
 import { finalizePackagePayment, type PackageFinalizeResult } from "@/lib/payments/packages";
+import { finalizeShiftPayment, type ShiftFinalizeResult } from "@/lib/shifts/purchase";
+import { SHIFT_PURCHASE_MAX_PAYMENTS } from "@/lib/shifts/policy";
 import { waiveOpenDebtForAppointment } from "@/lib/payments/debts";
 
 export { PaymentFlowError } from "@/lib/payments/shared";
@@ -961,7 +963,8 @@ async function releaseExpiredHoldDiscount(appointmentId: string) {
 export async function expireStaleHolds(params: { provider: PaymentProvider; now?: Date }) {
   const { provider, now = new Date() } = params;
   const stale = await prisma.appointment.findMany({
-    where: { status: "PENDING_PAYMENT", holdExpiresAt: { lte: now } },
+    // החזקות של ססיה ממתינה לתשלום משוחררות רק דרך expireStaleShiftPurchases (שמאמת מול הספק ומשחרר את הססיה כולה)
+    where: { status: "PENDING_PAYMENT", holdExpiresAt: { lte: now }, source: { not: "SHIFT" } },
     select: { id: true },
   });
   let expired = 0;
@@ -979,7 +982,7 @@ export async function expireStaleHolds(params: { provider: PaymentProvider; now?
 
 // ───────────────────────────── שיגור לפי סוג תשלום ─────────────────────────────
 
-export type AnyFinalizeResult = FinalizeResult | PackageFinalizeResult;
+export type AnyFinalizeResult = FinalizeResult | PackageFinalizeResult | ShiftFinalizeResult;
 
 /** מאמת ומסיים תשלום לפי מטרתו: הזמנה או רכישת חבילה */
 export async function finalizePayment(params: {
@@ -994,6 +997,7 @@ export async function finalizePayment(params: {
   if (!payment) throw new PaymentFlowError("התשלום לא נמצא", "NOT_FOUND");
   if (payment.purpose === "BOOKING") return finalizeBookingPayment(rest);
   if (payment.purpose === "PACKAGE") return finalizePackagePayment({ ...rest, recheck });
+  if (payment.purpose === "SHIFT_PURCHASE") return finalizeShiftPayment({ ...rest, recheck });
   throw new PaymentFlowError("סוג תשלום לא נתמך", "INVALID");
 }
 
@@ -1005,7 +1009,7 @@ export async function reconcilePendingPayments(params: { provider: PaymentProvid
   const { provider, olderThanMs = 60_000, now = new Date(), limit = 100 } = params;
   const candidates = await prisma.payment.findMany({
     where: {
-      purpose: { in: ["BOOKING", "PACKAGE"] },
+      purpose: { in: ["BOOKING", "PACKAGE", "SHIFT_PURCHASE"] },
       status: "PENDING",
       provider: provider.name,
       environment: environmentOf(provider),
@@ -1020,13 +1024,19 @@ export async function reconcilePendingPayments(params: { provider: PaymentProvid
     try {
       if (!p.providerPaymentId) {
         // לא נשמר מזהה הספק: ניסיון אידמפוטנטי לאחזר אותו (אם הבקשה לספק לא נוצרה, ייווצר עכשיו)
+        const shiftId = p.purpose === "SHIFT_PURCHASE" ? (await prisma.shift.findFirst({ where: { purchasePaymentId: p.id }, select: { id: true } }))?.id : undefined;
+        if (p.purpose === "SHIFT_PURCHASE" && !shiftId) continue;
         const req = await provider.createPaymentRequest({
           amountAgorot: p.amountAgorot,
           currency: "ILS",
-          description: p.purpose === "PACKAGE" ? `רכישת חבילת ${p.packageHours} שעות` : "תשלום על הזמנת חדר",
+          description: p.purpose === "PACKAGE" ? `רכישת חבילת ${p.packageHours} שעות` : p.purpose === "SHIFT_PURCHASE" ? "רכישת ססיה: 12 מפגשים" : "תשלום על הזמנת חדר",
           idempotencyKey: p.idempotencyKey,
           customerRef: p.userId,
-          metadata: p.appointmentId ? { appointmentId: p.appointmentId } : { packageHours: String(p.packageHours), paymentId: p.id },
+          metadata: shiftId
+            ? { shiftId, paymentId: p.id, maxPayments: String(SHIFT_PURCHASE_MAX_PAYMENTS) }
+            : p.appointmentId
+              ? { appointmentId: p.appointmentId }
+              : { packageHours: String(p.packageHours), paymentId: p.id },
         });
         await prisma.payment.updateMany({ where: { id: p.id, providerPaymentId: null }, data: { providerPaymentId: req.providerPaymentId } });
       }
@@ -1103,6 +1113,7 @@ export async function handlePaymentWebhook(params: {
  */
 const HANDLED_OUTCOMES: ReadonlySet<string> = new Set([
   "PACKAGE_ACTIVATED",
+  "SHIFT_ACTIVATED",
   "ALREADY_ACTIVATED",
   "PAYMENT_REVIEW",
   "CONFIRMED",

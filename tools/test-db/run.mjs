@@ -33,6 +33,7 @@ const SUITES = {
   POLICY_TEST_DATABASE_URL: { db: "clinics_policy_test", files: ["src/lib/finance/policy.test.ts"] },
   SHIFTS_TEST_DATABASE_URL: { db: "clinics_shifts_test", files: ["src/lib/shifts/shifts.test.ts"] },
   SESSIONS12_TEST_DATABASE_URL: { db: "clinics_sessions12_test", files: ["src/lib/shifts/sessions12.test.ts"] },
+  SHIFTPURCHASE_TEST_DATABASE_URL: { db: "clinics_shiftpurchase_test", files: ["src/lib/shifts/purchase.test.ts"] },
   GOOGLE_TEST_DATABASE_URL: { db: "clinics_google_test", files: ["src/lib/google-auth.test.ts"] },
   PIN_TEST_DATABASE_URL: { db: "clinics_pin_test", files: ["src/lib/ivr-pin/ivr-pin.test.ts"] },
   IVR_TEST_DATABASE_URL: { db: "clinics_ivr_test", files: ["src/ivr/booking-flow.http.test.ts"] },

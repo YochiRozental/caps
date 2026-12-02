@@ -286,6 +286,8 @@ export async function createBookingHold(params: {
         where: {
           userId,
           status: "PENDING_PAYMENT",
+          // החזקות של ססיה ממתינה לתשלום (12 מפגשים) אינן נספרות במכסת ההחזקות להזמנות בודדות
+          source: { not: "SHIFT" },
           holdExpiresAt: { gt: now },
         },
       });

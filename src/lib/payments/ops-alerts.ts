@@ -15,7 +15,7 @@ import { ALERT_RETRY_MS } from "@/lib/payments/anomalies";
  *  כשל בהתראה לעולם אינו מפיל את עיבוד התשלום.
  */
 
-export type OpsAlertKind = "SUPERSEDED_PAID" | "SUPERSEDED_PAID_DOUBLE_TRIAL" | "LINK_UNKNOWN" | "BOOKING_REFUND_NEEDED";
+export type OpsAlertKind = "SUPERSEDED_PAID" | "SUPERSEDED_PAID_DOUBLE_TRIAL" | "LINK_UNKNOWN" | "BOOKING_REFUND_NEEDED" | "SHIFT_REFUND_NEEDED";
 
 type Db = Pick<PrismaClient, "mockProviderRecord">;
 export type SendAlert = (alert: { subject: string; text: string }) => Promise<void>;
@@ -43,6 +43,12 @@ const TEXT: Record<OpsAlertKind, { subject: string; action: string }> = {
     action:
       "הלקוח שילם (באיחור, בקישור ישן, בתשלום כפול או אחרי שינוי יתרה) וההזמנה לא אושרה בגינו. ההחזר אינו אוטומטי: " +
       "יש לבצע אותו ב-Grow ולסמן בניהול ההחזרים (תור החזרים ממתינים) עם אסמכתה. רשומת ההחזר הממתינה כבר נוצרה.",
+  },
+  SHIFT_REFUND_NEEDED: {
+    subject: "תשלום על רכישת ססיה התקבל והססיה לא הופעלה – נדרש החזר ידני",
+    action:
+      "הלקוח שילם (באיחור, אחרי שחרור המפגשים או אחרי ביטול הרכישה) והמשבצות כבר אינן פנויות או שהרכישה בוטלה, ולכן הססיה לא הופעלה. " +
+      "ההחזר אינו אוטומטי: יש לבצע אותו ב-Grow ולתעד. אפשר גם ליצור ססיה ידנית אם הלקוח מעוניין, ולתעד את התשלום כתשלום ידני.",
   },
   LINK_UNKNOWN: {
     subject: "רכישה פתוחה שמצב קישור התשלום שלה אינו ידוע – נדרש בירור",

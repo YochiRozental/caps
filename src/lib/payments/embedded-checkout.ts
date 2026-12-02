@@ -188,6 +188,7 @@ export type PurchaseResolution = "activated" | "failed" | "cancelled" | "mismatc
 export function resolvePurchaseOutcome(outcome: unknown): PurchaseResolution {
   switch (outcome) {
     case "PACKAGE_ACTIVATED":
+    case "SHIFT_ACTIVATED":
     case "ALREADY_ACTIVATED":
       return "activated";
     case "PAYMENT_FAILED":
@@ -227,4 +228,18 @@ export function pendingPackagePaymentIds(
     if (ids.length >= MAX_RECOVERY) break;
   }
   return ids;
+}
+
+// ───────────────────────────── רכישת ססיה ─────────────────────────────
+
+/** דף החזרה של רכישת ססיה (successUrl של Grow): /payments/return/shift/<paymentId>. אותו מנגנון כמו רכישת כרטיסייה, עם יעד חזרה שונה */
+export const SHIFT_RETURN_PATH = "/payments/return/shift";
+export function shiftReturnPath(paymentId: string | undefined): string {
+  return paymentId && RETURN_ID.test(paymentId) ? `${SHIFT_RETURN_PATH}/${paymentId}` : SHIFT_RETURN_PATH;
+}
+
+/** העמוד שאליו חוזרים אחרי רכישת ססיה, עם מזהה העסקה להצגת הסטטוס. נתיב קבוע באתר (אין הפניה לכתובת חיצונית) */
+export const SHIFT_PURCHASE_START_PATH = "/profile/shifts";
+export function shiftStatusHref(paymentId: string | null): string {
+  return paymentId ? `${SHIFT_PURCHASE_START_PATH}?purchase=${encodeURIComponent(paymentId)}` : SHIFT_PURCHASE_START_PATH;
 }

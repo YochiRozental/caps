@@ -43,3 +43,25 @@ export function assertOnlineBookingPaymentAllowed(provider: Pick<PaymentProvider
     throw new PaymentFlowError("בשלב זה תשלום מקוון זמין רק לרכישת כרטיסייה. ניתן להזמין מיתרת הכרטיסייה", "INVALID");
   }
 }
+
+/**
+ * דגל הפעלה לרכישה מקוונת של ססיה שלמה (12 מפגשים) בעסקה אחת מול Grow דרך Make, עם פריסה לעד 3 תשלומים. נפרד מדגלי
+ * הכרטיסיות וההזמנות וכבוי כברירת מחדל: רק הערך המפורש "true" מפעיל. בלעדיו ססיות נקבעות ומשולמות ע"י מנהל בלבד
+ * (תשלום ידני), בדיוק כמו קודם. ספק הבדיקות (mock) אינו מוגבל, כדי שבדיקות התשתית ירוצו.
+ */
+export const ONLINE_SHIFT_PAYMENT_FLAG = "ONLINE_SHIFT_PAYMENT_ENABLED";
+
+export function isOnlineShiftPaymentEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env[ONLINE_SHIFT_PAYMENT_FLAG] === "true";
+}
+
+export function assertOnlineShiftPaymentAllowed(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env) {
+  if (isScopedProvider(provider) && !isOnlineShiftPaymentEnabled(env)) {
+    throw new PaymentFlowError("רכישת ססיה באתר אינה זמינה כרגע. ניתן לפנות להנהלה", "INVALID");
+  }
+}
+
+/** האם רכישת ססיה באתר זמינה (לממשק ולנתיבים): ספק בדיקות תמיד, ספק אמיתי רק כשהדגל פתוח */
+export function isOnlineShiftPurchaseAvailable(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env): boolean {
+  return !isScopedProvider(provider) || isOnlineShiftPaymentEnabled(env);
+}

@@ -46,7 +46,7 @@ export async function listUnknown(now: Date = new Date(), includeShifts = true) 
   const stuckBefore = new Date(now.getTime() - STUCK_PAYMENT_MS);
   const [payments, refunds, charges] = await Promise.all([
     prisma.payment.findMany({
-      where: { status: "PENDING", purpose: { in: ["BOOKING", "PACKAGE", "DEBT"] }, createdAt: { lte: stuckBefore } },
+      where: { status: "PENDING", purpose: { in: ["BOOKING", "PACKAGE", "DEBT", "SHIFT_PURCHASE"] }, createdAt: { lte: stuckBefore } },
       include: { user: { select: { id: true, name: true } } },
       orderBy: { createdAt: "asc" },
       take: 100,
@@ -80,7 +80,7 @@ export async function listUnknown(now: Date = new Date(), includeShifts = true) 
       providerPaymentId: p.providerPaymentId,
       idempotencyKey: p.idempotencyKey,
       createdAt: p.createdAt.toISOString(),
-      original: `${p.purpose}${p.appointmentId ? ` · הזמנה ${p.appointmentId}` : ""}${p.packageHours ? ` · חבילת ${p.packageHours} שעות` : ""}`,
+      original: `${p.purpose}${p.appointmentId ? ` · הזמנה ${p.appointmentId}` : ""}${p.packageHours ? ` · חבילת ${p.packageHours} שעות` : ""}${p.purpose === "SHIFT_PURCHASE" ? " · רכישת ססיה (12 מפגשים)" : ""}`,
       verifiable: !!p.providerPaymentId,
       inquiry: inq(pInq, p.id),
     })),
@@ -150,7 +150,7 @@ export async function verifyPayment(params: { paymentId: string; adminId: string
     return { conclusion: "STILL_PENDING" as const };
   }
   let finalized: string;
-  if (payment.purpose === "BOOKING" || payment.purpose === "PACKAGE") {
+  if (payment.purpose === "BOOKING" || payment.purpose === "PACKAGE" || payment.purpose === "SHIFT_PURCHASE") {
     const res = await finalizePayment({ paymentId, provider, now });
     finalized = res.outcome;
   } else {

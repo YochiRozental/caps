@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { buildReturnMessage, purchaseStatusHref, returnPageAction } from "@/lib/payments/embedded-checkout";
+import { buildReturnMessage, purchaseStatusHref, returnPageAction, shiftStatusHref } from "@/lib/payments/embedded-checkout";
 
 /**
  * דף החזרה מ-Grow (successUrl של רכישת חבילה). הדף אינו מאשר דבר ואינו פונה לשרת התשלומים:
@@ -12,9 +12,9 @@ import { buildReturnMessage, purchaseStatusHref, returnPageAction } from "@/lib/
  * ההפניה היא לנתיב קבוע באתר (purchaseStatusHref), כך שאין אפשרות להפנות לכתובת חיצונית (Open Redirect).
  * ההודעה נשלחת רק ל-origin של האתר עצמו, והמקבל מאמת גם origin וגם מקור (ראו parseReturnMessage).
  */
-export function PaymentReturn({ paymentId }: { paymentId: string | null }) {
+export function PaymentReturn({ paymentId, variant = "package" }: { paymentId: string | null; variant?: "package" | "shift" }) {
   const [action, setAction] = useState<"pending" | "notify-parent" | "notify-opener" | "redirect">("pending");
-  const target = purchaseStatusHref(paymentId);
+  const target = variant === "shift" ? shiftStatusHref(paymentId) : purchaseStatusHref(paymentId);
 
   useEffect(() => {
     const inIframe = window.parent !== window;
@@ -41,7 +41,7 @@ export function PaymentReturn({ paymentId }: { paymentId: string | null }) {
         <span className="mx-auto w-10 h-10 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
         <h1 className="font-display text-xl font-bold text-stone-900">חוזרים לאתר הקפסולה...</h1>
         <p className="text-sm text-stone-600">
-          אנחנו מאמתים את התשלום שלך. כרטיסיית השעות תתעדכן מיד עם קבלת אישור התשלום. אין צורך לשלם שוב.
+          אנחנו מאמתים את התשלום שלך. {variant === "shift" ? "הססיה תופעל מיד עם קבלת אישור התשלום." : "כרטיסיית השעות תתעדכן מיד עם קבלת אישור התשלום."} אין צורך לשלם שוב.
         </p>
         {action === "notify-opener" && <p className="text-sm text-stone-500">אפשר לסגור את החלון הזה ולחזור לאתר.</p>}
         {action !== "notify-parent" && (

@@ -1,7 +1,7 @@
 "use client";
 
 import { Sessions12Panel } from "@/components/shifts/sessions12-panel";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge, jerusalemTime } from "@/components/shifts/bits";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
@@ -24,21 +24,35 @@ import {
   windowLabel,
 } from "@/lib/shifts/labels";
 import type { MyShiftsView, ShiftView } from "@/lib/shifts/views";
+import { NewShiftPurchase, OpenShiftPurchase, ShiftPurchaseReturn, type OnlinePurchaseInfo } from "@/components/shifts/purchase-panel";
+import { parseReturnPaymentId, SHIFT_PURCHASE_START_PATH } from "@/lib/payments/embedded-checkout";
+
+type MyShiftsData = MyShiftsView & { onlinePurchase?: OnlinePurchaseInfo };
 
 export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
-  const [data, setData] = useState<MyShiftsView | null>(null);
+  const [data, setData] = useState<MyShiftsData | null>(null);
+  /** חזרה מדף התשלום של Grow (?purchase=<paymentId>): הסטטוס מוצג לפי אימות השרת בלבד */
+  const [returnId, setReturnId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await api<MyShiftsView>("/api/shifts");
-    if (res.ok) setData(res.data as MyShiftsView);
+    const res = await api<MyShiftsData>("/api/shifts");
+    if (res.ok) setData(res.data as MyShiftsData);
     else setError(res.data.error ?? "שגיאה בטעינת המשמרות");
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת המשמרות מהשרת בעת פתיחת העמוד
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת הססיות מהשרת בעת פתיחת העמוד
     load();
+    // קריאת פרמטר החזרה מהכתובת (קיים רק בדפדפן)
+    setReturnId(parseReturnPaymentId(new URLSearchParams(window.location.search).get("purchase")));
+  }, [load]);
+
+  const dismissReturn = useCallback(() => {
+    setReturnId(null);
+    window.history.replaceState(null, "", SHIFT_PURCHASE_START_PATH);
+    void load();
   }, [load]);
 
   if (error) return <Alert tone="error">{error}</Alert>;
@@ -47,15 +61,17 @@ export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
   return (
     <div className="space-y-8">
       {notice && <Alert tone="success">{notice}</Alert>}
+      {returnId && <ShiftPurchaseReturn paymentId={returnId} onActivated={() => void load()} onDismiss={dismissReturn} />}
+      {data.onlinePurchase?.available && !returnId && <OpenShiftPurchase onChanged={() => void load()} />}
 
       <section className="space-y-4">
-        <SectionTitle hint="שינוי או ביטול של משמרת מחייבים אישור מנהל">המשמרות שלי</SectionTitle>
+        <SectionTitle hint="שינוי או ביטול של ססיה מחייבים אישור מנהל">הססיות שלי</SectionTitle>
         {data.shifts.length === 0 ? (
-          <EmptyState icon="calendar">אין לכם משמרות קבועות.</EmptyState>
+          <EmptyState icon="calendar">אין לכם ססיות.</EmptyState>
         ) : (
           <ul className="space-y-4">
             {data.shifts.map((s) => (
-              <ShiftCard key={s.id} shift={s} windows={windows} onChanged={load} onNotice={setNotice} />
+              <ShiftCard key={s.id} shift={s} windows={windows} onChanged={load} onNotice={setNotice} onlineAvailable={!!data.onlinePurchase?.available} />
             ))}
           </ul>
         )}
@@ -63,27 +79,46 @@ export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
 
       <ShiftPriceTable windows={windows} />
 
+      {data.eligible && data.onlinePurchase?.available && <NewShiftPurchase windows={windows} info={data.onlinePurchase} />}
+
+      {!(data.eligible && data.onlinePurchase?.available) && (
       <section className="space-y-4">
-        <SectionTitle hint="משמרת קבועה: אותו חדר, אותו יום ואותה משבצת, לשלושה חודשים קלנדריים לפחות">משמרת חדשה</SectionTitle>
+        <SectionTitle hint="ססיה: 12 מפגשים שבועיים באותו חדר, יום ושעה">ססיה חדשה</SectionTitle>
         {!data.eligible ? (
           <p className="card p-5 text-sm text-stone-600" data-testid="not-eligible">
             משמרות קבועות זמינות ללקוחות שאושרו לכך על ידי ההנהלה. לבקשת אישור אפשר לפנות אלינו.
           </p>
         ) : (
           <p className="card p-5 text-sm text-stone-600" data-testid="new-shift-contact">
-            משמרת קבועה נקבעת בתיאום עם ההנהלה. לקביעת משמרת חדשה פנו אלינו, ונשבץ אותה עבורכם. התשלום החודשי מתבצע
-            בתיאום עם ההנהלה.
+            ססיה נקבעת בתיאום עם ההנהלה. לקביעת ססיה חדשה פנו אלינו, ונשבץ אותה עבורכם. התשלום מתבצע בתיאום עם ההנהלה.
           </p>
         )}
       </section>
+      )}
     </div>
   );
 }
 
 // ───────────────────────────── כרטיס משמרת ─────────────────────────────
 
-function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; windows: ShiftWindowDef[]; onChanged: () => void; onNotice: (m: string) => void }) {
+function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { shift: ShiftView; windows: ShiftWindowDef[]; onChanged: () => void; onNotice: (m: string) => void; onlineAvailable: boolean }) {
   const [dialog, setDialog] = useState<"CHANGE" | "CANCEL" | null>(null);
+  const [renewError, setRenewError] = useState<string | null>(null);
+  const renewKey = useRef<string | null>(null);
+  const { busy: renewing, run: runRenew } = useSingleFlight();
+  const canRenew = onlineAvailable && shift.onlinePurchase && (shift.status === "ACTIVE" || shift.status === "ENDED");
+
+  async function renew() {
+    if (!window.confirm("לחדש את הססיה ל-12 מפגשים נוספים באותו חדר, יום ושעה, במחיר הנוכחי? תועברו לדף התשלום.")) return;
+    await runRenew(async () => {
+      setRenewError(null);
+      if (!renewKey.current) renewKey.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+      const res = await api<{ checkoutUrl?: string }>(`/api/shifts/${shift.id}/renew`, { body: { confirm: true, clientKey: renewKey.current } });
+      if (!res.ok) return setRenewError(res.data.error ?? "לא ניתן לחדש כרגע");
+      if (res.data.checkoutUrl) window.location.assign(res.data.checkoutUrl);
+      else setRenewError("קישור התשלום אינו זמין כרגע. נסו שוב בעוד רגע.");
+    });
+  }
   const st = SHIFT_STATUS_TEXT[shift.status] ?? { label: shift.status, tone: "neutral" as const };
   const canRequest = (shift.status === "ACTIVE" || shift.status === "SUSPENDED") && !shift.openRequest;
   const latest = shift.requests[0];
@@ -103,7 +138,13 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
               ? `${shekel(shift.monthlyPriceAgorot)} לחודש, ${shekel(shift.totalAgorot)} לשלושה חודשים (כולל מע"מ)`
               : `${shekel(shift.occurrencePriceAgorot)} למופע`}
           </p>
-          <p className="text-xs text-stone-500 mt-1">תשלום בתיאום עם ההנהלה: אין חיוב אוטומטי, ההנהלה מתעדת כל תשלום שהתקבל.</p>
+          {shift.onlinePurchase ? (
+            <p className="text-xs text-stone-500 mt-1" data-testid="online-paid-note">
+              {shift.status === "PENDING" ? "ממתינה לתשלום בעסקה אחת (אפשר לפרוס עד 3 תשלומים בכרטיס אשראי)." : "שולמה בעסקה אחת באתר. אין חיובים חודשיים נוספים."}
+            </p>
+          ) : (
+            <p className="text-xs text-stone-500 mt-1">תשלום בתיאום עם ההנהלה: אין חיוב אוטומטי, ההנהלה מתעדת כל תשלום שהתקבל.</p>
+          )}
         </div>
         <ToneBadge tone={st.tone}>{st.label}</ToneBadge>
       </div>
@@ -113,7 +154,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
           המשמרת מושעית: {suspensionText(shift.suspensionReason)}. המשבצות שלכם נשמרות, אך אין אפשרות להשתמש במשמרת עד החלטת מנהל.
         </Alert>
       )}
-      {shift.status === "PENDING" && <p className="text-sm text-bronze-700">התשלום הראשון ממתין לאישור ההנהלה. המשבצות שמורות עד לאישור.</p>}
+      {shift.status === "PENDING" && !shift.onlinePurchase && <p className="text-sm text-bronze-700">התשלום הראשון ממתין לאישור ההנהלה. המשבצות שמורות עד לאישור.</p>}
       {shift.makeups.length > 0 && (
         <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-3 text-sm space-y-2" data-testid="makeups">
           <p className="font-semibold text-stone-800">
@@ -140,6 +181,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
 
       {shift.sessions && <Sessions12Panel sessions={shift.sessions} />}
 
+      {!shift.onlinePurchase && (
       <div className="overflow-x-auto">
         <table className="table-base">
           <thead>
@@ -174,6 +216,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
           </tbody>
         </table>
       </div>
+      )}
       {shift.nextCharge && (
         <p className="text-sm text-stone-600">
           החיוב הבא: <strong>{shekel(shift.nextCharge.amountAgorot)}</strong>
@@ -198,7 +241,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
         )}
       </details>
 
-      {shift.charges.length > 0 && (
+      {!shift.onlinePurchase && shift.charges.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-semibold text-stone-700">היסטוריית חיובים ({shift.charges.length})</summary>
           <ul className="mt-2 divide-y divide-cream-100 text-sm">
@@ -226,6 +269,15 @@ function ShiftCard({ shift, windows, onChanged, onNotice }: { shift: ShiftView; 
           {latest.decisionNote && <span className="block mt-1 text-stone-500">הערת מנהל: {latest.decisionNote}</span>}
           {latest.status === "APPROVED" && latest.appliedFrom && <span className="block mt-1 text-stone-500">בתוקף מ-{dateLabel(latest.appliedFrom)}</span>}
         </p>
+      )}
+
+      {renewError && <Alert tone="error">{renewError}</Alert>}
+      {canRenew && (
+        <div>
+          <button type="button" className="btn btn-primary btn-sm" disabled={renewing} onClick={renew} data-testid="renew-shift">
+            חידוש הססיה ל-12 מפגשים נוספים
+          </button>
+        </div>
       )}
 
       {canRequest && (
@@ -284,10 +336,10 @@ function RequestDialog({ shift, windows, kind, onClose, onSent }: { shift: Shift
   }
 
   return (
-    <Dialog title={kind === "CANCEL" ? "פנייה למנהל: ביטול משמרת" : "פנייה למנהל: שינוי משמרת"} labelId={`req-${shift.id}`} onClose={onClose}>
+    <Dialog title={kind === "CANCEL" ? "פנייה למנהל: ביטול ססיה" : "פנייה למנהל: שינוי ססיה"} labelId={`req-${shift.id}`} onClose={onClose}>
       <p className="text-sm text-stone-600">
-        המשמרת היא התחייבות לשלושה חודשים, ולכן שינוי או ביטול אפשריים רק באישור מנהל. הפנייה <strong>אינה משנה דבר ואינה מבצעת החזר אוטומטי</strong>:
-        היא תיבדק על ידי מנהל, ועד להחלטתו המשמרת והחיובים נשארים כפי שהם. היעדרות ממפגש אינה מזכה בהחזר או בזיכוי.
+        הססיה היא התחייבות ל-12 מפגשים, ולכן שינוי או ביטול אפשריים רק באישור מנהל. הפנייה <strong>אינה משנה דבר ואינה מבצעת החזר אוטומטי</strong>:
+        היא תיבדק על ידי מנהל, ועד להחלטתו הססיה והתשלום נשארים כפי שהם. היעדרות ממפגש אינה מזכה בהחזר או בזיכוי.
         {kind === "CHANGE" && " שינוי נכנס לתוקף רק מתקופת חיוב שטרם חויבה."}
       </p>
       {kind === "CHANGE" && (

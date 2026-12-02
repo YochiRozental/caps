@@ -3,7 +3,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { agorotToShekels, assertFullName, normalizeIsraeliPhone, shekelsToAgorot } from "@/lib/payments/grow-provider";
 import { PrismaMockStore, type MockStore } from "@/lib/payments/mock-store";
-import { packageReturnPath } from "@/lib/payments/embedded-checkout";
+import { packageReturnPath, shiftReturnPath } from "@/lib/payments/embedded-checkout";
 import { timeStep } from "@/lib/payments/timing";
 import {
   PaymentError,
@@ -447,7 +447,7 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
         amount: agorotToShekels(input.amountAgorot),
         currency: input.currency,
         description: input.description,
-        purpose: input.metadata?.packageHours ? "PACKAGE" : input.metadata?.appointmentId ? "BOOKING" : "OTHER",
+        purpose: input.metadata?.packageHours ? "PACKAGE" : input.metadata?.appointmentId ? "BOOKING" : input.metadata?.shiftId ? "SHIFT" : "OTHER",
         fullName: customer.fullName,
         phone: customer.phone,
         email: customer.email,
@@ -455,6 +455,12 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
         // התראת שרת ישירה מ-Grow: מפעילה את החבילה גם אם הלקוח סגר את הדפדפן. תרחיש 1 צריך להעביר אותה ל-Grow
         notifyUrl: this.notifyUrlFor(providerPaymentId),
       };
+      // רכישת ססיה בלבד: מספר התשלומים המרבי שהלקוח רשאי לפרוס ב-Grow (עסקה אחת, עד N תשלומים). השדה נשלח רק כאן, כך שגוף הבקשה של
+      // כרטיסיות והזמנות נשאר זהה בייט-לבייט. תרחיש 1 ב-Make צריך מסלול נפרד ל-purpose = SHIFT שמעביר אותו (ראו make/README)
+      if (input.metadata?.shiftId) {
+        const n = Number(input.metadata.maxPayments);
+        if (Number.isInteger(n) && n >= 1 && n <= 12) payload.maxPayments = String(n);
+      }
       // מסלול הקישורים: הגוף נשאר בדיוק כפי שהיה (תאימות מלאה לתרחיש הפעיל). מסלול process: מצהירים על המסלול,
       // ושולחים cancelUrl לאותו דף החזרה (ביטול בתוך ה-iframe חוזר לאתר ולא נתקע בדף של Grow)
       if (flow === "process") {
@@ -520,6 +526,8 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
     // לכל רכישה כתובת משלה (/payments/return/<paymentId>): הדף מחזיר לעמוד הרכישה ומציג סטטוס מאומת מהשרת.
     // המזהה אינו מעניק דבר ואינו סוד; Grow מוסיף לסוף הכתובת "&response=success" והדף קורא רק את התחילית התקינה
     if (base && input.metadata?.packageHours) return `${base}${packageReturnPath(input.metadata.paymentId)}`;
+    // רכישת ססיה: דף חזרה ייעודי שמחזיר לעמוד הססיות (באותה לשונית או בתוך חלונית התשלום)
+    if (base && input.metadata?.shiftId) return `${base}${shiftReturnPath(input.metadata.paymentId)}`;
     return input.returnUrl;
   }
 

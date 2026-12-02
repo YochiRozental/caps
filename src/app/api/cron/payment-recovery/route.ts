@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getFlowProvider } from "@/lib/payments/flow";
 import { recoveryLogLine, runPaymentRecovery } from "@/lib/payments/recovery";
 import { expireStaleHolds } from "@/lib/payments/booking-payment";
+import { expireStaleShiftPurchases } from "@/lib/shifts/purchase";
 import { handleStalePendingPayments } from "@/lib/payments/stale-pending";
 import { retryPendingOpsAlerts } from "@/lib/payments/ops-alerts";
 import { acquireCronRun, finishCronRun } from "@/lib/cron-lock";
@@ -61,15 +62,20 @@ export async function POST(request: Request) {
       console.error("[payments] expire stale holds failed", err instanceof Error ? err.name : "unknown");
       return { expired: 0, failed: true as const };
     });
+    // רכישות ססיה שהחזקתן פקעה: אימות מול הספק, ואז הפעלה (אם שולם) או שחרור המפגשים. כשל כאן אינו עוצר את ההתאוששות
+    const shiftHolds = await expireStaleShiftPurchases({ provider, now }).catch((err) => {
+      console.error("[payments] expire stale shift purchases failed", err instanceof Error ? err.name : "unknown");
+      return { checked: 0, released: 0, activated: 0, failed: true as const };
+    });
     const summary = await runPaymentRecovery({ provider, now });
     // תשלומים ממתינים מעל 48 שעות: אימות אחרון אחד וסימון לבירור מנהל (ללא ביטול או חיוב אוטומטי)
     const stale = await handleStalePendingPayments({ provider, now });
     // התראות למנהל שלא נשלחו (למשל SMTP לא זמין): ניסיון חוזר, לכל היותר פעם בחלון לכל התראה
     const alertsRetried = await retryPendingOpsAlerts({ now });
-    console.log(`${recoveryLogLine(summary, performance.now() - started)} alertsRetried=${alertsRetried} holdsExpired=${holds.expired}`);
-    const failed = summary.errors > 0 || stale.errors > 0 || "failed" in holds;
-    await finishCronRun(prisma, run.id, failed ? "PARTIAL" : "SUCCEEDED", { ...summary, stale, alertsRetried, holdsExpired: holds.expired });
-    return NextResponse.json({ status: "DONE", ...summary, stale, alertsRetried, holdsExpired: holds.expired });
+    console.log(`${recoveryLogLine(summary, performance.now() - started)} alertsRetried=${alertsRetried} holdsExpired=${holds.expired} shiftPurchasesReleased=${shiftHolds.released}`);
+    const failed = summary.errors > 0 || stale.errors > 0 || "failed" in holds || "failed" in shiftHolds;
+    await finishCronRun(prisma, run.id, failed ? "PARTIAL" : "SUCCEEDED", { ...summary, stale, alertsRetried, holdsExpired: holds.expired, shiftPurchasesReleased: shiftHolds.released });
+    return NextResponse.json({ status: "DONE", ...summary, stale, alertsRetried, holdsExpired: holds.expired, shiftPurchasesReleased: shiftHolds.released });
   } catch (err) {
     console.error("[payments] recovery failed", err instanceof Error ? err.name : "unknown");
     await finishCronRun(prisma, run.id, "FAILED", { error: err instanceof Error ? err.name : "unknown" }).catch(() => {});

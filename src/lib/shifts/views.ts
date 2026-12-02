@@ -131,6 +131,10 @@ export interface ShiftView {
   nextCharge: { month: string; dueDate: string | null; amountAgorot: number } | null;
   requests: ShiftRequestView[];
   openRequest: ShiftRequestView | null;
+  /** נרכשה באתר בעסקה אחת (עד 3 תשלומים בכרטיס אשראי אצל Grow): אין חיובים חודשיים, חוב, תקופת חסד או השעיה בגין חיוב */
+  onlinePurchase: boolean;
+  /** ססיה ממתינה לתשלום מקוון: עד מתי המפגשים שמורים */
+  holdExpiresAt: string | null;
   /** מודל הססיה. SESSIONS_12 = המודל המאושר (12 מפגשים, 3 קבוצות תשלום) */
   sessionModel: string;
   /** פירוט מודל 12 המפגשים: נוצלו/נותרו, מועדים, דחיות, קבוצות ותשלום הבא. null במודל הישן */
@@ -185,7 +189,8 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
     };
   });
   // החיוב הבא: הראשון שטרם שולם ושמועדו עוד לא עבר (או הגיע היום)
-  const next = shift.status === "ACTIVE" ? months.find((m) => m.chargeStatus !== "PAID" && m.chargeStatus !== "WAIVED" && (v2 || (m.dueDate ?? `${m.month}-01`) >= today)) : undefined;
+  // ססיה שנרכשה מקוונת בעסקה אחת אינה מציגה "חיוב הבא": כל המחיר שולם (או ממתין) בעסקה אחת
+  const next = shift.status === "ACTIVE" && !shift.purchasePaymentId ? months.find((m) => m.chargeStatus !== "PAID" && m.chargeStatus !== "WAIVED" && (v2 || (m.dueDate ?? `${m.month}-01`) >= today)) : undefined;
   const makeups = shift.occurrences
     .filter((o) => o.makeupStatus !== null)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -237,6 +242,8 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
     nextCharge: next ? { month: next.month, dueDate: next.dueDate, amountAgorot: next.amountAgorot } : null,
     requests,
     openRequest: requests.find((r) => r.status === "PENDING") ?? null,
+    onlinePurchase: !!shift.purchasePaymentId,
+    holdExpiresAt: iso(shift.holdExpiresAt),
     sessionModel: shift.sessionModel,
     sessions: v2 ? sessions12ViewOf(shift, shift.occurrences, shift.charges, now) : null,
   };

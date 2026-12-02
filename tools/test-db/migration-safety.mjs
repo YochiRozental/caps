@@ -135,13 +135,22 @@ try {
   const afterA = await rowsOf();
   for (const t of tables) check(before[t] === afterA[t], `A: ${t}: ${before[t]} -> ${afterA[t]} rows preserved`);
   check(JSON.stringify(sumsBefore) === JSON.stringify(await sums()), "A: balances/payments/debts/paid charges unchanged");
+  // אחרי שלב B ב-0338895 (prisma/deferred-migrations ריקה) מיגרציית הסרת נתוני הכרטיס כבר חלק מ-prisma/migrations
+  const contractDone = deferred.length === 0;
+  if (contractDone) {
+    check(!(await cols("User")).includes("cardLast4") && (await q(`SELECT to_regclass('"PaymentMethod"') AS t`)).rows[0].t === null, "A: stored card data removed by the already-applied contract migration (intended)");
+    check((await count("PaymentAuthorization", `WHERE action::text='PAY_CARD'`)) === 0, "A: PAY_CARD authorizations removed (short-lived, intended)");
+  } else {
   check((await cols("User")).includes("cardLast4") && (await count("User", `WHERE "cardLast4"='4242'`)) === 1, "A: old card columns and values still present (previous code keeps working)");
   check((await count("PaymentMethod")) === 1 && (await count("Payment", `WHERE "paymentMethodId"='pm-1'`)) === 1, "A: PaymentMethod and its references still present");
   check((await count("PaymentAuthorization", `WHERE action::text='PAY_CARD'`)) === 1, "A: PAY_CARD authorization untouched (removed only in phase B)");
+  }
+  if (!contractDone) {
   check((await count("Shift", `WHERE "paymentMode"='MANUAL'`)) === 1, "A: existing session paymentMode unchanged");
   const def = (await q(`SELECT column_default FROM information_schema.columns WHERE table_name='Shift' AND column_name='paymentMode'`)).rows[0]?.column_default ?? "";
   check(def.includes("MANUAL"), `A: new sessions default to MANUAL, never AUTO (default=${def})`);
-  check(driftExit() === 2, "A: schema still differs from schema.prisma until phase B (expected: old card columns kept)");
+  }
+  check(driftExit() === (contractDone ? 0 : 2), "A: schema still differs from schema.prisma until phase B (expected: old card columns kept)");
 
   // ───────── שלב B (contract): + prisma/deferred-migrations ─────────
   const full = folderOf([...migrations, ...deferred]);

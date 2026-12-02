@@ -41,7 +41,7 @@ export function ShiftPriceTable({ windows }: { windows: ShiftWindowDef[] }) {
                   <br />
                   <span className="text-xs text-stone-500">{(w.workshopMonthlyPriceAgorot * 3) / 100} ₪ ל-12 מפגשים</span>
                 </td>
-                <td>12 מפגשים (3 תשלומים)</td>
+                <td>12 מפגשים, עסקה אחת (עד 3 תשלומים)</td>
               </tr>
             ))}
           </tbody>

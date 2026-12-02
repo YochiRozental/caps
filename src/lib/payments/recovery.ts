@@ -95,7 +95,9 @@ export function defaultRecoveryDeps(provider: PaymentProvider, now: Date): Recov
           environment: environmentOf(provider),
           createdAt: { gte: from, lte: to },
           OR: [
-            { purpose: { in: ["BOOKING", "PACKAGE"] }, status: "PENDING" },
+            { purpose: { in: ["BOOKING", "PACKAGE", "SHIFT_PURCHASE"] }, status: "PENDING" },
+            // ססיה ששוחררה בפקיעת ההחזקה: הקישור ב-Grow נשאר פעיל, ותשלום מאוחר בו מופעל אם המשבצות עדיין פנויות, אחרת מסומן להחזר ידני
+            { purpose: "SHIFT_PURCHASE", status: "CANCELLED", failureCode: "hold_expired" },
             // רכישות שהלקוח החליף: הקישור שלהן עשוי להישאר פעיל ב-Grow, ותשלום בהן מכובד אם יאומת
             { purpose: "PACKAGE", status: "CANCELLED", failureCode: { in: [...SUPERSEDED_FAILURE_CODES] } },
             // הזמנות שההחזקה שלהן פקעה או שבוטלו: הקישור ב-Grow נשאר פעיל, ותשלום בו מאוחר חייב להימצא ולהוחזר

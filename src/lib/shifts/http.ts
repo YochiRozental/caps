@@ -5,6 +5,8 @@ import type { PaymentProvider } from "@/lib/payments/provider";
 import { isJsonRequest, isSameOriginRequest } from "@/lib/same-origin";
 import { ShiftError } from "@/lib/shifts/errors";
 import { getShiftsProvider } from "@/lib/shifts/gate";
+import { isOnlineShiftPurchaseAvailable } from "@/lib/payments/online-scope";
+import { errorResponse as paymentErrorResponse } from "@/lib/payments/flow";
 
 /** עזרי נתיבי HTTP של משמרות: שער, הרשאות (נבדקות מול המסד, לא מול ה-JWT), הגנת CSRF ומיפוי שגיאות */
 
@@ -66,3 +68,14 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 
 export const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 export const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) ? v : undefined);
+
+/** ספק רכישת ססיה מקוונת: השער הכללי של הססיות פתוח וגם ONLINE_SHIFT_PAYMENT_ENABLED. אחרת null (והנתיב מחזיר 404) */
+export function purchaseGateProvider(): PaymentProvider | null {
+  const provider = gateProvider();
+  return provider && isOnlineShiftPurchaseAvailable(provider) ? provider : null;
+}
+
+/** שגיאות של שירות הרכישה: ShiftError (התנגשויות, זכאות) או PaymentFlowError (רכישה פתוחה, ספק) */
+export function purchaseErrorResponse(err: unknown) {
+  return err instanceof ShiftError ? shiftErrorResponse(err) : paymentErrorResponse(err);
+}

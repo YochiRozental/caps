@@ -49,7 +49,7 @@ export async function getFinanceOverview(range: Range = {}, includeShifts = true
         _count: true,
       }),
       prisma.payment.aggregate({ where: { status: "FAILED", ...(dateFilter ? { createdAt: dateFilter } : {}) }, _sum: { amountAgorot: true }, _count: true }),
-      prisma.payment.aggregate({ where: { status: "PENDING", purpose: { in: ["BOOKING", "PACKAGE", "DEBT"] }, createdAt: { lte: stuckBefore } }, _sum: { amountAgorot: true }, _count: true }),
+      prisma.payment.aggregate({ where: { status: "PENDING", purpose: { in: ["BOOKING", "PACKAGE", "DEBT", "SHIFT_PURCHASE"] }, createdAt: { lte: stuckBefore } }, _sum: { amountAgorot: true }, _count: true }),
       prisma.refund.aggregate({ where: { status: "SUCCEEDED", ...(dateFilter ? { createdAt: dateFilter } : {}) }, _sum: { amountAgorot: true }, _count: true }),
       prisma.refund.aggregate({ where: { status: "PENDING" }, _sum: { amountAgorot: true }, _count: true }),
       prisma.refund.aggregate({ where: { status: "FAILED", ...(dateFilter ? { createdAt: dateFilter } : {}) }, _sum: { amountAgorot: true }, _count: true }),
@@ -64,7 +64,7 @@ export async function getFinanceOverview(range: Range = {}, includeShifts = true
         _count: true,
       }),
       includeShifts ? prisma.shiftCharge.aggregate({ where: { status: "FAILED" }, _sum: { amountAgorot: true }, _count: true }) : null,
-      includeShifts ? prisma.shiftCharge.aggregate({ where: { status: "PENDING", OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }, _sum: { amountAgorot: true }, _count: true }) : null,
+      includeShifts ? prisma.shiftCharge.aggregate({ where: { status: "PENDING", shift: { status: { not: "PENDING" } }, OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }, _sum: { amountAgorot: true }, _count: true }) : null,
       includeShifts ? prisma.shiftCharge.aggregate({ where: { status: "UNKNOWN" }, _sum: { amountAgorot: true }, _count: true }) : null,
       includeShifts ? prisma.shift.count({ where: { status: "ACTIVE", charges: { some: { status: "FAILED", graceUntil: { gt: now } } } } }) : 0,
       includeShifts ? prisma.shift.count({ where: { status: "SUSPENDED" } }) : 0,
@@ -236,13 +236,13 @@ export async function getShiftFinance(now: Date = new Date()) {
   const [charges, graceShifts, suspended] = await Promise.all([
     prisma.shiftCharge.findMany({
       // חיוב ממתין נחשב חוב רק כשמועדו הגיע: שלושת החיובים נוצרים מראש, והעתידיים אינם חוב
-      where: { OR: [{ status: { in: ["FAILED", "UNKNOWN"] } }, { status: "PENDING", OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }] },
+      where: { OR: [{ status: { in: ["FAILED", "UNKNOWN"] } }, { status: "PENDING", shift: { status: { not: "PENDING" } }, OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }] },
       include: { shift: { include: { user: { select: { id: true, name: true } }, room: { select: { name: true } } } } },
       orderBy: { updatedAt: "desc" },
       take: 200,
     }),
     prisma.shift.findMany({ where: { status: "ACTIVE", charges: { some: { status: "FAILED", graceUntil: { gt: now } } } }, include: { user: { select: { id: true, name: true } }, room: { select: { name: true } }, charges: { where: { status: "FAILED" } } }, take: 100 }),
-    prisma.shift.findMany({ where: { status: "SUSPENDED" }, include: { user: { select: { id: true, name: true } }, room: { select: { name: true } }, charges: { where: { OR: [{ status: { in: ["FAILED", "UNKNOWN"] } }, { status: "PENDING", OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }] } } }, take: 100 }),
+    prisma.shift.findMany({ where: { status: "SUSPENDED" }, include: { user: { select: { id: true, name: true } }, room: { select: { name: true } }, charges: { where: { OR: [{ status: { in: ["FAILED", "UNKNOWN"] } }, { status: "PENDING", shift: { status: { not: "PENDING" } }, OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }] } } }, take: 100 }),
   ]);
   return {
     charges: charges.map((c) => ({

@@ -153,8 +153,9 @@ export async function refundChargeAmount(params: {
   createdById?: string;
 }): Promise<number> {
   const { db = defaultDb, provider, chargeId, amountAgorot, key, reason, createdById } = params;
-  const charge = await db.shiftCharge.findUniqueOrThrow({ where: { id: chargeId }, include: { payment: { include: { refunds: true } } } });
-  const payment = charge.payment;
+  const charge = await db.shiftCharge.findUniqueOrThrow({ where: { id: chargeId }, include: { payment: { include: { refunds: true } }, shift: { select: { purchasePayment: { include: { refunds: true } } } } } });
+  // ססיה שנרכשה מקוונת בעסקה אחת: ההחזר החלקי נגזר מהעסקה היחידה של הססיה (בגבול הסכום ששולם)
+  const payment = charge.payment ?? charge.shift.purchasePayment;
   if (charge.status !== "PAID" || !payment || payment.status !== "SUCCEEDED" || !payment.providerPaymentId) return 0;
 
   const existing = payment.refunds.find((r) => r.idempotencyKey === key);

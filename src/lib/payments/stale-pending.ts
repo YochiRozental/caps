@@ -26,7 +26,7 @@ export async function handleStalePendingPayments(params: { provider: PaymentProv
   const summary: StaleSummary = { stale: 0, resolved: 0, flagged: 0, errors: 0 };
   const candidates = await prisma.payment.findMany({
     where: {
-      purpose: { in: ["BOOKING", "PACKAGE"] },
+      purpose: { in: ["BOOKING", "PACKAGE", "SHIFT_PURCHASE"] },
       status: "PENDING",
       provider: params.provider.name,
       environment: environmentOf(params.provider),
