@@ -193,11 +193,11 @@ tier ל-Cron). אין ליצור אותם בלי אישור.
   (עמודה `User.sessionVersion` עם ברירת מחדל 0). להחיל עם `npx prisma migrate deploy` **לפני** שהקוד החדש עולה, אחרת הלוגין נכשל
   על עמודה חסרה. הקוד הישן ממשיך לעבוד מול הסכמה החדשה.
 - **דורש ספק מייל מוגדר** (סעיף 10). בלעדיו `POST /api/password-reset/request` מחזיר 503 והדף מציג הודעה עם דרכי פנייה חלופיות.
-- **כתובת הקישור:** `SITE_URL` אם הוגדר; אחרת Production = `https://caps.co.il`; אחרת (Staging) `RENDER_EXTERNAL_HOSTNAME`; בפיתוח
+- **כתובת הקישור:** Production = `https://caps.co.il` תמיד (לא תלוי ב-`SITE_URL`); אחרת (Staging) `RENDER_EXTERNAL_HOSTNAME`; בפיתוח
   מקומי כתובת הבקשה. לעולם לא כותרת Host של בקשה. הטוקן בחלק `#` של הכתובת.
 - **ביטול Sessions:** איפוס מעלה `sessionVersion`, וכל JWT ישן נדחה בקריאה הבאה ב-Node (`auth()`). טוקנים שהונפקו לפני הפריסה
   נחשבים גרסה 0 ולכן אינם מתנתקים בפריסה.
-- **הגבלות (במסד, בחלון שעה):** 3 לאימייל, 10 ל-IP, 60 כלליות (`RESET_EMAIL` / `RESET_IP` / `RESET_ALL` בטבלת `PinThrottle`).
+- **הגבלות (במסד, בחלון שעה):** 3 לאימייל, 10 ל-IP, 100 כלליות (נצרכת רק כשמייל באמת נשלח) (`RESET_EMAIL` / `RESET_IP` / `RESET_ALL` בטבלת `PinThrottle`).
 - **תפעול:** ביומן `[password-reset] email send failed` = כשל SMTP; `email provider is not configured` = חסרים משתנים.
 
 ## 10. שליחת מיילים: תשתית מרכזית (`src/lib/email.ts`)

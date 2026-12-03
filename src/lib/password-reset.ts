@@ -21,21 +21,16 @@ export const RESET_TOKEN_TTL_MS = 60 * 60_000;
  * - לכל אימייל: מגן על תיבת הדואר של המשתמש מהצפה.
  * - לכל כתובת IP: מגן מפני סריקה של הרבה אימיילים ממקור אחד.
  * - כללית: רשת ביטחון למקרה שה-IP מזויף (כותרות Proxy), כדי שאי אפשר יהיה להפעיל שליחת מיילים בלי גבול.
+ *   נספרת רק כשמייל עומד באמת להישלח (משתמש קיים, פעיל, ובתוך תקרת האימייל). בקשות על אימיילים לא רשומים לא צורכות אותה,
+ *   ולכן תוקף ללא כתובות אמיתיות לא יכול לחסום את השירות ללקוחות: כדי למצות 100 הוא צריך 34 אימיילים רשומים שונים.
  */
 export const RESET_LIMITS = {
   email: { max: 3, windowMs: 60 * 60_000 },
   ip: { max: 10, windowMs: 60 * 60_000 },
-  global: { max: 60, windowMs: 60 * 60_000 },
+  global: { max: 100, windowMs: 60 * 60_000 },
 } as const;
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-
-/** בודק ורושם את התקרות ברמת הבקשה (IP וכללית). false = לדחות עם 429. נקרא לפני התשובה, ואינו תלוי בקיום האימייל */
-export async function checkResetRequestAllowed(db: PrismaClient, ip: string, now: Date = new Date()): Promise<boolean> {
-  const ipOk = await consumeWindowedQuota(db, { scope: "RESET_IP", subject: hash(`ip:${ip}`), ...RESET_LIMITS.ip, now });
-  if (!ipOk) return false;
-  return consumeWindowedQuota(db, { scope: "RESET_ALL", subject: "*", ...RESET_LIMITS.global, now });
-}
 
 export function generateResetToken(): string {
   return randomBytes(32).toString("base64url");
@@ -45,14 +40,18 @@ export function hashResetToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** בודק ורושם את תקרת ה-IP ברמת הבקשה. false = לדחות עם 429. נקרא לפני התשובה, ואינו תלוי בקיום האימייל */
+export async function checkResetRequestAllowed(db: PrismaClient, ip: string, now: Date = new Date()): Promise<boolean> {
+  return consumeWindowedQuota(db, { scope: "RESET_IP", subject: hash(`ip:${ip}`), ...RESET_LIMITS.ip, now });
+}
+
 const emailSubject = (email: string) => hash(`reset:${email}`);
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 /** בסיס כתובת הקישור: מקור מהימן בלבד, לעולם לא כותרת Host של הבקשה (מניעת Host header poisoning) */
 export function resolveResetOrigin(requestUrl: string, env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.SITE_URL?.trim().replace(/\/+$/, "");
-  if (configured && /^https?:\/\//.test(configured)) return configured;
+  // Production: תמיד הכתובת הקנונית, בלי תלות במשתנה סביבה (SITE_URL שגוי לא יכול להפנות קישורי איפוס לכתובת אחרת)
   if (isIndexableSite(env as never)) return SITE_URL;
   return resolveTrustedPublicOrigin(env as StagingGateEnv, requestUrl);
 }
@@ -84,6 +83,8 @@ export async function createPasswordReset(
     select: { id: true, name: true, email: true, status: true },
   });
   if (!user?.email || user.status === "BLOCKED") return null;
+  // התקרה הכללית נצרכת רק כשמייל באמת עומד להישלח (ראו RESET_LIMITS)
+  if (!(await consumeWindowedQuota(db, { scope: "RESET_ALL", subject: "*", ...RESET_LIMITS.global, now }))) return null;
 
   const token = generateResetToken();
   await db.$transaction([

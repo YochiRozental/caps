@@ -44,7 +44,19 @@ const db = {
   $transaction: async (arg: unknown) => (typeof arg === "function" ? (arg as (tx: unknown) => unknown)(db) : Promise.all(arg as Promise<unknown>[])),
 };
 
-mock.module("@/lib/db-rate-limit", { namedExports: { consumeWindowedQuota: async (_db: unknown, p: { scope: string }) => (p.scope === "RESET_EMAIL" ? reserveAllowed : true) } });
+let globalCalls = 0;
+let globalAllowed = true;
+mock.module("@/lib/db-rate-limit", {
+  namedExports: {
+    consumeWindowedQuota: async (_db: unknown, p: { scope: string }) => {
+      if (p.scope === "RESET_ALL") {
+        globalCalls++;
+        return globalAllowed;
+      }
+      return p.scope === "RESET_EMAIL" ? reserveAllowed : true;
+    },
+  },
+});
 mock.module("@/lib/login-throttle", { namedExports: { recordLoginSuccess: async (_db: unknown, email: string) => void loginResets.push(email) } });
 
 let svc: typeof import("@/lib/password-reset");
@@ -59,6 +71,8 @@ beforeEach(() => {
   users = [mkUser()];
   tokens = [];
   reserveAllowed = true;
+  globalCalls = 0;
+  globalAllowed = true;
   loginResets = [];
 });
 
@@ -145,8 +159,8 @@ test("אישור: שתי בקשות מקבילות עם אותו טוקן - רק
 });
 
 test("כתובת הקישור: מקור מוגדר, Production, או מקור הבקשה בפיתוח - לעולם לא כותרת Host", () => {
-  assert.equal(svc.resolveResetOrigin("http://evil.test/x", { SITE_URL: "https://site.example/" } as never), "https://site.example");
-  assert.equal(svc.resolveResetOrigin("http://evil.test/x", { NODE_ENV: "production" } as never), "https://caps.co.il");
+  assert.equal(svc.resolveResetOrigin("http://evil.test/x", { NODE_ENV: "production", SITE_URL: "https://wrong.example" } as never), "https://caps.co.il");
+  assert.equal(svc.resolveResetOrigin("http://evil.test/x", { NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "caps.onrender.com" } as never), "https://caps.co.il");
   assert.equal(svc.resolveResetOrigin("http://localhost:3000/x", { NODE_ENV: "development" } as never), "http://localhost:3000");
   assert.equal(
     svc.resolveResetOrigin("http://localhost:10000/x", { NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "caps-staging-ppb1.onrender.com" } as never),
@@ -182,4 +196,18 @@ test("עיבוד בקשה: הצלחה בניסיון שני נחשבת הצלח�
 test("עיבוד בקשה: כשל במסד אינו זורק", async () => {
   const broken = { ...db, user: { findUnique: async () => { throw new Error("db down"); } } };
   assert.equal(await svc.processResetRequest(broken as never, { email: "dana@example.com", origin: "https://x", send: async () => {}, now: NOW }), "error");
+});
+
+test("תקרה כללית: לא נצרכת על אימייל לא רשום או חסום, ונצרכת רק כשמייל עומד להישלח; מיצוי שלה לא יוצר טוקן", async () => {
+  await svc.createPasswordReset(db as never, "nobody@example.com", "https://x", NOW);
+  users = [mkUser({ status: "BLOCKED" })];
+  await svc.createPasswordReset(db as never, "dana@example.com", "https://x", NOW);
+  assert.equal(globalCalls, 0, "תוקף עם כתובות לא רשומות לא מצרך את התקרה הכללית");
+  users = [mkUser()];
+  assert.ok(await svc.createPasswordReset(db as never, "dana@example.com", "https://x", NOW));
+  assert.equal(globalCalls, 1);
+  globalAllowed = false;
+  tokens = [];
+  assert.equal(await svc.createPasswordReset(db as never, "dana@example.com", "https://x", NOW), null);
+  assert.equal(tokens.length, 0);
 });
