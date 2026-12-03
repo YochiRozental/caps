@@ -173,7 +173,7 @@ export function SortableTh({
 }) {
   const dir = state.sort?.key === sortKey ? state.sort.dir : null;
   return (
-    <th aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}>
+    <th scope="col" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}>
       <button
         type="button"
         onClick={() => state.toggleSort(sortKey)}

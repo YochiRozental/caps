@@ -17,7 +17,6 @@ export function AnnouncementBar() {
 
   return (
     <div
-      role="status"
       className="w-full bg-bronze-50 border-b border-bronze-200/70 text-bronze-700"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-9 sm:min-h-10 py-1.5 flex items-center justify-center gap-2 text-center text-xs sm:text-sm font-medium">

@@ -536,7 +536,7 @@ export default function AdminAppointmentsPage() {
                     sortKey="startTime"
                     state={filterState}
                   />
-                  <th>שעה</th>
+                  <th scope="col">שעה</th>
                   <SortableTh label="חדר" sortKey="room" state={filterState} />
                   <SortableTh
                     label="לקוח"
@@ -558,7 +558,7 @@ export default function AdminAppointmentsPage() {
                     sortKey="status"
                     state={filterState}
                   />
-                  <th></th>
+                  <th scope="col"><span className="sr-only">פעולות</span></th>
                 </tr>
               </thead>
               <tbody>

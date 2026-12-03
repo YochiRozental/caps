@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import Image from "next/image";
 import { cloudinaryLoader } from "@/lib/gallery/cloudinary-loader";
 import { Icon } from "@/components/ui";
+import { useDialogFocus } from "@/components/a11y/use-dialog-focus";
 import type { GalleryImageItem } from "@/components/gallery/gallery-grid";
 
 export function Lightbox({
@@ -17,6 +18,9 @@ export function Lightbox({
   onClose: () => void;
   onIndexChange: (index: number) => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Escape מטופל למטה יחד עם החצים; ה-hook מנהל Focus (כניסה, לכידה, החזרה לכפתור שפתח)
+  useDialogFocus(dialogRef, { closeOnEscape: false });
   const goPrev = useCallback(
     () => onIndexChange((index - 1 + images.length) % images.length),
     [index, images.length, onIndexChange],
@@ -49,11 +53,15 @@ export function Lightbox({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="תצוגה מוגדלת של תמונה"
-      className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4 sm:p-8"
-      onClick={onClose}
+      className="a11y-dark fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4 sm:p-8"
+      onClick={(e) => {
+        // לחיצה על הרקע סוגרת (נוחות לעכבר); למקלדת יש Escape וכפתור סגירה
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <button
         type="button"
@@ -115,7 +123,7 @@ export function Lightbox({
       )}
 
       {images.length > 1 && (
-        <p className="mt-3 text-xs text-white/60 tabular-nums" dir="ltr" onClick={(e) => e.stopPropagation()}>
+        <p className="mt-3 text-xs text-white/60 tabular-nums" dir="ltr" aria-live="polite" onClick={(e) => e.stopPropagation()}>
           {index + 1} / {images.length}
         </p>
       )}

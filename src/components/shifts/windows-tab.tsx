@@ -99,12 +99,12 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
         <table className="table-base">
           <thead>
             <tr>
-              <th>שם</th>
-              <th>משעה</th>
-              <th>עד שעה</th>
-              <th>מחיר לחודש (₪)</th>
-              <th>מחיר חדר סדנאות (₪)</th>
-              <th>פעילה</th>
+              <th scope="col">שם</th>
+              <th scope="col">משעה</th>
+              <th scope="col">עד שעה</th>
+              <th scope="col">מחיר לחודש (₪)</th>
+              <th scope="col">מחיר חדר סדנאות (₪)</th>
+              <th scope="col">פעילה</th>
             </tr>
           </thead>
           <tbody>

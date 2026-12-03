@@ -98,13 +98,13 @@ export function DebtsTab({ version, onChanged, tell }: Props) {
           <table className="table-base" data-testid="debts-table">
             <thead>
               <tr>
-                <th>לקוח</th>
-                <th>מקור</th>
-                <th>סכום חוב</th>
-                <th>שולם</th>
-                <th>נמחל</th>
-                <th>יתרה</th>
-                <th>סטטוס</th>
+                <th scope="col">לקוח</th>
+                <th scope="col">מקור</th>
+                <th scope="col">סכום חוב</th>
+                <th scope="col">שולם</th>
+                <th scope="col">נמחל</th>
+                <th scope="col">יתרה</th>
+                <th scope="col">סטטוס</th>
               </tr>
             </thead>
             <tbody>
@@ -486,11 +486,11 @@ export function RefundsTab({ version, onChanged, tell }: Props) {
             <table className="table-base" data-testid="refunds-table">
               <thead>
                 <tr>
-                  <th>תאריך</th>
-                  <th>לקוח</th>
-                  <th>סכום החזר</th>
-                  <th>תשלום מקורי</th>
-                  <th>מצב</th>
+                  <th scope="col">תאריך</th>
+                  <th scope="col">לקוח</th>
+                  <th scope="col">סכום החזר</th>
+                  <th scope="col">תשלום מקורי</th>
+                  <th scope="col">מצב</th>
                 </tr>
               </thead>
               <tbody>
@@ -757,14 +757,14 @@ export function UnknownTab({ version, onChanged, tell }: Props) {
           <table className="table-base" data-testid="unknown-table">
             <thead>
               <tr>
-                <th>סוג</th>
-                <th>לקוח</th>
-                <th>סכום</th>
-                <th>ספק / מפתח</th>
-                <th>תאריך</th>
-                <th>הפעולה המקורית</th>
-                <th>בירור</th>
-                <th />
+                <th scope="col">סוג</th>
+                <th scope="col">לקוח</th>
+                <th scope="col">סכום</th>
+                <th scope="col">ספק / מפתח</th>
+                <th scope="col">תאריך</th>
+                <th scope="col">הפעולה המקורית</th>
+                <th scope="col">בירור</th>
+                <th scope="col"><span className="sr-only">פעולות</span></th>
               </tr>
             </thead>
             <tbody>

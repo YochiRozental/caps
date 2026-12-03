@@ -370,10 +370,12 @@ export default function BookingPage() {
                 min={todayIsoDate()}
                 onChange={(e) => handleManualDate(e.target.value)}
                 onBlur={() => setDateDraft(null)}
+                aria-invalid={dateDraftInvalid || undefined}
+                aria-describedby={dateDraftInvalid ? "booking-date-error" : undefined}
                 className="field"
               />
               {dateDraftInvalid && (
-                <p className="text-xs text-red-600 mt-1.5">
+                <p id="booking-date-error" role="alert" className="text-xs text-red-600 mt-1.5">
                   הזינו תאריך תקין מהיום ואילך
                 </p>
               )}
@@ -397,7 +399,7 @@ export default function BookingPage() {
                 hint="ההזמנה היא לשעה אחת · התנגשות עם הזמנה קיימת תוצג בסיכום למטה"
                 aside={
                   loadingBusy && (
-                    <span className="flex items-center gap-1.5 text-xs text-stone-400">
+                    <span role="status" className="flex items-center gap-1.5 text-xs text-stone-400">
                       <span className="w-3 h-3 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin" />
                       בודק זמינות...
                     </span>
@@ -483,7 +485,7 @@ export default function BookingPage() {
           </Alert>
         )}
 
-        <div className="sticky bottom-3 z-10 panel-brand rounded-[1.5rem] p-4 sm:px-7 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div data-a11y-avoid-fab="" className="sticky bottom-3 z-10 panel-brand rounded-[1.5rem] p-4 sm:px-7 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <RoomTile roomKey={roomKey} className="hidden sm:flex w-12 h-12" />
             <div className="min-w-0">

@@ -186,10 +186,10 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
         <table className="table-base">
           <thead>
             <tr>
-              <th>מועד חיוב</th>
-              <th>מפגשים בתקופה</th>
-              <th>סכום חיוב</th>
-              <th>מצב</th>
+              <th scope="col">מועד חיוב</th>
+              <th scope="col">מפגשים בתקופה</th>
+              <th scope="col">סכום חיוב</th>
+              <th scope="col">מצב</th>
             </tr>
           </thead>
           <tbody>

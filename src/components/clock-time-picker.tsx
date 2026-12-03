@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui";
+import { useDialogFocus } from "@/components/a11y/use-dialog-focus";
 
 const SIZE = 240;
 const CENTER = SIZE / 2;
@@ -159,6 +160,9 @@ function ClockDialog({
   const dragging = useRef(false);
   const dialRef = useRef<SVGSVGElement>(null);
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // החלונית המודאלית בלבד (inline אינו חלונית). Escape מטופל באפקט הקיים
+  useDialogFocus(dialogRef, { active: !inline, closeOnEscape: false });
 
   const isValid = (hh: number, mm: number) => {
     const t = hh * 60 + mm;
@@ -427,6 +431,7 @@ function ClockDialog({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

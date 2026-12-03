@@ -121,8 +121,8 @@ export function PricingTab({ onChanged, tell }: { onChanged: () => void; tell: (
           <table className="table-base">
             <thead>
               <tr>
-                <th>פריט</th>
-                <th>מחיר (₪)</th>
+                <th scope="col">פריט</th>
+                <th scope="col">מחיר (₪)</th>
               </tr>
             </thead>
             <tbody>

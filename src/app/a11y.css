@@ -1,0 +1,244 @@
+/*
+ * תשתית נגישות מרכזית — הקפסולה.
+ *
+ * עקרונות:
+ *  1. במצב ברירת המחדל אין כאן שום כלל שמשנה מראה, מלבד חיווי Focus למשתמשי מקלדת בלבד.
+ *  2. התאמות חזותיות מופעלות רק ע"י data attributes על <html> (data-a11y-*), שנקבעים מבחירת המשתמש
+ *     או מהעדפות המערכת (ראו src/lib/a11y/boot-script.ts).
+ *  3. מצב הניגודיות נשען על דריסת טוקני צבע (--color-*) ועל משתני --a11y-*, כך ששינוי עיצוב עתידי
+ *     דורש עדכון הטוקנים בלבד. חלק מהפרימיטיבים (card/btn-bronze/field) דורסים ישירות כי הם מגדירים
+ *     צבעים קבועים ב-globals.css — אם משנים אותם שם, יש לעדכן גם כאן (ראו docs/ACCESSIBILITY.md).
+ */
+
+/* ---------- טוקנים של נגישות ---------- */
+:root {
+  --a11y-focus: var(--color-brand-600);
+  --a11y-focus-on-dark: #fff;
+}
+
+/* ---------- Skip link ---------- */
+.a11y-skip-link {
+  position: fixed;
+  top: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 100;
+  padding: 0.625rem 1.25rem;
+  border-radius: 9999px;
+  background: var(--color-brand-800);
+  color: #fff;
+  font-weight: 700;
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-deep);
+  transform: translateY(-300%);
+}
+.a11y-skip-link:focus {
+  transform: none;
+}
+
+/* ---------- חיווי Focus (תמיד פעיל, מקלדת בלבד) ---------- */
+/* :where => ספציפיות אפס, ולא בשכבה => גובר על utilities כמו outline-none. כפתורי .btn שומרים על החיווי הקיים שלהם. */
+:where(a[href], button, summary, select, textarea, input, [role="button"], [role="tab"], [role="switch"], [tabindex]:not([tabindex="-1"])):where(:not(.btn)):focus-visible {
+  outline: 2px solid var(--a11y-focus);
+  outline-offset: 2px;
+}
+/* שדות טקסט מקבלים :focus-visible גם בלחיצת עכבר, לכן חיווי הטבעת רק כשהקלט האחרון היה מקלדת (נקבע ב-AccessibilityRuntime) */
+html[data-a11y-input="mouse"] :where(input, textarea, select):focus-visible {
+  outline: none;
+}
+html[data-a11y-input="keyboard"] .field:focus {
+  outline: 2px solid var(--a11y-focus);
+  outline-offset: 1px;
+}
+/* משטחים כהים */
+:is(.panel-brand, .a11y-dark) :focus-visible,
+:is(.panel-brand, .a11y-dark) .btn:focus-visible {
+  outline-color: var(--a11y-focus-on-dark);
+}
+/* אלמנטים ללא תפקיד אינטראקטיבי שמקבלים Focus תכנותי */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* ---------- הפחתת תנועה (בחירת משתמש או העדפת מערכת — ה-attribute נקבע בשני המקרים) ---------- */
+html[data-a11y-motion="reduce"] *,
+html[data-a11y-motion="reduce"] *::before,
+html[data-a11y-motion="reduce"] *::after {
+  transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
+  scroll-behavior: auto !important;
+}
+/* ספינרים נשארים (חיווי טעינה הכרחי) אך איטיים יותר; שאר האנימציות נעצרות */
+html[data-a11y-motion="reduce"] *:not(.animate-spin),
+html[data-a11y-motion="reduce"] *:not(.animate-spin)::before,
+html[data-a11y-motion="reduce"] *:not(.animate-spin)::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+html[data-a11y-motion="reduce"] .animate-spin {
+  animation-duration: 2.5s !important;
+}
+html[data-a11y-motion="reduce"] .btn:hover,
+html[data-a11y-motion="reduce"] .card-hover:hover {
+  transform: none !important;
+}
+
+/* ---------- גודל טקסט ---------- */
+html[data-a11y-text="110"] { font-size: 110%; }
+html[data-a11y-text="125"] { font-size: 125%; }
+html[data-a11y-text="150"] { font-size: 150%; }
+html[data-a11y-text="175"] { font-size: 175%; }
+html[data-a11y-text="200"] { font-size: 200%; }
+/* הסרגל הצדדי נשאר ברוחב קבוע בפיקסלים כדי שהתוכן ימשיך לקבל מקום (breakpoints אינם מושפעים מגודל הגופן) */
+html[data-a11y-text] [data-a11y-sidebar]:not([data-a11y-collapsed]) {
+  width: 272px;
+}
+html[data-a11y-text] [data-a11y-sidebar][data-a11y-collapsed] {
+  width: 80px;
+}
+
+/* ---------- הדגשת קישורים ---------- */
+html[data-a11y-links="on"] a:not(.btn):not([class*="btn-"]) {
+  text-decoration: underline !important;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* ---------- הדגשת Focus ---------- */
+html[data-a11y-focus="strong"] :focus-visible,
+html[data-a11y-focus="strong"] :where(input, textarea, select):focus {
+  outline: 4px solid #001c31 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 7px #fff !important;
+}
+html[data-a11y-focus="strong"] :is(.panel-brand, .a11y-dark) :focus-visible {
+  outline-color: #fff !important;
+  box-shadow: 0 0 0 7px #001c31 !important;
+}
+
+/* ---------- ניגודיות מוגברת ----------
+ * שכבה 1: טוקנים. Tailwind v4 מקמפל את כל המחלקות ל-var(--color-*), לכן דריסה כאן מחילה על כל הרכיבים.
+ * כל הערכים נבדקו מול לבן (#fff) ושמנת (#fff3e8) ל-4.5:1 לפחות לטקסט ול-3:1 לגבולות. */
+html[data-a11y-contrast="high"] {
+  /* טקסט */
+  --color-stone-300: #6b6560;
+  --color-stone-400: #57534e;
+  --color-stone-500: #44403c;
+  --color-stone-600: #292524;
+  --color-stone-700: #1c1917;
+  --color-stone-800: #0c0a09;
+  --foreground: #0c0a09;
+  --color-bronze-500: #8a6440;
+  --color-bronze-600: #6b4e31;
+  --color-bronze-700: #4a351f;
+  --color-gold-500: #7a5a30;
+  --color-gold-600: #6b4e31;
+  --color-red-500: #b91c1c;
+  --color-red-600: #991b1b;
+  --color-red-700: #7f1d1d;
+  --color-amber-700: #78350f;
+  --color-emerald-700: #065f46;
+  --color-sky-700: #075985;
+  --color-brand-400: #124769;
+  --color-brand-500: #0a3452;
+  /* גבולות ורכיבים (שדות, כפתורים משניים, כרטיסי בחירה) */
+  --color-cream-300: #8f7f68;
+  --color-bronze-200: #a98d68;
+  --a11y-focus: #001c31;
+}
+/* שכבה 2: פרימיטיבים שמגדירים צבעים קבועים (לא דרך טוקנים) */
+html[data-a11y-contrast="high"] .card {
+  background-image: none;
+  background-color: #fff;
+  border-color: var(--color-cream-300);
+}
+html[data-a11y-contrast="high"] .field {
+  border-color: #6b5d4a;
+}
+html[data-a11y-contrast="high"] .field::placeholder {
+  color: var(--color-stone-500);
+}
+html[data-a11y-contrast="high"] .btn-bronze {
+  background-image: none;
+  background-color: var(--color-bronze-700);
+  color: #fff;
+}
+html[data-a11y-contrast="high"] .btn-secondary {
+  border-color: #6b5d4a;
+  color: var(--color-stone-700);
+}
+html[data-a11y-contrast="high"] .btn-danger {
+  border-color: var(--color-red-600);
+}
+html[data-a11y-contrast="high"] .btn-ghost {
+  color: var(--color-stone-700);
+}
+html[data-a11y-contrast="high"] .btn:disabled {
+  opacity: 0.6;
+}
+html[data-a11y-contrast="high"] .badge {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+html[data-a11y-contrast="high"] .table-base th {
+  color: var(--color-bronze-700);
+  border-bottom-color: #6b5d4a;
+}
+html[data-a11y-contrast="high"] .table-base tbody tr {
+  border-top-color: var(--color-cream-300);
+}
+html[data-a11y-contrast="high"] .eyebrow {
+  color: var(--color-bronze-700);
+}
+/* שכבה 3: משטחים כהים — מחזירים את גווני הברונזה הבהירים לשימוש כטקסט על רקע נייבי */
+html[data-a11y-contrast="high"] :is(.panel-brand, .a11y-dark) {
+  --color-bronze-200: #e8d1b3;
+  --color-bronze-300: #d5b088;
+  --color-bronze-500: #ad7d50;
+  --color-cream-300: #e4d2b8;
+  --color-stone-300: #d6d3d1;
+  --color-stone-400: #a8a29e;
+}
+html[data-a11y-contrast="high"] :is(.panel-brand, .a11y-dark) :is(p, span, li, label, a):not([class*="text-"]) {
+  color: #fff;
+}
+/* טקסט לבן שקוף על משטחים כהים הופך לאטום */
+html[data-a11y-contrast="high"] :is(.panel-brand, .a11y-dark) [class*="text-white/"] {
+  color: #fff !important;
+}
+/* תמונת הרקע של הגוף: מסירים את שכבות הגרדיאנט כדי שהרקע יהיה אחיד */
+html[data-a11y-contrast="high"] body {
+  background-image: none;
+  background-color: #fff8f1;
+}
+
+/* ---------- כפתור ופאנל תפריט הנגישות ---------- */
+.a11y-fab {
+  position: fixed;
+  left: 1rem;
+  bottom: calc(1rem + var(--a11y-fab-lift, 0px));
+  z-index: 40;
+}
+.a11y-panel {
+  position: fixed;
+  left: 1rem;
+  bottom: calc(4.75rem + var(--a11y-fab-lift, 0px));
+  z-index: 41;
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 6.5rem - var(--a11y-fab-lift, 0px));
+  overflow-y: auto;
+}
+/* עמודים עם פס פעולה דביק בתחתית (למשל הזמנה) מסמנים data-a11y-avoid-fab, והכפתור מתרומם מעליו */
+body:has([data-a11y-avoid-fab]) {
+  --a11y-fab-lift: 6.5rem;
+}
+@media (max-width: 639px) {
+  body:has([data-a11y-avoid-fab]) {
+    --a11y-fab-lift: 10.5rem;
+  }
+}
+@media print {
+  .a11y-fab,
+  .a11y-panel,
+  .a11y-skip-link {
+    display: none;
+  }
+}

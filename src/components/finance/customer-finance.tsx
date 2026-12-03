@@ -83,7 +83,7 @@ export function CustomerFinance({ id }: { id: string }) {
         ) : (
           <div className="card overflow-x-auto mt-3">
             <table className="table-base" data-testid="customer-bookings">
-              <thead><tr><th>מועד</th><th>חדר</th><th>מצב</th><th>מחיר שסוכם</th><th>פעולות</th></tr></thead>
+              <thead><tr><th scope="col">מועד</th><th scope="col">חדר</th><th scope="col">מצב</th><th scope="col">מחיר שסוכם</th><th scope="col">פעולות</th></tr></thead>
               <tbody>
                 {card.appointments.map((a) => {
                   const actions = availableBookingActions(a);
@@ -122,7 +122,7 @@ export function CustomerFinance({ id }: { id: string }) {
           <div className="card overflow-x-auto mt-3">
             <table className="table-base">
               <thead>
-                <tr><th>נוצר</th><th>סכום</th><th>שולם</th><th>נמחל</th><th>יתרה</th><th>סטטוס</th></tr>
+                <tr><th scope="col">נוצר</th><th scope="col">סכום</th><th scope="col">שולם</th><th scope="col">נמחל</th><th scope="col">יתרה</th><th scope="col">סטטוס</th></tr>
               </thead>
               <tbody>
                 {card.debts.map((d) => {
@@ -151,7 +151,7 @@ export function CustomerFinance({ id }: { id: string }) {
         ) : (
           <div className="card overflow-x-auto mt-3">
             <table className="table-base">
-              <thead><tr><th>תאריך</th><th>מטרה</th><th>סכום</th><th>הוחזר</th><th>סטטוס</th><th /></tr></thead>
+              <thead><tr><th scope="col">תאריך</th><th scope="col">מטרה</th><th scope="col">סכום</th><th scope="col">הוחזר</th><th scope="col">סטטוס</th><th scope="col"><span className="sr-only">פעולות</span></th></tr></thead>
               <tbody>
                 {card.payments.map((p) => {
                   const st = PAYMENT_STATUS[p.status] ?? { label: p.status, tone: "neutral" as const };

@@ -18,7 +18,7 @@ export function PasswordInput({ className = "field", ...props }: PasswordInputPr
         aria-label={visible ? "הסתרת סיסמה" : "הצגת סיסמה"}
         aria-pressed={visible}
         title={visible ? "הסתרת סיסמה" : "הצגת סיסמה"}
-        className="absolute inset-y-0 left-0 flex items-center px-3 text-stone-400 hover:text-stone-600 focus-visible:text-brand-700 focus-visible:outline-none"
+        className="absolute inset-y-0 left-0 flex items-center px-3 text-stone-400 hover:text-stone-600 focus-visible:text-brand-700"
       >
         <Icon name={visible ? "eyeOff" : "eye"} className="w-5 h-5" />
       </button>

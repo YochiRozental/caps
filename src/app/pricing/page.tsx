@@ -58,9 +58,9 @@ export default async function PricingPage() {
             <table className="table-base">
               <thead>
                 <tr>
-                  <th>שעות המשמרת</th>
-                  <th>מחיר לקפסולה</th>
-                  <th>מחיר לחדר סדנאות</th>
+                  <th scope="col">שעות המשמרת</th>
+                  <th scope="col">מחיר לקפסולה</th>
+                  <th scope="col">מחיר לחדר סדנאות</th>
                 </tr>
               </thead>
               <tbody>

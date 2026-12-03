@@ -530,7 +530,7 @@ export function ManualRefundsPanel({ version, onChanged, tell }: { version: numb
         ) : (
           <div className="card overflow-x-auto mt-3">
             <table className="table-base">
-              <thead><tr><th>נדרש</th><th>לקוח</th><th>סכום החזר</th><th>העסקה המקורית</th><th>סיבה</th><th /></tr></thead>
+              <thead><tr><th scope="col">נדרש</th><th scope="col">לקוח</th><th scope="col">סכום החזר</th><th scope="col">העסקה המקורית</th><th scope="col">סיבה</th><th scope="col"><span className="sr-only">פעולות</span></th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.refundId}>

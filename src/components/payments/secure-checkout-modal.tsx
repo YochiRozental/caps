@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Alert, Icon } from "@/components/ui";
+import { useDialogFocus } from "@/components/a11y/use-dialog-focus";
 import { LegalNoticeText } from "@/components/legal/legal-text";
 import { shekel } from "@/lib/payments/client";
 import { CONFIRMATION_GRACE_MS, IFRAME_LOAD_TIMEOUT_MS, parseReturnMessage, type ReturnHint } from "@/lib/payments/embedded-checkout";
@@ -55,6 +56,9 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
   const { hours, amountAgorot, phase, checkoutUrl, error, returnHint, onStart, onClose, onReturned, onOpenExternal, onReopen, onCheckNow, onFrameLoaded } = props;
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // לפני אפקט הפוקוס על הכותרת, כדי ללכוד את האלמנט שפתח את החלונית ולהחזיר אליו Focus בסגירה. Escape מטופל למטה
+  useDialogFocus(dialogRef, { closeOnEscape: false, initialFocus: titleRef });
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameSlow, setFrameSlow] = useState(false);
   const [waitingLong, setWaitingLong] = useState(false);
@@ -147,6 +151,7 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
       data-testid="secure-checkout"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="secure-checkout-title"

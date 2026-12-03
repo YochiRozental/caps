@@ -1,5 +1,6 @@
 "use client";
 
+import { onTablistKeyDown, tabPanelProps, tabProps } from "@/components/a11y/tabs";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Alert, EmptyState, Loading, SectionTitle, StatCard } from "@/components/ui";
@@ -62,13 +63,12 @@ export function FinanceAdmin() {
 
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="ניהול כספי" className="flex gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="ניהול כספי" className="flex gap-1 overflow-x-auto" onKeyDown={(e) => onTablistKeyDown(e, "fin", tabs.map((x) => x.id), tab, (id) => { setTab(id as typeof tab); setNotice(null); })}>
         {tabs.map((t) => (
           <button
             key={t.id}
-            role="tab"
+            {...tabProps("fin", t.id, tab === t.id)}
             type="button"
-            aria-selected={tab === t.id}
             onClick={() => {
               setTab(t.id);
               setNotice(null);
@@ -80,6 +80,7 @@ export function FinanceAdmin() {
         ))}
       </div>
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      <div {...tabPanelProps("fin", tab)}>
       {tab === "overview" && <OverviewTab version={version} />}
       {tab === "pricing" && <PricingTab onChanged={refresh} tell={tell} />}
       {tab === "debts" && <DebtsTab version={version} onChanged={refresh} tell={tell} />}
@@ -89,6 +90,7 @@ export function FinanceAdmin() {
       {tab === "unknown" && <UnknownTab version={version} onChanged={refresh} tell={tell} />}
       {tab === "shifts" && <ShiftsFinanceTab version={version} />}
       {tab === "audit" && <AuditTab version={version} />}
+      </div>
     </div>
   );
 }
@@ -237,11 +239,11 @@ function OverviewTab({ version }: { version: number }) {
             <table className="table-base" data-testid="ledger">
               <thead>
                 <tr>
-                  <th>תאריך</th>
-                  <th>סוג</th>
-                  <th>לקוח</th>
-                  <th>סכום</th>
-                  <th>סטטוס</th>
+                  <th scope="col">תאריך</th>
+                  <th scope="col">סוג</th>
+                  <th scope="col">לקוח</th>
+                  <th scope="col">סכום</th>
+                  <th scope="col">סטטוס</th>
                 </tr>
               </thead>
               <tbody>
@@ -311,11 +313,11 @@ function ShiftsFinanceTab({ version }: { version: number }) {
             <table className="table-base" data-testid="shift-charges">
               <thead>
                 <tr>
-                  <th>לקוח</th>
-                  <th>חודש</th>
-                  <th>סכום</th>
-                  <th>מצב</th>
-                  <th>משמרת</th>
+                  <th scope="col">לקוח</th>
+                  <th scope="col">חודש</th>
+                  <th scope="col">סכום</th>
+                  <th scope="col">מצב</th>
+                  <th scope="col">משמרת</th>
                 </tr>
               </thead>
               <tbody>
@@ -433,12 +435,12 @@ function AuditTab({ version }: { version: number }) {
           <table className="table-base" data-testid="audit-table">
             <thead>
               <tr>
-                <th>זמן</th>
-                <th>פעולה</th>
-                <th>מנהל</th>
-                <th>לקוח</th>
-                <th>תוצאה</th>
-                <th>סיבה</th>
+                <th scope="col">זמן</th>
+                <th scope="col">פעולה</th>
+                <th scope="col">מנהל</th>
+                <th scope="col">לקוח</th>
+                <th scope="col">תוצאה</th>
+                <th scope="col">סיבה</th>
               </tr>
             </thead>
             <tbody>

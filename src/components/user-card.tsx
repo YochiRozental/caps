@@ -155,10 +155,10 @@ export function UserCard({
             <table className="table-base">
               <thead>
                 <tr>
-                  <th>תאריך</th>
-                  <th>שעות</th>
-                  <th>חדר</th>
-                  <th>סטטוס</th>
+                  <th scope="col">תאריך</th>
+                  <th scope="col">שעות</th>
+                  <th scope="col">חדר</th>
+                  <th scope="col">סטטוס</th>
                 </tr>
               </thead>
               <tbody>

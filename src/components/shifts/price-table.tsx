@@ -11,12 +11,12 @@ export function ShiftPriceTable({ windows }: { windows: ShiftWindowDef[] }) {
         <table className="table-base">
           <thead>
             <tr>
-              <th>שעות המשמרת</th>
-              <th>תדירות</th>
-              <th>מחיר לקפסולה (4 מפגשים)</th>
-              <th>סה&quot;כ ל-12 מפגשים</th>
-              <th>מחיר לחדר סדנאות</th>
-              <th>תקופה</th>
+              <th scope="col">שעות המשמרת</th>
+              <th scope="col">תדירות</th>
+              <th scope="col">מחיר לקפסולה (4 מפגשים)</th>
+              <th scope="col">סה&quot;כ ל-12 מפגשים</th>
+              <th scope="col">מחיר לחדר סדנאות</th>
+              <th scope="col">תקופה</th>
             </tr>
           </thead>
           <tbody>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { Icon, Logo, LogoMark, type IconName } from "@/components/ui";
+import { useDialogFocus } from "@/components/a11y/use-dialog-focus";
 
 type NavItem = {
   href: string;
@@ -27,6 +28,7 @@ function NavLink({
       href={link.href}
       onClick={onNavigate}
       title={collapsed ? link.label : undefined}
+      aria-label={collapsed ? link.label : undefined}
       aria-current={link.active ? "page" : undefined}
       className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
         collapsed ? "justify-center" : ""
@@ -60,11 +62,13 @@ function AdminNavGroup({
   links: NavItem[];
   onNavigate?: () => void;
 }) {
+  const linksId = useId();
   if (collapsed) {
     return (
       <Link
         href="/admin"
         title="ניהול"
+        aria-label="ניהול"
         aria-current={isAdminPath ? "page" : undefined}
         className={`flex items-center justify-center rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
           isAdminPath
@@ -86,6 +90,7 @@ function AdminNavGroup({
         type="button"
         onClick={onToggle}
         aria-expanded={open}
+        aria-controls={linksId}
         className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors w-full ${
           isAdminPath
             ? "text-brand-800 bg-bronze-50/60"
@@ -107,7 +112,7 @@ function AdminNavGroup({
           open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
         }`}
       >
-        <div className="overflow-hidden">
+        <div className="overflow-hidden" id={linksId} inert={!open}>
           <div className="flex flex-col gap-1 pt-1 ps-4">
             {links.map((l) => (
               <NavLink
@@ -207,6 +212,9 @@ export function Sidebar({
   const [contactActive, setContactActive] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  useDialogFocus(drawerRef, { active: drawerOpen, onClose: closeDrawer });
   const [adminOpenOverride, setAdminOpenOverride] = useState<boolean | null>(
     null,
   );
@@ -379,6 +387,7 @@ export function Sidebar({
             className="btn btn-ghost p-2!"
             aria-label="פתח תפריט"
             aria-expanded={drawerOpen}
+            aria-controls="mobile-drawer"
           >
             <Icon name="menu" className="w-6 h-6" />
           </button>
@@ -388,6 +397,12 @@ export function Sidebar({
 
       {/* תפריט נשלף למובייל */}
       <div
+        ref={drawerRef}
+        id="mobile-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="תפריט ראשי"
+        inert={!drawerOpen}
         className={`fixed inset-0 z-50 lg:hidden transition-opacity duration-300 ${
           drawerOpen
             ? "opacity-100 pointer-events-auto"
@@ -397,6 +412,7 @@ export function Sidebar({
         <button
           type="button"
           aria-label="סגור תפריט"
+          tabIndex={-1}
           onClick={() => setDrawerOpen(false)}
           className="absolute inset-0 bg-stone-900/40 backdrop-blur-[2px]"
         />
@@ -423,7 +439,7 @@ export function Sidebar({
             </button>
           </div>
           <div aria-hidden="true" className="hairline-bronze mx-4" />
-          <nav className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1">
+          <nav aria-label="ניווט ראשי" className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1">
             {isAdmin ? (
               <AdminNavGroup
                 collapsed={false}
@@ -456,6 +472,8 @@ export function Sidebar({
       {/* פריסת שולחן עבודה: תפריט צדדי + תוכן */}
       <div className="lg:flex lg:min-h-screen">
         <aside
+          data-a11y-sidebar=""
+          data-a11y-collapsed={collapsed ? "" : undefined}
           className={`hidden lg:flex lg:flex-col lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:border-e border-cream-200/80 bg-white/80 backdrop-blur-md transition-[width] duration-300 ${
             collapsed ? "lg:w-20" : "lg:w-72"
           }`}
@@ -495,7 +513,7 @@ export function Sidebar({
             </button>
           )}
           <div aria-hidden="true" className="hairline-bronze mx-4" />
-          <nav className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1">
+          <nav aria-label="ניווט ראשי" className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1">
             {isAdmin ? (
               <AdminNavGroup
                 collapsed={collapsed}

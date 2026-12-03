@@ -275,6 +275,7 @@ export default function AdminCalendarPage() {
               value={date}
               onChange={setDate}
               markedDates={markedDates}
+              markedLabel="יש הזמנות"
               onMonthChange={loadMonth}
             />
             <p className="text-xs text-stone-400 mt-3 text-center">

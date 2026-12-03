@@ -1,5 +1,6 @@
 "use client";
 
+import { onTablistKeyDown, tabPanelProps, tabProps } from "@/components/a11y/tabs";
 import { installmentsText, maxPaymentsForAmount } from "@/lib/payments/installments";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, EmptyState, Icon, Loading, SectionTitle, StatCard } from "@/components/ui";
@@ -138,12 +139,11 @@ export function HoursCenter({
       {returnId && <PurchaseReturnPanel paymentId={returnId} onActivated={bump} onSettled={settleReturn} onBackToPurchase={backToPurchase} onDismiss={dismissReturn} />}
       {recovered && <Alert tone="success">{recovered}</Alert>}
       {/* שלוש לשוניות ברוחב שווה שתמיד נכנסות במסך (בלי גלילה אופקית). במסך צר מאוד האייקון מוסתר והטקסט מוקטן */}
-      <div role="tablist" aria-label="חבילות שעות" className="grid grid-cols-3 gap-1.5 sm:gap-2 sm:flex">
+      <div role="tablist" aria-label="חבילות שעות" className="grid grid-cols-3 gap-1.5 sm:gap-2 sm:flex" onKeyDown={(e) => onTablistKeyDown(e, "hours", TABS.map((x) => x.id), tab, (id) => setTab(id as typeof tab))}>
         {TABS.map((t) => (
           <button
             key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
+            {...tabProps("hours", t.id, tab === t.id)}
             type="button"
             onClick={() => setTab(t.id)}
             className={`btn btn-sm w-full min-w-0 px-2! sm:w-auto sm:px-3.5! ${tab === t.id ? "btn-primary" : "btn-secondary"}`}
@@ -154,9 +154,11 @@ export function HoursCenter({
         ))}
       </div>
 
+      <div {...tabPanelProps("hours", tab)}>
       {tab === "balance" && <BalanceTab key={balanceVersion} onBuy={() => setTab("buy")} />}
       {tab === "buy" && <BuyTab canPurchase={canPurchase} locked={returnLocked} onActivated={bump} packages={packages} />}
       {tab === "history" && <HistoryTab />}
+      </div>
     </div>
   );
 }

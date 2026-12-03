@@ -7,6 +7,9 @@ import { Providers } from "@/components/providers";
 import { Sidebar } from "@/components/sidebar";
 import { ContactBanner } from "@/components/contact-banner";
 import { AnnouncementBar } from "@/components/announcement-bar";
+import { SkipLink } from "@/components/a11y/skip-link";
+import { AccessibilityMenu } from "@/components/a11y/accessibility-menu";
+import { A11Y_BOOT_SCRIPT } from "@/lib/a11y/boot-script";
 import { SITE_URL, SITE_NAME, SITE_TITLE, SITE_DESCRIPTION, isIndexableSite } from "@/lib/site";
 import { getShiftsProvider } from "@/lib/shifts/gate";
 import { getFinanceProvider } from "@/lib/finance/gate";
@@ -47,13 +50,19 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="he-IL"
       dir="rtl"
+      suppressHydrationWarning
       className={`${assistant.variable} ${frankRuhl.variable} h-full antialiased`}
     >
+      <head>
+        {/* מחיל העדפות נגישות לפני הציור הראשון (מונע הבהוב). ראו src/lib/a11y */}
+        <script dangerouslySetInnerHTML={{ __html: A11Y_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-full text-stone-800 font-sans">
+        <SkipLink />
         <Providers>
           <AnnouncementBar />
           <Sidebar showShifts={showShifts} showFinance={showFinance}>
-            <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
+            <main id="main-content" tabIndex={-1} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
               {children}
             </main>
             <section id="contact" className="scroll-mt-24">
@@ -85,6 +94,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </footer>
           </Sidebar>
         </Providers>
+        <AccessibilityMenu />
       </body>
     </html>
   );

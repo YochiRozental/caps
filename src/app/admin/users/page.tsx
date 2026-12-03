@@ -409,15 +409,15 @@ export default function AdminUsersPage() {
                   sortKey="appointments"
                   state={filterState}
                 />
-                <th>מגדר</th>
+                <th scope="col">מגדר</th>
                 <SortableTh label="תפקיד" sortKey="role" state={filterState} />
                 <SortableTh
                   label="סטטוס"
                   sortKey="status"
                   state={filterState}
                 />
-                <th>פעולות</th>
-                <th></th>
+                <th scope="col">פעולות</th>
+                <th scope="col"><span className="sr-only">פעולות</span></th>
               </tr>
             </thead>
             <tbody>

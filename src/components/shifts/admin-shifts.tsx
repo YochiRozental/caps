@@ -1,5 +1,6 @@
 "use client";
 
+import { onTablistKeyDown, tabPanelProps, tabProps } from "@/components/a11y/tabs";
 import { Sessions12Panel } from "@/components/shifts/sessions12-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -73,13 +74,12 @@ export function AdminShifts() {
 
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="ניהול משמרות" className="flex gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="ניהול משמרות" className="flex gap-1 overflow-x-auto" onKeyDown={(e) => onTablistKeyDown(e, "ashift", tabs.map((x) => x.id), tab, (id) => setTab(id as typeof tab))}>
         {tabs.map((t) => (
           <button
             key={t.id}
-            role="tab"
+            {...tabProps("ashift", t.id, tab === t.id)}
             type="button"
-            aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${tab === t.id ? "bg-brand-600 text-white" : "bg-cream-100 text-stone-600"}`}
           >
@@ -88,6 +88,7 @@ export function AdminShifts() {
         ))}
       </div>
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      <div {...tabPanelProps("ashift", tab)}>
       {!overview ? (
         <Loading />
       ) : (
@@ -99,6 +100,7 @@ export function AdminShifts() {
           {tab === "billing" && <BillingTab runs={overview.runs} onChanged={refresh} tell={tell} />}
         </>
       )}
+      </div>
     </div>
   );
 }
@@ -374,12 +376,12 @@ function ShiftsTab({ version, onChanged, tell, eligible }: { version: number; on
           <table className="table-base" data-testid="admin-shifts-table">
             <thead>
               <tr>
-                <th>לקוח</th>
-                <th>חדר</th>
-                <th>יום ומשבצת</th>
-                <th>תקופה</th>
-                <th>מצב</th>
-                <th>דורש טיפול</th>
+                <th scope="col">לקוח</th>
+                <th scope="col">חדר</th>
+                <th scope="col">יום ומשבצת</th>
+                <th scope="col">תקופה</th>
+                <th scope="col">מצב</th>
+                <th scope="col">דורש טיפול</th>
               </tr>
             </thead>
             <tbody>
@@ -798,11 +800,11 @@ function BillingTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChanged: 
             <table className="table-base">
               <thead>
                 <tr>
-                  <th>תקופה</th>
-                  <th>הפעלה</th>
-                  <th>מצב</th>
-                  <th>התחלה</th>
-                  <th>סיכום</th>
+                  <th scope="col">תקופה</th>
+                  <th scope="col">הפעלה</th>
+                  <th scope="col">מצב</th>
+                  <th scope="col">התחלה</th>
+                  <th scope="col">סיכום</th>
                 </tr>
               </thead>
               <tbody>
