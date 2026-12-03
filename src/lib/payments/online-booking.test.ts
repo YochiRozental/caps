@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { assertOnlineBookingPaymentAllowed, isOnlineBookingPaymentEnabled } from "@/lib/payments/online-scope";
 import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
 import { PaymentFlowError } from "@/lib/payments/shared";
@@ -56,7 +56,10 @@ describe("blueprint תרחיש 1: פילטר היצירה", () => {
 
   test("תרחישי האימות וה-approve אינם מסננים לפי purpose (תואמים ל-BOOKING ללא שינוי)", () => {
     for (const f of ["2-grow-verify-payment", "3-grow-approve-transaction", "3-grow-approve-transaction.sandbox-v2"]) {
-      const text = readFileSync(`make/${f}.blueprint.json`, "utf8");
+      // ה-sandbox-v2 הוא ייצוא מקומי בלבד (לא ב-git) — לא קיים ב-CI, ולכן מדלגים עליו כשחסר.
+      const path = `make/${f}.blueprint.json`;
+      if (f.endsWith(".sandbox-v2") && !existsSync(path)) continue;
+      const text = readFileSync(path, "utf8");
       assert.ok(!/1\.purpose|PACKAGE|BOOKING/.test(text), f);
     }
   });
