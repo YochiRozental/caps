@@ -1,11 +1,24 @@
 import crypto from "node:crypto";
+import { isKnownNonProductionHost, type StagingGateEnv } from "@/lib/staging-gate/config";
 
-const GALLERY_FOLDER = "clinics-gallery";
+const PRODUCTION_FOLDER = "clinics-gallery";
+const NON_PRODUCTION_FOLDER = "clinics-gallery-staging";
 
-/** תחילית ה-public_id של כל תמונות הגלריה. נקבעת בשרת בלבד */
-export const GALLERY_PUBLIC_ID_PREFIX = `${GALLERY_FOLDER}/`;
-/** public_id תקין שהשרת מנפיק: תיקיית הגלריה + 32 תווי hex אקראיים */
-const GALLERY_PUBLIC_ID_RE = /^clinics-gallery\/[a-f0-9]{32}$/;
+type FolderEnv = StagingGateEnv & { NODE_ENV?: string };
+
+/**
+ * תיקיית הגלריה ב-Cloudinary לפי הסביבה, כך ששתי הסביבות יכולות לחלוק חשבון בלי להיפגש:
+ *  - Production: "clinics-gallery" — רק כשרצים ב-Render (RENDER_EXTERNAL_HOSTNAME, מוזרק ע"י הפלטפורמה),
+ *    המארח אינו Staging/מארח לא-Production מוכר, ו-NODE_ENV=production.
+ *  - כל מקרה אחר (Staging, פיתוח מקומי, בדיקות, הגדרה חסרה): "clinics-gallery-staging".
+ * ברירת המחדל בטוחה: טעות בהגדרה לעולם לא כותבת/מוחקת בתיקיית ה-Production. אין משתנה סביבה שאפשר לשכוח.
+ */
+export function galleryFolder(env: FolderEnv = process.env as FolderEnv): string {
+  const host = env.RENDER_EXTERNAL_HOSTNAME;
+  const isProduction = env.NODE_ENV === "production" && !!host && !isKnownNonProductionHost(host, env);
+  return isProduction ? PRODUCTION_FOLDER : NON_PRODUCTION_FOLDER;
+}
+
 /** הפורמטים ש-Cloudinary יאכוף בהעלאה (allowed_formats חתום) */
 export const GALLERY_ALLOWED_FORMATS = ["jpg", "png", "gif", "webp"] as const;
 
@@ -30,12 +43,22 @@ export function signCloudinaryParams(params: Record<string, string | number>, ap
   return crypto.createHash("sha1").update(toSign + apiSecret).digest("hex");
 }
 
-export function isValidGalleryPublicId(publicId: unknown): publicId is string {
-  return typeof publicId === "string" && GALLERY_PUBLIC_ID_RE.test(publicId);
+/** public_id תקין שהשרת מנפיק בסביבה הזו: תיקיית הסביבה + 32 תווי hex אקראיים (תיקיית הסביבה השנייה נדחית) */
+export function isValidGalleryPublicId(publicId: unknown, env?: FolderEnv): publicId is string {
+  if (typeof publicId !== "string") return false;
+  return new RegExp(`^${galleryFolder(env)}/[a-f0-9]{32}$`).test(publicId);
 }
 
-export function newGalleryPublicId(): string {
-  return `${GALLERY_PUBLIC_ID_PREFIX}${crypto.randomBytes(16).toString("hex")}`;
+/**
+ * האם הנכס שייך לתיקיית הסביבה הנוכחית (גם בפורמט ישן). מחיקה מ-Cloudinary מותרת רק לנכסים כאלה.
+ * התחילית כוללת "/" כדי ש-clinics-gallery לא יתאים ל-clinics-gallery-staging ולהפך.
+ */
+export function isOwnGalleryAsset(publicId: unknown, env?: FolderEnv): publicId is string {
+  return typeof publicId === "string" && publicId.startsWith(`${galleryFolder(env)}/`) && !publicId.includes("..");
+}
+
+export function newGalleryPublicId(env?: FolderEnv): string {
+  return `${galleryFolder(env)}/${crypto.randomBytes(16).toString("hex")}`;
 }
 
 export type GalleryUploadSignature = {
@@ -52,10 +75,10 @@ export type GalleryUploadSignature = {
  * חתימה להעלאה ישירה מהדפדפן. ה-public_id נוצר כאן (אקראי) ו-overwrite=false חתום,
  * כך שהלקוח לא יכול לבחור מזהה ולא לדרוס נכס קיים. תוכן התמונה לא עובר בשרת.
  */
-export function createGalleryUploadSignature(): GalleryUploadSignature {
+export function createGalleryUploadSignature(env?: FolderEnv): GalleryUploadSignature {
   const { cloudName, apiKey, apiSecret } = getConfig();
   const timestamp = Math.floor(Date.now() / 1000);
-  const publicId = newGalleryPublicId();
+  const publicId = newGalleryPublicId(env);
   const allowedFormats = GALLERY_ALLOWED_FORMATS.join(",");
   const signature = signCloudinaryParams(
     { allowed_formats: allowedFormats, overwrite: "false", public_id: publicId, timestamp },
@@ -100,6 +123,9 @@ export async function fetchCloudinaryAsset(publicId: string): Promise<Cloudinary
 
 /** מחיקה מ-Cloudinary. "not found" נחשבת הצלחה (אידמפוטנטית) כדי לאפשר ניקוי שורות יתומות בבסיס הנתונים */
 export async function deleteImageFromCloudinary(publicId: string): Promise<void> {
+  if (!isOwnGalleryAsset(publicId)) {
+    throw new Error("סירוב למחוק נכס מחוץ לתיקיית הגלריה של הסביבה הזו");
+  }
   const { cloudName, apiKey, apiSecret } = getConfig();
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = signCloudinaryParams({ public_id: publicId, timestamp }, apiSecret);

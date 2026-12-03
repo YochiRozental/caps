@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/require-admin";
 import { prisma } from "@/lib/prisma";
-import { deleteImageFromCloudinary } from "@/lib/gallery/cloudinary";
+import { deleteImageFromCloudinary, isOwnGalleryAsset } from "@/lib/gallery/cloudinary";
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAdmin();
@@ -12,11 +12,16 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (!image) return NextResponse.json({ error: "התמונה לא נמצאה" }, { status: 404 });
 
   // מוחקים מהאחסון לפני מחיקת הרשומה: אם זה נכשל, הרשומה נשארת ואין תמונה "רפאים" בלי קובץ מגובה
-  try {
-    await deleteImageFromCloudinary(image.publicId);
-  } catch (error) {
-    console.error("[gallery] delete from Cloudinary failed:", error);
-    return NextResponse.json({ error: "מחיקת התמונה מהאחסון נכשלה. נסו שוב" }, { status: 502 });
+  // נכס מחוץ לתיקיית הסביבה (למשל רשומה שהועתקה מסביבה אחרת) לא נמחק מהאחסון לעולם — רק הרשומה מוסרת
+  if (isOwnGalleryAsset(image.publicId)) {
+    try {
+      await deleteImageFromCloudinary(image.publicId);
+    } catch (error) {
+      console.error("[gallery] delete from Cloudinary failed:", error);
+      return NextResponse.json({ error: "מחיקת התמונה מהאחסון נכשלה. נסו שוב" }, { status: 502 });
+    }
+  } else {
+    console.warn(`[gallery] skipping storage delete for asset outside this environment's folder: ${image.publicId}`);
   }
 
   try {

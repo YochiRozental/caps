@@ -20,7 +20,9 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * מחיקת נכס יתום מ-Cloudinary — רק אם אין עליו שום רשומה בגלריה (לעולם לא מוחק תמונה קיימת/מפורסמת).
+ * מחיקת נכס פסול מ-Cloudinary, אחרי בדיקה שאין עליו רשומה בגלריה.
+ * משמשת רק לפסילה דטרמיניסטית (גודל/פורמט): בקשה מקבילה על אותו נכס תיפסל באותה דרך ולעולם לא תשמור רשומה,
+ * ולכן אין מצב שהמחיקה פוגעת בתמונה שנשמרה. כשל DB לא-ודאי לא מוחק כלום (ראו POST).
  */
 async function deleteOrphanAsset(publicId: string) {
   try {
@@ -81,8 +83,9 @@ export async function POST(request: Request) {
       const winner = await prisma.galleryImage.findUnique({ where: { publicId } });
       if (winner) return NextResponse.json(winner, { status: 200 });
     }
-    console.error("[gallery] DB write failed after upload:", error);
-    await deleteOrphanAsset(publicId);
-    return NextResponse.json({ error: "שמירת נתוני התמונה נכשלה. יש להעלות שוב", retryUpload: true }, { status: 500 });
+    // לא מוחקים מ-Cloudinary: כשל DB הוא לא-ודאי, ובקשה מקבילה על אותו publicId עשויה לשמור אותו בו-זמנית.
+    // הנכס נשאר שמיש — ניסיון חוזר מהלקוח משלים רק את השמירה (בלי העלאה מחדש). במקרה הגרוע נשאר נכס יתום שקט.
+    console.error(`[gallery] DB write failed after upload (asset kept, retry will finalize): ${publicId}`, error);
+    return NextResponse.json({ error: "שמירת נתוני התמונה נכשלה. נסו שוב" }, { status: 500 });
   }
 }
