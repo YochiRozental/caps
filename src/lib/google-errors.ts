@@ -12,5 +12,7 @@ export const GOOGLE_ERRORS: Record<string, string> = {
 
 export function googleErrorMessage(code: string | null) {
   if (!code) return null;
-  return GOOGLE_ERRORS[code] ?? (code === "CredentialsSignin" ? null : "ההתחברות עם Google נכשלה. נסו שוב.");
+  if (code === "CredentialsSignin") return null;
+  // קוד שאינו של Google (למשל Configuration / MissingCSRF של Auth.js, שמפנה לכאן כל כשל) — הודעה כללית ולא ״Google נכשל״
+  return GOOGLE_ERRORS[code] ?? "ההתחברות נכשלה. נסו שוב.";
 }

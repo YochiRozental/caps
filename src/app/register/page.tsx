@@ -25,7 +25,9 @@ function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl");
-  const googleError = googleErrorMessage(searchParams.get("error"));
+  const [urlErrorDismissed, setUrlErrorDismissed] = useState(false);
+  // שגיאה מהכתובת (?error=) שייכת לניסיון קודם — מוסתרת מרגע שליחת הטופס
+  const googleError = urlErrorDismissed ? null : googleErrorMessage(searchParams.get("error"));
   const [form, setForm] = useState(EMPTY_FORM);
   // אישור התקנון ומדיניות הפרטיות: חובה, נאכף ונשמר בשרת
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -35,6 +37,7 @@ function RegisterForm() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setUrlErrorDismissed(true);
     setLoading(true);
 
     try {
