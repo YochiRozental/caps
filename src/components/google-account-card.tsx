@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
@@ -63,7 +64,7 @@ export function GoogleAccountCard({ linked, hasPassword, googleEnabled }: { link
         <form onSubmit={link} className="mt-3 space-y-3">
           <p className="text-sm text-stone-500">לקישור חשבון Google יש להזין את סיסמת האתר לאימות.</p>
           <label htmlFor="google-link-password" className="field-label">סיסמה</label>
-          <input id="google-link-password" required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="field" />
+          <PasswordInput id="google-link-password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="field" />
           <button type="submit" disabled={loading} className="btn btn-primary btn-sm">{loading ? "מעביר ל-Google..." : "קישור חשבון Google"}</button>
         </form>
       )}
@@ -71,7 +72,7 @@ export function GoogleAccountCard({ linked, hasPassword, googleEnabled }: { link
         <form onSubmit={setNewPassword} className="mt-4 space-y-3 border-t border-stone-100 pt-4">
           <p className="text-sm text-stone-500">אין לחשבון סיסמה. הגדרת סיסמה תאפשר גם התחברות רגילה ופעולות הדורשות אימות סיסמה.</p>
           <label htmlFor="google-set-password" className="field-label">סיסמה חדשה</label>
-          <input id="google-set-password" required minLength={8} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="field" />
+          <PasswordInput id="google-set-password" required minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="field" />
           <button type="submit" disabled={loading} className="btn btn-primary btn-sm">הגדרת סיסמה</button>
         </form>
       )}

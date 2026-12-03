@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -154,10 +155,9 @@ function RegisterForm() {
         </div>
         <div>
           <label htmlFor="reg-password" className="field-label">סיסמה *</label>
-          <input
+          <PasswordInput
             id="reg-password"
             required
-            type="password"
             minLength={8}
             autoComplete="new-password"
             value={form.password}

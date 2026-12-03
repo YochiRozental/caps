@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -321,8 +322,7 @@ export default function AdminUsersPage() {
             aria-label="תעודת זהות"
             className="field"
           />
-          <input
-            type="password"
+          <PasswordInput
             dir="ltr"
             autoComplete="new-password"
             value={form.password}

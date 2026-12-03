@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -78,10 +79,9 @@ function LoginForm() {
           <label htmlFor="login-password" className="field-label">
             סיסמה
           </label>
-          <input
+          <PasswordInput
             id="login-password"
             required
-            type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="field"

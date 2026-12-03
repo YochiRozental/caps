@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useState } from "react";
 import { signOut } from "next-auth/react";
 import { Alert, AuthShell } from "@/components/ui";
@@ -39,10 +40,9 @@ export default function ChangePasswordPage() {
       <form onSubmit={handleSubmit} className="space-y-5">
         <div>
           <label htmlFor="cp-current" className="field-label">סיסמה זמנית</label>
-          <input
+          <PasswordInput
             id="cp-current"
             required
-            type="password"
             dir="ltr"
             autoComplete="current-password"
             value={currentPassword}
@@ -52,10 +52,9 @@ export default function ChangePasswordPage() {
         </div>
         <div>
           <label htmlFor="cp-new" className="field-label">סיסמה חדשה</label>
-          <input
+          <PasswordInput
             id="cp-new"
             required
-            type="password"
             dir="ltr"
             autoComplete="new-password"
             value={newPassword}
@@ -65,10 +64,9 @@ export default function ChangePasswordPage() {
         </div>
         <div>
           <label htmlFor="cp-confirm" className="field-label">אימות סיסמה חדשה</label>
-          <input
+          <PasswordInput
             id="cp-confirm"
             required
-            type="password"
             dir="ltr"
             autoComplete="new-password"
             value={confirm}

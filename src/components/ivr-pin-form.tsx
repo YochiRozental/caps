@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useEffect, useState } from "react";
 import { Alert, Icon } from "@/components/ui";
 
@@ -85,10 +86,9 @@ export function IvrPinForm() {
       <form onSubmit={handleSubmit} className="space-y-5" autoComplete="off">
         <div>
           <label htmlFor="ivr-password" className="field-label">סיסמת האתר (לאימות)</label>
-          <input
+          <PasswordInput
             id="ivr-password"
             required
-            type="password"
             dir="ltr"
             autoComplete="current-password"
             value={password}
@@ -98,10 +98,9 @@ export function IvrPinForm() {
         </div>
         <div>
           <label htmlFor="ivr-pin" className="field-label">{status?.hasPin ? "קוד טלפוני חדש" : "קוד טלפוני"} (4 ספרות)</label>
-          <input
+          <PasswordInput
             id="ivr-pin"
             required
-            type="password"
             inputMode="numeric"
             pattern="\d{4}"
             maxLength={4}
@@ -114,10 +113,9 @@ export function IvrPinForm() {
         </div>
         <div>
           <label htmlFor="ivr-pin-confirm" className="field-label">הקלדת הקוד שוב</label>
-          <input
+          <PasswordInput
             id="ivr-pin-confirm"
             required
-            type="password"
             inputMode="numeric"
             pattern="\d{4}"
             maxLength={4}
