@@ -85,7 +85,7 @@
    git push origin main
    ```
    הדחיפה ל-`main` אינה פורסת (Auto-Deploy כבוי), אבל משפיעה על קוד סקריפטי ה-Cron (ללא שינוי ב-`scripts/`).
-3. Render > שירות `caps` > Manual Deploy > **Deploy a specific commit** > ה-SHA של ראש `main` אחרי המיזוג. לא להשתמש ב-Deploy latest commit.
+3. Render > שירות `caps` > Manual Deploy > **Deploy latest commit** (אחרי שוידא ש-`origin/main` מכיל רק את המיועד; Deploy a specific commit למקרים חריגים בלבד).
 4. ה-Build יריץ את המיגרציה. בלוג יופיע `Applying migration 20261202100000_online_shift_purchase` ו-`All migrations have been successfully applied`.
 5. אחרי העלייה: `Your service is live`, אין שגיאות בלוגי האפליקציה, הריצה הבאה של `caps-production-payment-recovery` מסתיימת בהצלחה.
 

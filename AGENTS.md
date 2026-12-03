@@ -7,3 +7,12 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+# Branch and deploy workflow
+
+- `staging` -> Render `caps-staging`; `main` -> Render `caps` (Production). Auto-Deploy is off in both.
+- Develop in feature branches. Merge to `staging` only what is ready for testing, then deploy with "Deploy latest commit" or `trigger_deploy`.
+- Merge to `main` (and deploy Production) only what was approved on Staging. Never merge unapproved work together with approved work; merge the approved feature branch, not `staging`, when `staging` holds unapproved work.
+- Before every deploy, verify the remote branch holds only the changes meant for that environment.
+- Deploying a specific commit is for exceptional cases only (e.g. rollback). No force push, no history rewriting.
+- Details: DEPLOY.md (section "נוהל ענפים ופריסה קבוע").
