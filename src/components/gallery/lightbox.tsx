@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect } from "react";
 import Image from "next/image";
+import { cloudinaryLoader } from "@/lib/gallery/cloudinary-loader";
 import { Icon } from "@/components/ui";
 import type { GalleryImageItem } from "@/components/gallery/gallery-grid";
 
@@ -96,6 +97,7 @@ export function Lightbox({
         onClick={(e) => e.stopPropagation()}
       >
         <Image
+          loader={cloudinaryLoader}
           src={image.url}
           alt={image.title ?? "תמונה מגלריית הקליניקות"}
           fill

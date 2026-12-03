@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import { cloudinaryLoader } from "@/lib/gallery/cloudinary-loader";
 import { Lightbox } from "@/components/gallery/lightbox";
 
 export type GalleryImageItem = {
@@ -28,6 +29,7 @@ export function GalleryGrid({ images }: { images: GalleryImageItem[] }) {
             aria-label={image.title ? `הגדלת התמונה: ${image.title}` : "הגדלת התמונה"}
           >
             <Image
+              loader={cloudinaryLoader}
               src={image.url}
               alt={image.title ?? "תמונה מגלריית הקליניקות"}
               fill

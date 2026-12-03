@@ -2,6 +2,12 @@
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Alert, EmptyState, Icon, Loading, PageHeader } from "@/components/ui";
+import { cloudinaryImageUrl } from "@/lib/gallery/cloudinary-loader";
+
+/** גבולות בדיקה מוקדמת בדפדפן (האכיפה האמיתית בשרת אחרי ההעלאה). חייב להתאים ל-MAX_IMAGE_BYTES */
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+const MAX_PARALLEL_UPLOADS = 2;
 
 type GalleryImage = {
   id: string;
@@ -21,6 +27,18 @@ type PendingUpload = {
   description: string;
   status: "pending" | "uploading" | "error";
   error?: string;
+  /** הקובץ כבר הועלה ל-Cloudinary אך השמירה נכשלה — ניסיון חוזר ישלים רק את השמירה, בלי העלאה כפולה */
+  publicId?: string;
+};
+
+type CloudinarySignature = {
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  publicId: string;
+  allowedFormats: string;
+  overwrite: string;
+  signature: string;
 };
 
 export default function AdminGalleryPage() {
@@ -67,34 +85,81 @@ export default function AdminGalleryPage() {
     });
   }
 
+  async function uploadToCloudinary(item: PendingUpload): Promise<string> {
+    if (item.file.size === 0) throw new Error("הקובץ ריק");
+    if (item.file.size > MAX_FILE_BYTES) throw new Error("הקובץ גדול מהמותר (עד 8MB)");
+    if (!ALLOWED_TYPES.includes(item.file.type)) throw new Error("הקובץ אינו תמונה תקינה (JPEG / PNG / GIF / WEBP)");
+
+    const signRes = await fetch("/api/admin/gallery/sign", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ size: item.file.size, type: item.file.type }),
+    });
+    const sig: (CloudinarySignature & { error?: string }) | null = await signRes.json().catch(() => null);
+    if (!signRes.ok || !sig) throw new Error(sig?.error ?? "קבלת הרשאת העלאה נכשלה");
+
+    // ההעלאה ישירות מהדפדפן ל-Cloudinary — תוכן התמונה לא עובר בשרת
+    const form = new FormData();
+    form.append("file", item.file);
+    form.append("api_key", sig.apiKey);
+    form.append("timestamp", String(sig.timestamp));
+    form.append("public_id", sig.publicId);
+    form.append("allowed_formats", sig.allowedFormats);
+    form.append("overwrite", sig.overwrite);
+    form.append("signature", sig.signature);
+    const upRes = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, {
+      method: "POST",
+      body: form,
+    });
+    if (!upRes.ok) {
+      const err = await upRes.json().catch(() => null);
+      throw new Error(err?.error?.message ? `ההעלאה לאחסון נכשלה: ${err.error.message}` : "ההעלאה לאחסון נכשלה");
+    }
+    return sig.publicId;
+  }
+
   async function uploadOne(item: PendingUpload): Promise<boolean> {
     updatePending(item.key, { status: "uploading", error: undefined });
-    const formData = new FormData();
-    formData.append("file", item.file);
-    if (item.title.trim()) formData.append("title", item.title.trim());
-    if (item.description.trim()) formData.append("description", item.description.trim());
-
+    let publicId = item.publicId;
     try {
-      const res = await fetch("/api/admin/gallery", { method: "POST", body: formData });
+      if (!publicId) {
+        publicId = await uploadToCloudinary(item);
+        updatePending(item.key, { publicId });
+      }
+      const res = await fetch("/api/admin/gallery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publicId, title: item.title.trim(), description: item.description.trim() }),
+      });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        updatePending(item.key, { status: "error", error: data?.error ?? "העלאה נכשלה" });
+        // retryUpload: הנכס נפסל/נמחק בשרת — בניסיון הבא מעלים מחדש
+        updatePending(item.key, {
+          status: "error",
+          error: data?.error ?? "העלאה נכשלה",
+          publicId: data?.retryUpload ? undefined : publicId,
+        });
         return false;
       }
-      setImages((prev) => [...(prev ?? []), data]);
+      setImages((prev) => (prev?.some((img) => img.id === data.id) ? prev : [...(prev ?? []), data]));
       URL.revokeObjectURL(item.previewUrl);
       setPending((prev) => prev.filter((p) => p.key !== item.key));
       return true;
-    } catch {
-      updatePending(item.key, { status: "error", error: "העלאה נכשלה — בדקו את החיבור" });
+    } catch (error) {
+      const message = error instanceof Error && error.message ? error.message : "העלאה נכשלה — בדקו את החיבור";
+      updatePending(item.key, { status: "error", error: message, publicId });
       return false;
     }
   }
 
   async function uploadAll() {
     setUploading(true);
-    const toUpload = pending.filter((p) => p.status !== "uploading");
-    await Promise.all(toUpload.map(uploadOne));
+    const queue = pending.filter((p) => p.status !== "uploading");
+    // תור עם מקסימום MAX_PARALLEL_UPLOADS העלאות במקביל
+    const worker = async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) await uploadOne(item);
+    };
+    await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL_UPLOADS, queue.length) }, worker));
     setUploading(false);
   }
 
@@ -268,7 +333,7 @@ export default function AdminGalleryPage() {
               >
                 <div className="relative aspect-video bg-cream-100">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image.url} alt={image.title ?? ""} className="absolute inset-0 w-full h-full object-cover" />
+                  <img src={cloudinaryImageUrl(image.url, 640)} alt={image.title ?? ""} className="absolute inset-0 w-full h-full object-cover" />
                   <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/40 text-white flex items-center justify-center">
                     <Icon name="grip" className="w-4 h-4" />
                   </span>
