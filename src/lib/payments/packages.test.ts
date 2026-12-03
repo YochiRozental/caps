@@ -331,7 +331,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(rows[0].status, "OPEN");
     // אין SMTP בסביבת הבדיקות: ההתראה לא נשלחה, הכשל נרשם, ויישלח בניסיון הבא
     assert.equal(rows[0].alertSentAt, null);
-    assert.equal(rows[0].lastAlertError, "smtp_not_configured");
+    assert.equal(rows[0].lastAlertError, "email_not_configured");
   });
 
   test("חיוב מרובה לאותה רכישה: חבילה אחת בלבד וחריגה אחת, גם באימות מקביל מהדפדפן ומההתראה", async () => {
