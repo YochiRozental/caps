@@ -15,7 +15,8 @@
     "db:studio": "prisma studio",
     "ivr": "tsx src/ivr/server.ts",
     "ivr:dev": "tsx watch src/ivr/server.ts",
-    "ivr:migrate-legacy-pins": "tsx scripts/migrate-legacy-ivr-pins.ts"
+    "ivr:migrate-legacy-pins": "tsx scripts/migrate-legacy-ivr-pins.ts",
+    "dev:google": "node scripts/dev-google.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.9.1",
