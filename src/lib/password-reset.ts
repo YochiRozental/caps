@@ -172,9 +172,6 @@ export async function processResetRequest(
           if (attempt < 2 && retryDelayMs > 0) await new Promise((r) => setTimeout(r, retryDelayMs));
         }
       }
-      if (outcome === "send_failed" && process.env.NODE_ENV === "development") {
-        console.warn(`[password-reset] (dev) reset link: ${mail.link}`);
-      }
     }
   } catch (error) {
     outcome = "error";

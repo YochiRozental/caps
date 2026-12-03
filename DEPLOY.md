@@ -192,11 +192,31 @@ tier ל-Cron). אין ליצור אותם בלי אישור.
 - **מיגרציות (תוספת בלבד, בלי מחיקה):** `20261203100000_password_reset_tokens` (טבלה חדשה) ו-`20261203110000_user_session_version`
   (עמודה `User.sessionVersion` עם ברירת מחדל 0). להחיל עם `npx prisma migrate deploy` **לפני** שהקוד החדש עולה, אחרת הלוגין נכשל
   על עמודה חסרה. הקוד הישן ממשיך לעבוד מול הסכמה החדשה.
-- **דורש SMTP:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. בלעדיהם `POST /api/password-reset/request` מחזיר 503
-  והדף מציג הודעה עם דרכי פנייה חלופיות. ב-Staging (מופע Free, SMTP חסום) לכן אי אפשר לבדוק שליחה אמיתית.
+- **דורש ספק מייל מוגדר** (סעיף 10). בלעדיו `POST /api/password-reset/request` מחזיר 503 והדף מציג הודעה עם דרכי פנייה חלופיות.
 - **כתובת הקישור:** `SITE_URL` אם הוגדר; אחרת Production = `https://caps.co.il`; אחרת (Staging) `RENDER_EXTERNAL_HOSTNAME`; בפיתוח
   מקומי כתובת הבקשה. לעולם לא כותרת Host של בקשה. הטוקן בחלק `#` של הכתובת.
 - **ביטול Sessions:** איפוס מעלה `sessionVersion`, וכל JWT ישן נדחה בקריאה הבאה ב-Node (`auth()`). טוקנים שהונפקו לפני הפריסה
   נחשבים גרסה 0 ולכן אינם מתנתקים בפריסה.
 - **הגבלות (במסד, בחלון שעה):** 3 לאימייל, 10 ל-IP, 60 כלליות (`RESET_EMAIL` / `RESET_IP` / `RESET_ALL` בטבלת `PinThrottle`).
-- **תפעול:** ביומן `[password-reset] email send failed` = כשל SMTP; `SMTP is not configured` = חסרים משתנים.
+- **תפעול:** ביומן `[password-reset] email send failed` = כשל SMTP; `email provider is not configured` = חסרים משתנים.
+
+## 10. שליחת מיילים: תשתית מרכזית (`src/lib/email.ts`)
+
+כל מייל באתר (אישור חשבון, צור קשר, ביטול עסקה, התראות מנהל, איפוס סיסמה והתראת שינוי סיסמה) עובר דרך `sendEmail`.
+
+| משתנה | חובה | משמעות |
+|---|---|---|
+| `EMAIL_PROVIDER` | לא | `smtp` (ברירת מחדל כשלא מוגדר: Production ממשיך כמו היום) או `resend`. ערך אחר = תצורה שגויה (נכשל סגור) |
+| `RESEND_API_KEY` | כש-`resend` | מפתח Sending access לדומיין `mail.caps.co.il`. סוד: לא בקוד ולא בלוגים |
+| `EMAIL_FROM` | לא | ברירת מחדל `הקפסולה <noreply@mail.caps.co.il>`. חייב להיות בדומיין המאומת. Reply-To קבוע: `info@caps.co.il` |
+| `EMAIL_STAGING_ALLOWLIST` | ב-Staging לבדיקות | כתובות או `@דומיין` מופרדות בפסיקים. מחוץ ל-Production נשלח **רק** אליהן ואל `info@caps.co.il` |
+| `SMTP_*` | כש-`smtp` | כמו קודם: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` |
+
+- **Resend:** HTTPS (פורט 443), לכן עובד גם על Render Free. timeout של 10 שניות, ניסיון חוזר אחד על רשת/429/5xx עם אותו `Idempotency-Key`
+  (מייל איפוס סיסמה: מפתח נגזר מ-hash של הקישור, כך שניסיון חוזר לא שולח כפול).
+- **הגנת Staging:** כל סביבה שאינה Production (גם פיתוח מקומי) שולחת רק לנמענים מורשים. ללא `EMAIL_STAGING_ALLOWLIST` אי אפשר לשלוח
+  ללקוח אמיתי בכלל; הכשל נרשם כ-`recipient_not_allowed`.
+- **לוגים:** רק קודי שגיאה קצרים (`resend_422_validation_error`, `resend_timeout`, `recipient_not_allowed`). לא נרשמים מפתח, נמענים,
+  גוף מייל, טוקנים או קישורי איפוס.
+- **בדיקת איפוס סיסמה מקצה לקצה ב-Staging:** להגדיר `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, ו-`EMAIL_STAGING_ALLOWLIST=<תיבת הבדיקה שלך>`;
+  ליצור בסביבה משתמש עם אימייל זהה לתיבה הזו; לבקש איפוס; לפתוח את הקישור (אחרי כניסה לשער ה-Staging באותו דפדפן); לבחור סיסמה; להתחבר.

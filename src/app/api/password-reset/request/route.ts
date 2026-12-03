@@ -6,7 +6,8 @@ import { checkPublicForm } from "@/lib/form-guard";
 import { isJsonRequest, isSameOriginRequest } from "@/lib/same-origin";
 import { checkResetRequestAllowed, processResetRequest, resolveResetOrigin } from "@/lib/password-reset";
 import { clientIp } from "@/lib/client-ip";
-import { isSmtpConfigured, sendPasswordResetEmail } from "@/lib/notifications";
+import { isEmailConfigured } from "@/lib/email";
+import { sendPasswordResetEmail } from "@/lib/notifications";
 
 const schema = z.object({
   email: z.string().trim().email("כתובת אימייל לא תקינה").max(120),
@@ -35,9 +36,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: guard.error }, { status: guard.status });
   }
 
-  // בלי SMTP אין דרך לשלוח קישור: מחזירים כשל מפורש במקום הצלחה כוזבת. התנאי זהה לכל אימייל, ולכן אינו חושף דבר
-  if (!isSmtpConfigured()) {
-    console.error("[password-reset] SMTP is not configured; cannot send reset emails");
+  // בלי ספק מייל מוגדר אין דרך לשלוח קישור: מחזירים כשל מפורש במקום הצלחה כוזבת. התנאי זהה לכל אימייל, ולכן אינו חושף דבר
+  if (!isEmailConfigured()) {
+    console.error("[password-reset] email provider is not configured; cannot send reset emails");
     return NextResponse.json({ error: UNAVAILABLE_ERROR }, { status: 503 });
   }
 
