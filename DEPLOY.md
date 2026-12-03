@@ -19,7 +19,8 @@
 - אין force push ואין דריסת היסטוריה בענפים `main` ו-`staging`. ניקוי `staging` מפיתוח שנדחה נעשה ב-`git revert`.
 - משתני הסביבה, מסדי הנתונים (Neon), הגדרות התשלומים וה-Cron נפרדים בין הסביבות ואינם תלויים בענף. החלפת ענף ב-Render אינה משנה אותם.
 - CI (`.github/workflows/ci.yml`) רץ גם על push ל-`staging` ועל Pull Request אליו.
-- שירותי ה-Cron (`caps-payment-recovery` ל-Staging, `caps-production-payment-recovery` ל-Production) נשארים על `main`: הסקריפט זהה, וההפרדה בין הסביבות במשתני הסביבה. הערה: ל-Cron מוגדר Auto-Deploy פעיל על `main` (בניגוד לשירותי ה-Web); לא שונה במסגרת השינוי הזה.
+- שירותי ה-Cron: `caps-payment-recovery` (Staging) מקושר לענף `staging`; `caps-production-payment-recovery` (Production) מקושר ל-`main`. בשניהם Auto-Deploy כבוי. הסקריפט (`scripts/cron-payment-recovery.mjs`) זהה, וההפרדה בין הסביבות נעשית במשתני הסביבה (כתובת היעד, `CRON_SECRET` ועוד) ולוח הזמנים (`*/15 * * * *`), שאינם תלויים בענף.
+- **מתי נדרשת פריסת Cron:** רק כשהשינוי נוגע בקוד שה-Cron מריץ או בבנייה שלו: `scripts/cron-payment-recovery.mjs`, מה שהוא מייבא, `package.json`/`package-lock.json` (שלב `npm ci`), או הפקודות/לוח הזמנים. שינוי אחר באפליקציה אינו דורש פריסת Cron (הוא קורא לנקודות הקצה של שירות ה-Web). כשנדרש: ב-Staging, אחרי מיזוג ל-`staging`, Manual Deploy → Deploy latest commit ב-`caps-payment-recovery`; ב-Production, רק אחרי אישור ומיזוג ל-`main`, Deploy latest commit ב-`caps-production-payment-recovery`. שינוי ענף ב-Render מפעיל פריסה אוטומטית אחת של אותו שירות. בכל פריסה: לאמת ש-`staging`/`main` המרוחק מכיל רק את המיועד.
 
 מסמך תפעולי. הכול כאן נבדק מול הקוד ומול מצב Neon בקריאה בלבד (ללא שינוי בנתונים). **שום שלב כאן לא בוצע עדיין.**
 

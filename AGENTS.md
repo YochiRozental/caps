@@ -16,3 +16,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Before every deploy, verify the remote branch holds only the changes meant for that environment.
 - Deploying a specific commit is for exceptional cases only (e.g. rollback). No force push, no history rewriting.
 - Details: DEPLOY.md (section "נוהל ענפים ופריסה קבוע").
+- Cron: `caps-payment-recovery` -> `staging`, `caps-production-payment-recovery` -> `main`; Auto-Deploy off on both. Redeploy a cron only when its code/build changes (`scripts/cron-payment-recovery.mjs` and its imports, `package*.json`, command/schedule): Staging cron after merging to `staging`, Production cron only after approval and merge to `main`. Never touch env vars, `CRON_SECRET`, target URLs or schedules as part of a branch change.
