@@ -89,6 +89,11 @@ function LoginForm() {
             onChange={(e) => setPassword(e.target.value)}
             className="field"
           />
+          <p className="mt-2 text-sm">
+            <Link href="/forgot-password" className="text-brand-700 font-semibold hover:underline">
+              שכחתי סיסמה
+            </Link>
+          </p>
         </div>
 
         {error && <Alert tone="error">{error}</Alert>}

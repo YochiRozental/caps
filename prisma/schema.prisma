@@ -79,11 +79,14 @@ model User {
   /// null = חשבון שנוצר דרך Google בלבד (אין סיסמת אתר עד שהמשתמש מגדיר אחת). אף מסלול לא מקבל סיסמה מול null
   passwordHash String?
   oauthAccounts OAuthAccount[]
+  passwordResetTokens PasswordResetToken[]
   /// קוד זיהוי טלפוני בן 4 ספרות (bcrypt), נפרד לחלוטין מסיסמת האתר. null = לא הוגדר. לעולם לא מוחזר ב-API
   ivrPinHash   String?
   ivrPinUpdatedAt DateTime?
   /// סיסמה זמנית שהוגדרה ע"י מנהל — המשתמש חייב להחליף אותה בכניסה הראשונה
   mustChangePassword Boolean   @default(false)
+  /// גרסת ה-Session: נבדקת בכל קריאת Session ומוטמעת ב-JWT בהתחברות. העלאתה (למשל באיפוס סיסמה) מבטלת את כל ה-Sessions הקיימים
+  sessionVersion Int           @default(0)
   role        Role          @default(CLIENT)
   status       UserStatus    @default(PENDING)
   appointments Appointment[]
@@ -982,6 +985,20 @@ model OAuthAccount {
 
   @@unique([provider, providerAccountId])
   @@unique([userId, provider])
+}
+
+/// טוקן לאיפוס סיסמה ("שכחתי סיסמה"). נשמר רק hash (SHA-256) של הטוקן; הטוקן עצמו נשלח במייל ואינו נשמר.
+/// חד-פעמי (usedAt) ובעל תוקף קצר (expiresAt)
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 // ───────────────────────── מסמכים משפטיים (תשתית בלבד) ─────────────────────────

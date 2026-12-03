@@ -186,3 +186,17 @@ tier ל-Cron). אין ליצור אותם בלי אישור.
    אלה מציגים למשתמשים שגיאה עם דרכי פנייה חלופיות (טלפון, וואטסאפ, דוא"ל) ואינם מציגים הצלחה כוזבת.
 5. גרסאות התקנון ומדיניות הפרטיות נרשמות בעליית השרת (טבלת `LegalDocumentVersion`); לוודא שאין ביומן
    `[legal] could not register current legal document versions`.
+
+## 9. איפוס סיסמה ("שכחתי סיסמה")
+
+- **מיגרציות (תוספת בלבד, בלי מחיקה):** `20261203100000_password_reset_tokens` (טבלה חדשה) ו-`20261203110000_user_session_version`
+  (עמודה `User.sessionVersion` עם ברירת מחדל 0). להחיל עם `npx prisma migrate deploy` **לפני** שהקוד החדש עולה, אחרת הלוגין נכשל
+  על עמודה חסרה. הקוד הישן ממשיך לעבוד מול הסכמה החדשה.
+- **דורש SMTP:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. בלעדיהם `POST /api/password-reset/request` מחזיר 503
+  והדף מציג הודעה עם דרכי פנייה חלופיות. ב-Staging (מופע Free, SMTP חסום) לכן אי אפשר לבדוק שליחה אמיתית.
+- **כתובת הקישור:** `SITE_URL` אם הוגדר; אחרת Production = `https://caps.co.il`; אחרת (Staging) `RENDER_EXTERNAL_HOSTNAME`; בפיתוח
+  מקומי כתובת הבקשה. לעולם לא כותרת Host של בקשה. הטוקן בחלק `#` של הכתובת.
+- **ביטול Sessions:** איפוס מעלה `sessionVersion`, וכל JWT ישן נדחה בקריאה הבאה ב-Node (`auth()`). טוקנים שהונפקו לפני הפריסה
+  נחשבים גרסה 0 ולכן אינם מתנתקים בפריסה.
+- **הגבלות (במסד, בחלון שעה):** 3 לאימייל, 10 ל-IP, 60 כלליות (`RESET_EMAIL` / `RESET_IP` / `RESET_ALL` בטבלת `PinThrottle`).
+- **תפעול:** ביומן `[password-reset] email send failed` = כשל SMTP; `SMTP is not configured` = חסרים משתנים.

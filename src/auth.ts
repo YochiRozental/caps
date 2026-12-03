@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
+import { isSessionRevoked } from "@/lib/session-version";
 import { recordLoginSuccess, reserveLoginAttempt } from "@/lib/login-throttle";
 import { GOOGLE_LINK_COOKIE, GOOGLE_PROVIDER, readLinkIntent, resolveGoogleLogin } from "@/lib/google-auth";
 
@@ -55,16 +56,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // נתוני ה-session נלקחים תמיד ממשתמש המסד המקושר ל-sub, לעולם לא מפרופיל Google
         const linked = await prisma.oAuthAccount.findUnique({
           where: { provider_providerAccountId: { provider: GOOGLE_PROVIDER, providerAccountId: account.providerAccountId } },
-          select: { user: { select: { id: true, role: true, status: true, mustChangePassword: true } } },
+          select: { user: { select: { id: true, role: true, status: true, mustChangePassword: true, sessionVersion: true } } },
         });
         if (!linked) throw new Error("google account not linked");
         token.id = linked.user.id;
         token.role = linked.user.role;
         token.status = linked.user.status;
         token.mustChangePassword = linked.user.mustChangePassword;
+        token.sv = linked.user.sessionVersion;
         return token;
       }
-      return authConfig.callbacks!.jwt!(params);
+      const refreshed = await authConfig.callbacks!.jwt!(params);
+      // התחברות חדשה (user קיים) נושאת את הגרסה העדכנית. בכל קריאה אחרת בודקים מול המסד: אחרי איפוס סיסמה הגרסה עלתה,
+      // ו-null מוחק את עוגיית ה-Session (Auth.js). לא נבדק ב-middleware (Edge, בלי מסד); הרשאות נאכפות ב-Node.
+      if (!params.user && refreshed?.id && (await isSessionRevoked(prisma, refreshed.id as string, refreshed.sv as number | undefined))) return null;
+      return refreshed;
     },
   },
   providers: [
@@ -105,6 +111,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           role: user.role,
           status: user.status,
           mustChangePassword: user.mustChangePassword,
+          sessionVersion: user.sessionVersion,
         };
       },
     }),

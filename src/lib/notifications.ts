@@ -223,3 +223,60 @@ export async function sendCancellationRequest(req: {
   });
   return { messageId: info.messageId as string | undefined };
 }
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** האם SMTP מוגדר בסביבה (כל ארבעת המשתנים). משמש לכשל מוקדם ומפורש במקום "הצלחה" שהמייל שלה לא ייצא */
+export function isSmtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !!(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS && env.SMTP_FROM);
+}
+
+/** מייל עם תוכן אבטחה (איפוס סיסמה). זורק אם SMTP אינו מוגדר או אם השליחה נכשלה; הקורא רושם כשל בלי לחשוף את התוכן */
+async function sendSecurityEmail(to: string, subject: string, paragraphs: string[], button?: { label: string; url: string }) {
+  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !SMTP_FROM) throw new Error("smtp_not_configured");
+
+  const transport = nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: Number(SMTP_PORT) || 587,
+    secure: Number(SMTP_PORT) === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    // הגבלות זמן קצרות: ב-Render Free פורט SMTP יוצא עלול להיחסם ולהיתקע, ושליחה רצה אחרי התשובה ולא צריכה להיתקע דקות
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
+  const text = [...paragraphs, ...(button ? [`${button.label}:\n${button.url}`] : [])].join("\n\n");
+  const html = `<div dir="rtl" style="text-align: right; font-family: Arial, sans-serif;">${paragraphs
+    .map((p) => `<p style="margin: 0 0 12px;">${escapeHtml(p)}</p>`)
+    .join("")}${
+    button
+      ? `<p style="margin: 20px 0;"><a href="${escapeHtml(button.url)}" style="background: #1f5f55; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; display: inline-block;">${escapeHtml(button.label)}</a></p><p style="margin: 0 0 12px; font-size: 13px; color: #666;">אם הכפתור אינו נפתח, ניתן להעתיק את הכתובת הבאה לדפדפן:<br><span dir="ltr">${escapeHtml(button.url)}</span></p>`
+      : ""
+  }</div>`;
+  await transport.sendMail({ from: SMTP_FROM, to, subject: `${nonProductionSubjectTag()}${subject}`, text, html });
+}
+
+/** קישור לאיפוס סיסמה. תקף שעה אחת ולשימוש חד-פעמי */
+export async function sendPasswordResetEmail(to: string, name: string, link: string) {
+  await sendSecurityEmail(
+    to,
+    "איפוס סיסמה",
+    [
+      `שלום ${name},`,
+      "התקבלה בקשה לאיפוס הסיסמה לחשבון שלך באתר. הקישור תקף למשך שעה אחת ולשימוש חד-פעמי.",
+      "אם לא ביקשת לאפס את הסיסמה, ניתן להתעלם מהמייל: הסיסמה הנוכחית נשארת בתוקף.",
+    ],
+    { label: "בחירת סיסמה חדשה", url: link },
+  );
+}
+
+/** התראה שהסיסמה הוחלפה (כדי שבעל החשבון ישים לב אם מישהו אחר ביצע את האיפוס) */
+export async function sendPasswordChangedEmail(to: string, name: string) {
+  await sendSecurityEmail(to, "הסיסמה שלך הוחלפה", [
+    `שלום ${name},`,
+    "הסיסמה לחשבון שלך באתר הוחלפה זה עתה.",
+    `אם לא ביצעת את השינוי, יש לפנות אלינו מיד בכתובת ${CONTACT_EMAIL}.`,
+  ]);
+}

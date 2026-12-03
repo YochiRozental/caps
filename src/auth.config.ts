@@ -17,6 +17,7 @@ export const authConfig: NextAuthConfig = {
         token.role = (user as { role: string }).role;
         token.status = (user as { status: "PENDING" | "APPROVED" | "BLOCKED" }).status;
         token.mustChangePassword = (user as { mustChangePassword?: boolean }).mustChangePassword ?? false;
+        token.sv = (user as { sessionVersion?: number }).sessionVersion ?? 0;
       }
       return token;
     },
