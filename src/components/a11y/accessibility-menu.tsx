@@ -88,11 +88,9 @@ export function AccessibilityMenu() {
 
   // סנכרון ראשוני אחרי hydration: ה-DOM כבר עודכן ע"י סקריפט ה-boot, כאן מסנכרנים את מצב הרכיב
   useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect -- קריאת localStorage/matchMedia אפשרית רק בצד הלקוח */
     storedRef.current = readStored();
     setStored(storedRef.current);
     setOs(readOs());
-    /* eslint-enable react-hooks/set-state-in-effect */
     const mqs = [window.matchMedia("(prefers-reduced-motion: reduce)"), window.matchMedia("(prefers-contrast: more)")];
     const onOsChange = () => {
       const next = readOs();
