@@ -11,6 +11,8 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
   reporter: [["list"]],
-  use: { baseURL, channel: "chrome", locale: "he-IL" },
+  globalSetup: "./e2e/gate.setup.ts",
+  // מצב עוגיית השער (ריק מול localhost); נוצר ב-e2e/gate.setup.ts
+  use: { baseURL, channel: "chrome", locale: "he-IL", storageState: "test-results/gate-state.json" },
   webServer: { command: "npm run dev", url: baseURL, reuseExistingServer: true, timeout: 120_000 },
 });
