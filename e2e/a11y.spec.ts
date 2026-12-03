@@ -175,3 +175,18 @@ test.describe("מובייל: תפריט נשלף", () => {
     await expect(opener).toBeFocused();
   });
 });
+
+test.describe("כפתור הנגישות לא מכסה שדה שמקבל Focus", () => {
+  for (const vp of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
+    test(`שדה הטלפון בטופס צור קשר (${vp.width}px)`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await page.goto("/login");
+      await page.getByLabel("טלפון", { exact: true }).focus();
+      await page.waitForTimeout(500);
+      const phone = await page.getByLabel("טלפון", { exact: true }).boundingBox();
+      const fab = await page.getByTestId("a11y-fab").boundingBox();
+      const overlap = !(phone!.x + phone!.width <= fab!.x || fab!.x + fab!.width <= phone!.x || phone!.y + phone!.height <= fab!.y || fab!.y + fab!.height <= phone!.y);
+      expect(overlap).toBe(false);
+    });
+  }
+});

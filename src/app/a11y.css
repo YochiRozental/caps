@@ -246,3 +246,12 @@ body:has([data-a11y-avoid-fab]) {
 /* תחת הגדלת טקסט, הפאנל והכפתור לא גדלים מעבר ל-150% כדי שיישארו שמישים במסך צר (הטקסט באתר ממשיך לגדול) */
 html[data-a11y-text="175"] :is(.a11y-panel, .a11y-fab) { --a11y-zoom: 0.857; zoom: var(--a11y-zoom); }
 html[data-a11y-text="200"] :is(.a11y-panel, .a11y-fab) { --a11y-zoom: 0.75; zoom: var(--a11y-zoom); }
+
+/* Focus Not Obscured (2.4.11): אלמנט שמקבל Focus (למשל שדה הטלפון בטופס צור קשר) נגלל למעלה מאזור הכפתור הצף,
+ * כך שהכפתור אינו מכסה אותו. לא משנה מראה. בעמודים עם פס דביק (data-a11y-avoid-fab) הרווח גדול יותר. */
+html {
+  scroll-padding-bottom: 5.5rem;
+}
+html:has([data-a11y-avoid-fab]) {
+  scroll-padding-bottom: 12rem;
+}
