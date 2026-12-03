@@ -222,8 +222,8 @@ html[data-a11y-contrast="high"] body {
   left: 1rem;
   bottom: calc(4.75rem + var(--a11y-fab-lift, 0px));
   z-index: 41;
-  width: min(22rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 6.5rem - var(--a11y-fab-lift, 0px));
+  width: min(22rem, calc((100vw - 2rem) / var(--a11y-zoom, 1)));
+  max-height: calc((100dvh - 6.5rem - var(--a11y-fab-lift, 0px)) / var(--a11y-zoom, 1));
   overflow-y: auto;
 }
 /* עמודים עם פס פעולה דביק בתחתית (למשל הזמנה) מסמנים data-a11y-avoid-fab, והכפתור מתרומם מעליו */
@@ -242,3 +242,7 @@ body:has([data-a11y-avoid-fab]) {
     display: none;
   }
 }
+
+/* תחת הגדלת טקסט, הפאנל והכפתור לא גדלים מעבר ל-150% כדי שיישארו שמישים במסך צר (הטקסט באתר ממשיך לגדול) */
+html[data-a11y-text="175"] :is(.a11y-panel, .a11y-fab) { --a11y-zoom: 0.857; zoom: var(--a11y-zoom); }
+html[data-a11y-text="200"] :is(.a11y-panel, .a11y-fab) { --a11y-zoom: 0.75; zoom: var(--a11y-zoom); }

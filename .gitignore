@@ -53,3 +53,7 @@ next-env.d.ts
 /.agents/
 /.claude/skills/
 /skills-lock.json
+
+# Playwright
+/test-results/
+/playwright-report/
