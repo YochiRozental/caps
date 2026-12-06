@@ -7,7 +7,12 @@ import { isJsonRequest, isSameOriginRequest } from "@/lib/same-origin";
 const contactSchema = z
   .object({
     name: z.string().trim().max(80, "השם ארוך מדי").optional(),
-    email: z.union([z.literal(""), z.string().trim().email("כתובת אימייל לא תקינה").max(120)]).optional(),
+    email: z
+      .preprocess(
+        (v) => (typeof v === "string" ? v.trim() : v),
+        z.union([z.literal(""), z.string().email("כתובת אימייל לא תקינה").max(120)]),
+      )
+      .optional(),
     phone: z.string().trim().max(30, "מספר טלפון ארוך מדי").optional(),
     message: z.string().trim().max(2000, "ההודעה ארוכה מדי").optional(),
     // צ'קבוקס שלא מסומן לא נשלח בכלל מהטופס; מסומן נשלח כ-"on"
@@ -17,7 +22,7 @@ const contactSchema = z
     // רגע פתיחת הטופס בדפדפן (הגנה מפני שליחה אוטומטית מהירה)
     startedAt: z.number().optional(),
   })
-  .refine((d) => d.email || d.phone, { message: "יש להזין טלפון או אימייל", path: ["phone"] });
+  .refine((d) => d.email || d.phone, { message: "יש להזין מספר טלפון או כתובת אימייל.", path: ["phone"] });
 
 const CONTACT_SEND_FAILED_ERROR =
   "ההודעה לא נשלחה עקב תקלה זמנית. ניתן לנסות שוב בעוד מספר דקות, או לפנות אלינו ישירות בטלפון או בדוא\"ל המופיעים כאן.";
