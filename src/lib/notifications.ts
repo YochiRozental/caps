@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { CONTACT_EMAIL, isEmailConfigured, sendEmail } from "@/lib/email";
+import { renderEmailHtml, renderTextEmail, textToParagraphs } from "@/lib/email-template";
 import { isIndexableSite } from "@/lib/site";
 
 /** סימון בנושא המייל כשהוא נשלח מסביבה שאינה Production (Staging / פיתוח), כדי שבדיקות לא ייראו כפניות אמיתיות */
@@ -41,10 +42,7 @@ async function sendApprovalEmail(email: string, name: string) {
     to: email,
     subject: `${nonProductionSubjectTag()}החשבון שלך אושר - ניתן להזמין קליניקות`,
     text,
-    html: `<div dir="rtl" style="text-align: right; font-family: Arial, sans-serif;">${text
-      .split("\n")
-      .map((line) => (line ? `<p style="margin: 0 0 12px;">${line}</p>` : ""))
-      .join("")}</div>`,
+    html: renderTextEmail("החשבון שלך אושר", text),
   });
 }
 
@@ -98,7 +96,7 @@ export { CONTACT_EMAIL };
  * התוכן נבנה ע"י הקורא וחייב להיות בלי טוקנים, סודות או פרטי כרטיס.
  */
 export async function sendAdminAlertEmail(alert: { subject: string; text: string }) {
-  await sendEmail({ to: process.env.PAYMENT_ALERT_EMAIL?.trim() || CONTACT_EMAIL, subject: alert.subject, text: alert.text });
+  await sendEmail({ to: process.env.PAYMENT_ALERT_EMAIL?.trim() || CONTACT_EMAIL, subject: alert.subject, text: alert.text, html: renderTextEmail(alert.subject, alert.text) });
 }
 
 /**
@@ -130,6 +128,7 @@ export async function sendContactMessage(msg: {
       : undefined,
     subject: `${nonProductionSubjectTag()}פנייה חדשה מהאתר${msg.name ? ` - ${msg.name.replace(/[\r\n]/g, " ")}` : msg.phone ? ` - ${msg.phone.replace(/[\r\n]/g, " ")}` : ""}`,
     text,
+    html: renderTextEmail("פנייה חדשה מהאתר", text),
   });
 }
 
@@ -170,22 +169,14 @@ export async function sendCancellationRequest(req: {
     replyTo: req.email ? `"${req.name.replace(/["\r\n]/g, "")}" <${req.email}>` : undefined,
     subject: `${nonProductionSubjectTag()}בקשת ביטול עסקה ${req.reference} - ${oneLine(req.name)}`,
     text,
+    html: renderTextEmail("בקשת ביטול עסקה", text),
   });
 }
-
-const escapeHtml = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** מייל עם תוכן אבטחה (איפוס סיסמה). זורק אם ספק המייל אינו מוגדר או אם השליחה נכשלה; הקורא רושם כשל בלי לחשוף את התוכן */
 async function sendSecurityEmail(to: string, subject: string, paragraphs: string[], button?: { label: string; url: string }, idempotencyKey?: string) {
   const text = [...paragraphs, ...(button ? [`${button.label}:\n${button.url}`] : [])].join("\n\n");
-  const html = `<div dir="rtl" style="text-align: right; font-family: Arial, sans-serif;">${paragraphs
-    .map((p) => `<p style="margin: 0 0 12px;">${escapeHtml(p)}</p>`)
-    .join("")}${
-    button
-      ? `<p style="margin: 20px 0;"><a href="${escapeHtml(button.url)}" style="background: #1f5f55; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; display: inline-block;">${escapeHtml(button.label)}</a></p><p style="margin: 0 0 12px; font-size: 13px; color: #666;">אם הכפתור אינו נפתח, ניתן להעתיק את הכתובת הבאה לדפדפן:<br><span dir="ltr">${escapeHtml(button.url)}</span></p>`
-      : ""
-  }</div>`;
+  const html = renderEmailHtml({ title: subject, bodyHtml: textToParagraphs(paragraphs.join("\n\n")), button });
   await sendEmail({ to, subject: `${nonProductionSubjectTag()}${subject}`, text, html, idempotencyKey });
 }
 
