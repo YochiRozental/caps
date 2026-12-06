@@ -254,6 +254,14 @@ model Payment {
   packageMinutes    Int                @default(0)
   /// תשלום הזמנה (purpose = BOOKING): כמה מתוך amountAgorot הוא הנחת 25% להזמנה ראשונה שכבר נכלל בסכום (0 = אין הנחה)
   discountAgorot    Int                @default(0)
+  /// תמחור מנהל להזמנה ידנית הזו בלבד (purpose = BOOKING, packageMinutes = 0): MANUAL (מחיר סופי) או PERCENT (אחוז הנחה).
+  /// amountAgorot הוא המחיר הסופי; adminListPriceAgorot המחיר הרגיל המקורי; adminDiscountAgorot ההנחה; adminDiscountBp האחוז
+  /// בנקודות בסיס (1% = 100), רק בהנחה באחוזים. adminPricedById המנהל שקבע. לא מתערבב עם discountAgorot (הנחת הזמנה ראשונה). null = תמחור רגיל
+  adminPricingMode     String?
+  adminListPriceAgorot Int?
+  adminDiscountAgorot  Int                @default(0)
+  adminDiscountBp      Int?
+  adminPricedById      String?
   hoursPackage      HoursPackage?
   shiftCharge       ShiftCharge?
   /// רכישה מקוונת של ססיה (purpose = SHIFT_PURCHASE): הססיה שהתשלום הזה מפעיל

@@ -19,6 +19,58 @@ import {
 } from "@/lib/payments/client";
 import type { HoldDetails } from "@/lib/payments/views";
 import type { RoomKey } from "@/generated/prisma/client";
+import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
+
+/** פרטי ההחזקה מנתיב המנהל: cardPaymentAvailable = האם תשלום באשראי על הזמנה מותר בסביבה (דגל שרת) */
+type AdminHoldDetails = HoldDetails & { cardPaymentAvailable?: boolean };
+type PendingPayment = NonNullable<HoldDetails["payment"]>;
+type Method = "balance" | "card";
+
+const isHttps = (url: unknown): url is string => typeof url === "string" && url.startsWith("https://");
+
+/** גוף הבקשה לפתיחה/חידוש תשלום ממתין, כך שהשרת יחשב בדיוק את אותו תשלום (ולא יחליף אותו במחיר אחר) */
+function resumeBody(p: PendingPayment) {
+  const a = p.adminPricing;
+  const pricing = !a
+    ? undefined
+    : a.mode === "MANUAL"
+      ? { mode: "MANUAL", finalAgorot: p.amountAgorot, expectedFinalAgorot: p.amountAgorot }
+      : { mode: "PERCENT", percent: (a.discountBp ?? 0) / 100, expectedFinalAgorot: p.amountAgorot };
+  return { useBalance: p.packageMinutes > 0, pricing };
+}
+
+function MethodOption({
+  selected,
+  disabled,
+  title,
+  description,
+  onSelect,
+  testId,
+}: {
+  selected: boolean;
+  disabled?: boolean;
+  title: string;
+  description: string;
+  onSelect: () => void;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onSelect}
+      data-testid={testId}
+      className={`text-start rounded-2xl px-4 py-3 ring-1 transition disabled:opacity-50 disabled:cursor-not-allowed ${
+        selected ? "bg-brand-50 ring-2 ring-brand-500 text-brand-800" : "bg-white ring-cream-200 hover:bg-cream-50 text-stone-700"
+      }`}
+    >
+      <span className="block font-semibold">{title}</span>
+      <span className="block text-xs text-stone-500 mt-0.5">{description}</span>
+    </button>
+  );
+}
 
 type Notice = { tone: "error" | "success" | "warn"; text: string };
 
@@ -98,15 +150,19 @@ export function AdminCheckout({
   /** נקרא אחרי שההחזקה שוחררה/בוטלה בהצלחה */
   onCancelled: () => void;
 }) {
-  const [details, setDetails] = useState<HoldDetails | null>(null);
+  const [details, setDetails] = useState<AdminHoldDetails | null>(null);
   const [missing, setMissing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const action = useSingleFlight();
   const checking = useRef(false);
   const confirmedRef = useRef(false);
+  const [method, setMethod] = useState<Method | null>(null);
+  const [pricing, setPricing] = useState<PricingState>(REGULAR_PRICING);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const resumedFor = useRef<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await api<HoldDetails>(
+    const res = await api<AdminHoldDetails>(
       `/api/admin/payments/holds/${appointmentId}`,
     );
     if (res.status === 404) {
@@ -120,7 +176,7 @@ export function AdminCheckout({
       });
       return null;
     }
-    const data = res.data as HoldDetails;
+    const data = res.data as AdminHoldDetails;
     setDetails(data);
     if (data.status === "CONFIRMED" && !confirmedRef.current) {
       confirmedRef.current = true;
@@ -171,6 +227,17 @@ export function AdminCheckout({
     return () => window.clearInterval(id);
   }, [pending, verifyPayment]);
 
+  // תשלום ממתין בלי קישור בזיכרון (אחרי רענון): פתיחה חוזרת אידמפוטנטית מחזירה את אותו תשלום ואת אותו קישור, בלי חיוב נוסף
+  useEffect(() => {
+    if (!pending || checkoutUrl || resumedFor.current === pending.id) return;
+    resumedFor.current = pending.id;
+    void (async () => {
+      const res = await api<{ checkoutUrl?: string }>(`/api/admin/payments/holds/${appointmentId}/pay`, { body: resumeBody(pending) });
+      if (res.ok && isHttps(res.data.checkoutUrl)) setCheckoutUrl(res.data.checkoutUrl);
+      else if (!res.ok) setNotice({ tone: "error", text: res.data.error ?? "לא ניתן לשחזר את קישור התשלום" });
+    })();
+  }, [pending, checkoutUrl, appointmentId]);
+
   const remainingMs = useHoldCountdown(
     details?.holdExpiresAt ?? null,
     details?.serverNow ?? null,
@@ -192,17 +259,22 @@ export function AdminCheckout({
 
   const when = `${dateText(details.startTime)} · ${timeText(details.startTime)} – ${timeText(details.endTime)}`;
 
-  async function pay(useBalance: boolean) {
+  /**
+   * פתיחת תשלום. useBalance=false: תשלום מלא באשראי, ואז אפשר גם תמחור מנהל (pricing). הסכום שנחייב נקבע בשרת בלבד;
+   * expectedFinalAgorot הוא הסכום שהמנהל ראה, והשרת דוחה את הבקשה אם הוא כבר אינו תואם.
+   */
+  async function pay(useBalance: boolean, withPricing?: { input: object; expectedFinalAgorot: number }) {
     await action.run(async () => {
       setNotice(null);
-      const res = await api(`/api/admin/payments/holds/${appointmentId}/pay`, {
-        body: { useBalance },
+      const res = await api<{ checkoutUrl?: string }>(`/api/admin/payments/holds/${appointmentId}/pay`, {
+        body: { useBalance, pricing: withPricing ? { ...withPricing.input, expectedFinalAgorot: withPricing.expectedFinalAgorot } : undefined },
       });
       if (!res.ok)
         setNotice({
           tone: "error",
           text: res.data.error ?? "לא ניתן לפתוח תשלום",
         });
+      else if (isHttps(res.data.checkoutUrl)) setCheckoutUrl(res.data.checkoutUrl);
       await load();
     });
   }
@@ -259,7 +331,16 @@ export function AdminCheckout({
             </InfoRow>
           )}
           {details.paidCashAgorot > 0 &&
-            (details.payment && details.payment.discountAgorot > 0 ? (
+            (details.payment?.adminPricing ? (
+              <TrialDiscountBreakdown
+                regularAgorot={details.payment.adminPricing.listAgorot}
+                discountAgorot={details.payment.adminPricing.discountAgorot}
+                finalAgorot={details.paidCashAgorot}
+                finalLabel="שולם בכסף"
+                shekel={shekel}
+                discountLabel="הנחת מנהל"
+              />
+            ) : details.payment && details.payment.discountAgorot > 0 ? (
               <TrialDiscountBreakdown
                 regularAgorot={
                   details.paidCashAgorot + details.payment.discountAgorot
@@ -390,7 +471,7 @@ export function AdminCheckout({
       </section>
 
       {pending ? (
-        <section className="card p-5 space-y-4">
+        <section className="card p-5 space-y-4" data-testid="admin-pending-payment">
           <SectionTitle aside={<PaymentStatusBadge status="PENDING" />}>
             ממתין לאישור התשלום
           </SectionTitle>
@@ -399,7 +480,16 @@ export function AdminCheckout({
               {durationText(pending.packageMinutes)}
             </InfoRow>
           )}
-          {pending.discountAgorot > 0 ? (
+          {pending.adminPricing ? (
+            <TrialDiscountBreakdown
+              regularAgorot={pending.adminPricing.listAgorot}
+              discountAgorot={pending.adminPricing.discountAgorot}
+              finalAgorot={pending.amountAgorot}
+              finalLabel="סכום לתשלום"
+              shekel={shekel}
+              discountLabel="הנחת מנהל"
+            />
+          ) : pending.discountAgorot > 0 ? (
             <TrialDiscountBreakdown
               regularAgorot={pending.amountAgorot + pending.discountAgorot}
               discountAgorot={pending.discountAgorot}
@@ -412,6 +502,31 @@ export function AdminCheckout({
               {shekel(pending.amountAgorot)}
             </InfoRow>
           )}
+          {pending.amountAgorot > 0 && (
+            <div className="rounded-xl bg-brand-50/60 ring-1 ring-brand-100 px-4 py-3 space-y-3">
+              <p className="text-sm text-stone-700 flex gap-2">
+                <Icon name="lock" className="w-4 h-4 mt-0.5 text-brand-600 shrink-0" />
+                פרטי האשראי של הלקוח מוזנים בדף התשלום המאובטח של Grow בלבד. הם אינם עוברים דרך האתר ואינם נשמרים בו.
+              </p>
+              {checkoutUrl ? (
+                <a
+                  href={checkoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary w-full"
+                  data-testid="admin-open-checkout"
+                >
+                  <Icon name="lock" className="w-4 h-4" />
+                  פתיחת דף התשלום המאובטח
+                </a>
+              ) : (
+                <p className="text-sm text-stone-500" role="status">מכינים קישור לדף התשלום...</p>
+              )}
+            </div>
+          )}
+          <p className="text-sm text-stone-500">
+            ההזמנה תאושר רק לאחר שהשרת יאמת את התשלום מול הספק. אפשר להשאיר את המסך פתוח: המצב מתעדכן אוטומטית.
+          </p>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -421,119 +536,126 @@ export function AdminCheckout({
           </button>
         </section>
       ) : (
-        <section className="card p-5 space-y-4">
-          <SectionTitle hint="הסכום והדקות מחושבים בשרת">
-            אופן התשלום
-          </SectionTitle>
-          {plan?.fullyCoveredByBalance ? (
-            <>
-              <p className="text-sm text-stone-600">
-                היתרה של הלקוח מכסה את ההזמנה במלואה:{" "}
-                <strong>{durationText(plan.packageMinutes)}</strong> יינוכו
-                מהחבילה ללא תשלום בכסף.
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary w-full"
-                disabled={action.busy}
-                onClick={confirmFromBalance}
-              >
-                {action.busy
-                  ? "מאשר..."
-                  : `אישור מהיתרה · ${durationText(plan.packageMinutes)}`}
-              </button>
-              {details.cashOnlyPlan &&
-                details.cashOnlyPlan.discountAgorot > 0 && (
-                  <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-1">
-                    <p className="text-xs text-stone-500 pt-2 -mb-1">
-                      אם הלקוח ישלם בכסף במקום מהיתרה:
-                    </p>
-                    <TrialDiscountBreakdown
-                      regularAgorot={details.fullPriceAgorot}
-                      discountAgorot={details.cashOnlyPlan.discountAgorot}
-                      finalAgorot={details.cashOnlyPlan.cashAgorot}
-                      finalLabel="לתשלום בכסף"
-                      shekel={shekel}
-                    />
-                  </div>
-                )}
-              <button
-                type="button"
-                className="btn btn-secondary w-full"
-                disabled={action.busy}
-                onClick={() => pay(false)}
-              >
-                לשלם בכסף במקום:{" "}
-                {shekel(
-                  details.cashOnlyPlan?.cashAgorot ?? details.fullPriceAgorot,
-                )}
-              </button>
-            </>
-          ) : plan && plan.packageMinutes > 0 ? (
-            <>
-              <p className="text-sm text-stone-600">
-                היתרה של הלקוח ({durationText(plan.packageMinutes)}) לא מכסה את
-                כל ההזמנה. ההפרש: <strong>{shekel(plan.cashAgorot)}</strong>.
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary w-full"
-                disabled={action.busy}
-                onClick={() => pay(true)}
-              >
-                {action.busy
-                  ? "פותח תשלום..."
-                  : `תשלום משולב: ${shekel(plan.cashAgorot)} + ${durationText(plan.packageMinutes)} מהיתרה`}
-              </button>
-              {details.cashOnlyPlan &&
-                details.cashOnlyPlan.discountAgorot > 0 && (
-                  <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-1">
-                    <p className="text-xs text-stone-500 pt-2 -mb-1">
-                      אם הלקוח ישלם הכול בכסף, בלי לנצל יתרה:
-                    </p>
-                    <TrialDiscountBreakdown
-                      regularAgorot={details.fullPriceAgorot}
-                      discountAgorot={details.cashOnlyPlan.discountAgorot}
-                      finalAgorot={details.cashOnlyPlan.cashAgorot}
-                      finalLabel="לתשלום בכסף"
-                      shekel={shekel}
-                    />
-                  </div>
-                )}
-              <button
-                type="button"
-                className="btn btn-secondary w-full"
-                disabled={action.busy}
-                onClick={() => pay(false)}
-              >
-                לשלם הכול בכסף:{" "}
-                {shekel(
-                  details.cashOnlyPlan?.cashAgorot ?? details.fullPriceAgorot,
-                )}
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="text-sm text-stone-600">
-                אין ללקוח יתרת שעות זמינה, ולכן ההזמנה משולמת במחיר הרגיל
-                {plan && plan.discountAgorot > 0
-                  ? " (בניכוי הנחת הזמנה ראשונה)"
-                  : ""}
-                .
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary w-full"
-                disabled={action.busy}
-                onClick={() => pay(true)}
-              >
-                {action.busy
-                  ? "פותח תשלום..."
-                  : `תשלום ${shekel(plan?.cashAgorot ?? details.fullPriceAgorot)}`}
-              </button>
-            </>
-          )}
-        </section>
+        (() => {
+          const hasBalance = !!plan && plan.packageMinutes > 0;
+          const cardAvailable = details.cardPaymentAvailable !== false;
+          const active: Method = method ?? (hasBalance ? "balance" : "card");
+          // מחיר התשלום המלא באשראי לפני תמחור מנהל (כולל הנחת הזמנה ראשונה אם חלה), כפי שחושב בשרת
+          const cardRegular = hasBalance ? details.cashOnlyPlan : plan ? { cashAgorot: plan.cashAgorot, discountAgorot: plan.discountAgorot } : null;
+          const resolved = resolvePricing(details.fullPriceAgorot, pricing);
+          const cardFinal = resolved.result?.finalAgorot ?? cardRegular?.cashAgorot ?? details.fullPriceAgorot;
+          return (
+            <section className="card p-5 space-y-4" data-testid="admin-payment-method">
+              <SectionTitle hint="הסכום והדקות מחושבים בשרת">
+                אופן התשלום
+              </SectionTitle>
+              <div role="radiogroup" aria-label="אמצעי תשלום" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <MethodOption
+                  testId="admin-method-balance"
+                  selected={active === "balance"}
+                  disabled={!hasBalance}
+                  title="מימוש יתרת שעות"
+                  description={hasBalance ? `יתרה זמינה ללקוח: ${durationText(details.availableBalanceMinutes)}` : "אין ללקוח יתרת שעות זמינה"}
+                  onSelect={() => setMethod("balance")}
+                />
+                <MethodOption
+                  testId="admin-method-card"
+                  selected={active === "card"}
+                  disabled={!cardAvailable}
+                  title="תשלום באשראי"
+                  description={cardAvailable ? "בדף התשלום המאובטח של Grow" : "תשלום באשראי על הזמנה אינו פעיל בסביבה זו"}
+                  onSelect={() => setMethod("card")}
+                />
+              </div>
+
+              {active === "balance" && plan?.fullyCoveredByBalance && (
+                <>
+                  <p className="text-sm text-stone-600">
+                    היתרה של הלקוח מכסה את ההזמנה במלואה:{" "}
+                    <strong>{durationText(plan.packageMinutes)}</strong> יינוכו
+                    מהחבילה ללא תשלום בכסף.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary w-full"
+                    disabled={action.busy}
+                    onClick={confirmFromBalance}
+                  >
+                    {action.busy
+                      ? "מאשר..."
+                      : `אישור מהיתרה · ${durationText(plan.packageMinutes)}`}
+                  </button>
+                </>
+              )}
+
+              {active === "balance" && plan && !plan.fullyCoveredByBalance && hasBalance && (
+                <>
+                  <p className="text-sm text-stone-600">
+                    היתרה של הלקוח ({durationText(plan.packageMinutes)}) לא מכסה את
+                    כל ההזמנה. ההפרש: <strong>{shekel(plan.cashAgorot)}</strong>, בתשלום באשראי.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary w-full"
+                    disabled={action.busy || !cardAvailable}
+                    onClick={() => pay(true)}
+                  >
+                    {action.busy
+                      ? "פותח תשלום..."
+                      : `תשלום משולב: ${shekel(plan.cashAgorot)} + ${durationText(plan.packageMinutes)} מהיתרה`}
+                  </button>
+                  {!cardAvailable && (
+                    <p className="text-xs text-stone-500">תשלום באשראי אינו פעיל בסביבה זו, ולכן אי אפשר להשלים את ההפרש.</p>
+                  )}
+                </>
+              )}
+
+              {active === "card" && !cardAvailable && (
+                <Alert tone="error">
+                  תשלום באשראי על הזמנה אינו פעיל בסביבה זו. אפשר לממש יתרת שעות של הלקוח, אם יש.
+                </Alert>
+              )}
+
+              {active === "card" && cardAvailable && (
+                <>
+                  <p className="text-sm text-stone-600">
+                    {hasBalance
+                      ? "תשלום מלא באשראי, ללא ניצול יתרת השעות של הלקוח."
+                      : "ללקוח אין יתרת שעות זמינה, ולכן ההזמנה משולמת באשראי."}
+                  </p>
+                  {pricing.mode === "REGULAR" && cardRegular && cardRegular.discountAgorot > 0 && (
+                    <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-1">
+                      <TrialDiscountBreakdown
+                        regularAgorot={details.fullPriceAgorot}
+                        discountAgorot={cardRegular.discountAgorot}
+                        finalAgorot={cardRegular.cashAgorot}
+                        finalLabel="לתשלום באשראי"
+                        shekel={shekel}
+                      />
+                    </div>
+                  )}
+                  <AdminPricingPanel
+                    listAgorot={details.fullPriceAgorot}
+                    state={pricing}
+                    onChange={setPricing}
+                    disabled={action.busy}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary w-full"
+                    disabled={action.busy || !resolved.valid}
+                    data-testid="admin-pay-card"
+                    onClick={() =>
+                      pay(false, resolved.result ? { input: resolved.input, expectedFinalAgorot: resolved.result.finalAgorot } : undefined)
+                    }
+                  >
+                    {action.busy ? "פותח תשלום..." : `המשך לתשלום באשראי · ${shekel(cardFinal)}`}
+                  </button>
+                </>
+              )}
+            </section>
+          );
+        })()
       )}
 
       <button

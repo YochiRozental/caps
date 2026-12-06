@@ -1,16 +1,23 @@
 import { NextResponse } from "next/server";
 import { errorResponse, getFlowProvider, notFound, requireAdminAppointment } from "@/lib/payments/flow";
+import { isOnlineBookingPaymentEnabled } from "@/lib/payments/online-scope";
 import { getHoldDetails } from "@/lib/payments/views";
 
-/** מצב החזקה/הזמנה שנוצרה על ידי מנהל: אותם נתונים שדף הצ'קאאוט של לקוח מקבל, עבור הלקוח שנבחר */
+/**
+ * מצב החזקה/הזמנה שנוצרה על ידי מנהל: אותם נתונים שדף הצ'קאאוט של לקוח מקבל, עבור הלקוח שנבחר.
+ * cardPaymentAvailable: האם תשלום באשראי על הזמנה מותר בסביבה הזו (דגל ONLINE_BOOKING_PAYMENT_ENABLED, ספק אמיתי בלבד).
+ * הדגל נאכף בשרת בכל מקרה; כאן הוא רק מאפשר לממשק להסביר למנהל מראש למה האפשרות חסומה
+ */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!getFlowProvider()) return notFound();
+  const provider = getFlowProvider();
+  if (!provider) return notFound();
   const { id } = await params;
   const authed = await requireAdminAppointment(id);
   if ("response" in authed) return authed.response;
 
   try {
-    return NextResponse.json(await getHoldDetails(id, authed.userId));
+    const details = await getHoldDetails(id, authed.userId);
+    return NextResponse.json({ ...details, cardPaymentAvailable: provider.name === "mock" || isOnlineBookingPaymentEnabled() });
   } catch (err) {
     return errorResponse(err);
   }

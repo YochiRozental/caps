@@ -987,4 +987,179 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     assert.equal(b.started.amountAgorot, 7500);
     assert.equal((await userOf(u)).trialDiscountReservedAppointmentId, a.hold.id);
   });
+
+  // ───────────── תמחור מנהל להזמנה ידנית (מחיר ידני / הנחה באחוזים) ─────────────
+
+  /** פותח תשלום מנהל להזמנה (ROOM3, שעה = 75 ₪) עם תמחור מנהל */
+  const adminStart = (userId: string, hour: number, input: import("@/lib/payments/admin-pricing").AdminPricingInput, extra: { expectedFinalAgorot?: number; useBalance?: boolean } = {}) =>
+    hold(userId, "ROOM3", hour).then(async (h) => ({
+      hold: h,
+      started: await svc.startBookingPayment({
+        appointmentId: h.id,
+        userId,
+        provider,
+        useBalance: extra.useBalance ?? false,
+        adminPricing: { adminId, input, expectedFinalAgorot: extra.expectedFinalAgorot },
+      }),
+    }));
+
+  test("תמחור מנהל, מחיר סופי ידני: החיוב בפועל שווה למחיר שאושר בשרת, וההזמנה נרשמת עם המחיר המקורי, ההנחה והמנהל", async () => {
+    const { hold: h, started } = await adminStart(userA, 10, { mode: "MANUAL", finalAgorot: 5000 }, { expectedFinalAgorot: 5000 });
+    assert.equal(started.amountAgorot, 5000);
+    const pay = await payOf(started.paymentId);
+    assert.equal(pay.amountAgorot, 5000);
+    assert.equal(pay.adminPricingMode, "MANUAL");
+    assert.equal(pay.adminListPriceAgorot, 7500);
+    assert.equal(pay.adminDiscountAgorot, 2500);
+    assert.equal(pay.adminPricedById, adminId);
+    assert.equal(pay.discountAgorot, 0, "אין ערבוב עם הנחת הזמנה ראשונה");
+    // הספק קיבל בדיוק את הסכום המאושר
+    assert.equal((await provider.getPaymentStatus(started.providerPaymentId)).amountAgorot, 5000);
+
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider })).outcome, "CONFIRMED");
+    const appt = await apptOf(h.id);
+    assert.equal(appt.paidCashAgorot, 5000);
+    assert.equal(appt.agreedListPriceAgorot, 7500);
+    assert.equal(appt.agreedDiscountAgorot, 2500);
+    assert.equal(appt.agreedPriceAgorot, 5000);
+
+    const logs = await prisma.auditLog.findMany({ where: { action: "booking_admin_price", entityId: h.id } });
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].adminId, adminId);
+    assert.equal(logs[0].paymentId, started.paymentId);
+    assert.deepEqual(logs[0].before, { listPriceAgorot: 7500 });
+    assert.deepEqual(logs[0].after, { mode: "MANUAL", finalAgorot: 5000, discountAgorot: 2500, discountBp: null });
+  });
+
+  test("תמחור מנהל, הנחה באחוזים: 20% מ-75 ₪ = 60 ₪; אחוז מותאם 12.5% מעוגל לאגורה", async () => {
+    const a = await adminStart(userA, 10, { mode: "PERCENT", percent: 20 });
+    assert.equal(a.started.amountAgorot, 6000);
+    const pa = await payOf(a.started.paymentId);
+    assert.equal(pa.adminDiscountBp, 2000);
+    assert.equal(pa.adminDiscountAgorot, 1500);
+
+    const b = await adminStart(userB, 11, { mode: "PERCENT", percent: 12.5 });
+    assert.equal(b.started.amountAgorot, 6562, "12.5% מ-7500 אגורות = 937.5, מעוגל ל-938, סופי 6562");
+    assert.equal((await payOf(b.started.paymentId)).adminDiscountAgorot, 938);
+  });
+
+  test("תמחור מנהל לא משתנה ולא מצטבר: הנחת הזמנה ראשונה לא ניתנת ולא נצרכת", async () => {
+    const u = await mkEligibleUser();
+    const { hold: h, started } = await adminStart(u, 10, { mode: "PERCENT", percent: 10 });
+    assert.equal(started.amountAgorot, 6750, "10% מ-75 ₪ בלבד, בלי 25% נוספים");
+    const user = await userOf(u);
+    assert.equal(user.trialDiscountReservedAppointmentId, null, "לא נשמרה הטבת הזמנה ראשונה");
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider })).outcome, "CONFIRMED");
+    assert.equal((await userOf(u)).trialDiscountUsedAt, null, "ההטבה נשארת זמינה ללקוח");
+    assert.equal((await apptOf(h.id)).agreedDiscountAgorot, 750);
+  });
+
+  test("מחיר רגיל כברירת מחדל: בלי תמחור מנהל, הסכום והרשומה כמו לקוח (ללא שדות מנהל ובלי רשומת ביקורת)", async () => {
+    const { hold: h, started } = await adminStart(userA, 10, { mode: "REGULAR" });
+    assert.equal(started.amountAgorot, 7500);
+    const pay = await payOf(started.paymentId);
+    assert.equal(pay.adminPricingMode, null);
+    assert.equal(pay.adminDiscountAgorot, 0);
+    assert.equal(await prisma.auditLog.count({ where: { action: "booking_admin_price", entityId: h.id } }), 0);
+  });
+
+  test("תמחור מנהל לא תקין נדחה בשרת: מעל המחיר הרגיל, מתחת ל-₪1, לא שלם, אחוז 0/100/שלילי, ועם יתרה", async () => {
+    const bad: import("@/lib/payments/admin-pricing").AdminPricingInput[] = [
+      { mode: "MANUAL", finalAgorot: 7501 },
+      { mode: "MANUAL", finalAgorot: 99 },
+      { mode: "MANUAL", finalAgorot: 0 },
+      { mode: "MANUAL", finalAgorot: 5000.5 },
+      { mode: "PERCENT", percent: 0 },
+      { mode: "PERCENT", percent: 100 },
+      { mode: "PERCENT", percent: -5 },
+      { mode: "PERCENT", percent: 99.5 },
+    ];
+    const h = await hold(userA, "ROOM3", 10);
+    for (const input of bad) {
+      await assert.rejects(
+        () => svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, useBalance: false, adminPricing: { adminId, input } }),
+        (err: unknown) => err instanceof svc.PaymentFlowError && err.code === "INVALID",
+        JSON.stringify(input)
+      );
+    }
+    assert.equal(await prisma.payment.count({ where: { appointmentId: h.id } }), 0, "שום תשלום לא נפתח");
+
+    // תמחור ידני אינו ניתן בשילוב ניצול יתרה (כללי הכרטיסיות לא משתנים)
+    await prisma.hoursPackage.create({
+      data: { userId: userA, hours: 5, minutesTotal: 300, minutesRemaining: 30, pricePaidAgorot: 30000, purchasedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) },
+    });
+    await assert.rejects(
+      () => svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, useBalance: true, adminPricing: { adminId, input: { mode: "PERCENT", percent: 10 } } }),
+      (err: unknown) => err instanceof svc.PaymentFlowError && err.code === "INVALID"
+    );
+    assert.equal(await prisma.payment.count({ where: { appointmentId: h.id } }), 0);
+  });
+
+  test("הסכום שהמנהל ראה חייב להתאים למה שהשרת מחשב: אחרת לא נפתח תשלום", async () => {
+    const h = await hold(userA, "ROOM3", 10);
+    await assert.rejects(
+      () => svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, useBalance: false, adminPricing: { adminId, input: { mode: "PERCENT", percent: 10 }, expectedFinalAgorot: 6000 } }),
+      (err: unknown) => err instanceof svc.PaymentFlowError && err.code === "PLAN_CHANGED"
+    );
+    assert.equal(await prisma.payment.count({ where: { appointmentId: h.id } }), 0);
+  });
+
+  test("כפל חיובים: לחיצה כפולה על אותו תמחור מחזירה את אותו תשלום; שינוי תמחור מחליף את הממתין (הישן מבוטל) ואין שני תשלומים פעילים", async () => {
+    const h = await hold(userA, "ROOM3", 10);
+    const go = (input: import("@/lib/payments/admin-pricing").AdminPricingInput) =>
+      svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, useBalance: false, adminPricing: { adminId, input } });
+    const first = await go({ mode: "PERCENT", percent: 20 });
+    const again = await go({ mode: "PERCENT", percent: 20 });
+    assert.equal(again.paymentId, first.paymentId);
+    const changed = await go({ mode: "MANUAL", finalAgorot: 4000 });
+    assert.notEqual(changed.paymentId, first.paymentId);
+    assert.equal(changed.amountAgorot, 4000);
+    assert.equal((await payOf(first.paymentId)).status, "CANCELLED");
+    assert.equal(await prisma.payment.count({ where: { appointmentId: h.id, status: "PENDING" } }), 1);
+
+    // חזרה למחיר רגיל מחליפה שוב, וההזמנה מאושרת רק פעם אחת בסכום האחרון
+    const regular = await go({ mode: "REGULAR" });
+    assert.equal(regular.amountAgorot, 7500);
+    assert.equal((await payOf(changed.paymentId)).status, "CANCELLED");
+    await provider.completeCheckout(regular.providerPaymentId, "success");
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: regular.paymentId, provider })).outcome, "CONFIRMED");
+    const appt = await apptOf(h.id);
+    assert.equal(appt.paidCashAgorot, 7500);
+    assert.equal(appt.agreedDiscountAgorot, 0);
+  });
+
+  test("תמחור מנהל לא מנכה שעות ולא משנה יתרה: תשלום מלא באשראי נשאר בלי ניכוי, גם כשללקוח יש יתרה", async () => {
+    const pkg = await prisma.hoursPackage.create({
+      data: { userId: userA, hours: 5, minutesTotal: 300, minutesRemaining: 300, pricePaidAgorot: 30000, purchasedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) },
+    });
+    const { hold: h, started } = await adminStart(userA, 10, { mode: "PERCENT", percent: 50 }, { useBalance: false });
+    assert.equal(started.packageMinutes, 0);
+    assert.equal(started.amountAgorot, 3750);
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider })).outcome, "CONFIRMED");
+    assert.equal((await apptOf(h.id)).paidFromBalanceMinutes, 0);
+    assert.equal((await prisma.hoursPackage.findUniqueOrThrow({ where: { id: pkg.id } })).minutesRemaining, 300);
+  });
+
+  test("מימוש יתרה בלבד (confirm-balance) אינו מושפע מתמחור: ניכוי שעות פעם אחת ובלי תשלום בכסף", async () => {
+    const pkg = await prisma.hoursPackage.create({
+      data: { userId: userA, hours: 5, minutesTotal: 300, minutesRemaining: 300, pricePaidAgorot: 30000, purchasedAt: new Date(), expiresAt: new Date(Date.now() + 365 * 86_400_000) },
+    });
+    const h = await hold(userA, "ROOM3", 10);
+    const r1 = await svc.confirmBookingFromBalance({ appointmentId: h.id, userId: userA, provider });
+    const r2 = await svc.confirmBookingFromBalance({ appointmentId: h.id, userId: userA, provider });
+    assert.equal(r1.outcome, "CONFIRMED");
+    assert.equal(r2.outcome, "ALREADY_CONFIRMED");
+    assert.equal((await prisma.hoursPackage.findUniqueOrThrow({ where: { id: pkg.id } })).minutesRemaining, 240, "ניכוי יחיד של 60 דקות");
+    assert.equal((await apptOf(h.id)).paidCashAgorot, 0);
+  });
+
+  test("מסלול הלקוח אינו מקבל תמחור: בלי adminPricing הסכום תמיד המחיר הרגיל וללא שדות מנהל", async () => {
+    const h = await hold(userA, "ROOM3", 10);
+    const started = await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, useBalance: false });
+    assert.equal(started.amountAgorot, 7500);
+    assert.equal((await payOf(started.paymentId)).adminPricingMode, null);
+  });
 });

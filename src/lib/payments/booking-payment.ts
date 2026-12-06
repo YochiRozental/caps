@@ -26,6 +26,8 @@ import { finalizePackagePayment, type PackageFinalizeResult } from "@/lib/paymen
 import { finalizeShiftPayment, type ShiftFinalizeResult } from "@/lib/shifts/purchase";
 import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { waiveOpenDebtForAppointment } from "@/lib/payments/debts";
+import { AdminPricingError, computeAdminPrice, type AdminPriceResult, type AdminPricingInput } from "@/lib/payments/admin-pricing";
+import { writeAudit } from "@/lib/finance/audit";
 
 export { PaymentFlowError } from "@/lib/payments/shared";
 export type { FlowErrorCode } from "@/lib/payments/shared";
@@ -127,6 +129,8 @@ export interface BookingPlan {
   /** הנחת 25% להזמנה ראשונה שכבר נכללת ב-cashAgorot (0 = לא חלה) */
   discountAgorot: number;
   fullyCoveredByBalance: boolean;
+  /** תמחור מנהל להזמנה ידנית (מחיר ידני/הנחה באחוזים), רק בתשלום מלא בכסף. null = מחיר רגיל. כשקיים: אין הנחת הזמנה ראשונה */
+  adminPricing: AdminPriceResult | null;
 }
 
 /**
@@ -157,7 +161,8 @@ async function planFor(
   appt: { id: string; startTime: Date; endTime: Date; room: { key: string } },
   userId: string,
   now: Date,
-  useBalance: boolean
+  useBalance: boolean,
+  adminPricing?: AdminPricingInput
 ): Promise<BookingPlan> {
   const durationMinutes = durationOf(appt);
   const pricing = await getRegularPricing();
@@ -168,21 +173,48 @@ async function planFor(
   const fullPrice = priceFor(appt, hourlyAgorot); // מוודא שהמשך ניתן לתמחור
   if (!useBalance) {
     const discount = await previewTrialDiscount(userId, appt.id, fullPrice, 0);
-    return { durationMinutes, fullPriceAgorot: fullPrice, packageMinutes: 0, baseCashAgorot: fullPrice, discountAgorot: discount, cashAgorot: fullPrice - discount, fullyCoveredByBalance: false };
+    return applyAdminPricing(
+      { durationMinutes, fullPriceAgorot: fullPrice, packageMinutes: 0, baseCashAgorot: fullPrice, discountAgorot: discount, cashAgorot: fullPrice - discount, fullyCoveredByBalance: false, adminPricing: null },
+      adminPricing
+    );
   }
   // יתרות חדר סדנאות מנוצלות רק בחדר סדנאות, ויתרות רגילות רק בחדרים הרגילים
   const sources = await loadUsableBalances(prisma, userId, now, isWorkshopRoom(appt.room.key));
   const split = splitBookingPrice(balanceMinutes, sources.map(toPackageBalance), now, unitHourlyAgorot);
   const discount = await previewTrialDiscount(userId, appt.id, split.regularPriceAgorot, split.packageMinutes);
-  return {
-    durationMinutes,
-    fullPriceAgorot: fullPrice,
-    packageMinutes: split.packageMinutes,
-    baseCashAgorot: split.regularPriceAgorot,
-    discountAgorot: discount,
-    cashAgorot: split.regularPriceAgorot - discount,
-    fullyCoveredByBalance: split.regularMinutes === 0,
-  };
+  return applyAdminPricing(
+    {
+      durationMinutes,
+      fullPriceAgorot: fullPrice,
+      packageMinutes: split.packageMinutes,
+      baseCashAgorot: split.regularPriceAgorot,
+      discountAgorot: discount,
+      cashAgorot: split.regularPriceAgorot - discount,
+      fullyCoveredByBalance: split.regularMinutes === 0,
+      adminPricing: null,
+    },
+    adminPricing
+  );
+}
+
+/**
+ * תמחור מנהל להזמנה הזו בלבד: מחליף את המחיר בכסף (ואת הנחת ההזמנה הראשונה, כדי שלא יהיו שתי הנחות) רק בתשלום מלא בכסף,
+ * כלומר כשאין ניצול יתרה. כללי ניצול הכרטיסיות אינם משתנים: בשילוב עם יתרה התמחור נדחה במפורש, לא מתעלמים ממנו בשקט.
+ */
+function applyAdminPricing(plan: BookingPlan, input?: AdminPricingInput): BookingPlan {
+  if (!input || input.mode === "REGULAR") return plan;
+  if (plan.packageMinutes > 0) {
+    throw new PaymentFlowError("תמחור ידני זמין רק בתשלום מלא באשראי, בלי ניצול יתרה", "INVALID");
+  }
+  let result: AdminPriceResult | null;
+  try {
+    result = computeAdminPrice(plan.fullPriceAgorot, input);
+  } catch (err) {
+    if (err instanceof AdminPricingError) throw new PaymentFlowError(err.message, "INVALID");
+    throw err;
+  }
+  if (!result) return plan;
+  return { ...plan, baseCashAgorot: result.finalAgorot, discountAgorot: 0, cashAgorot: result.finalAgorot, adminPricing: result };
 }
 
 /** הצעת מחיר להחזקה: כמה יינוכה מהיתרה וכמה ישולם בכסף. קריאה בלבד, אינה שומרת ואינה מנכה כלום */
@@ -219,8 +251,13 @@ export async function startBookingPayment(params: {
   provider: PaymentProvider;
   now?: Date;
   useBalance?: boolean;
+  /**
+   * תמחור מנהל (הזמנה ידנית בלבד; הנתיב של הלקוח לא מעביר). הסכום הסופי מחושב כאן בשרת מהמחיר הרגיל. expectedFinalAgorot הוא
+   * הסכום שהמנהל ראה בממשק: אם הוא שונה ממה שהשרת מחשב עכשיו, לא נפתח תשלום (מונע חיוב בסכום שלא אושר)
+   */
+  adminPricing?: { adminId: string; input: AdminPricingInput; expectedFinalAgorot?: number };
 }): Promise<StartedPayment> {
-  const { appointmentId, userId, provider, now = new Date(), useBalance = true } = params;
+  const { appointmentId, userId, provider, now = new Date(), useBalance = true, adminPricing } = params;
 
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
   // מסתירים קיום הזמנה של אחרים
@@ -229,14 +266,17 @@ export async function startBookingPayment(params: {
   // היקף ההשקה: אין תשלום מקוון בכסף על הזמנה (ראו online-scope.ts)
   assertOnlineBookingPaymentAllowed(provider);
 
-  const plan = await planFor(appt, userId, now, useBalance);
+  const plan = await planFor(appt, userId, now, useBalance, adminPricing?.input);
   if (plan.fullyCoveredByBalance) {
     throw new PaymentFlowError("היתרה מכסה את ההזמנה במלואה; יש לאשר מהיתרה ללא תשלום", "INVALID");
+  }
+  if (plan.adminPricing && adminPricing?.expectedFinalAgorot !== undefined && adminPricing.expectedFinalAgorot !== plan.cashAgorot) {
+    throw new PaymentFlowError("המחיר השתנה מאז שהוצג. יש לבדוק את הסכום ולנסות שוב", "PLAN_CHANGED");
   }
 
   let payment: Payment | undefined;
   for (let attempt = 0; attempt < 3 && !payment; attempt++) {
-    const found = await ensurePendingPayment({ appointmentId, userId, plan, provider, now });
+    const found = await ensurePendingPayment({ appointmentId, userId, plan, provider, now, adminId: adminPricing?.adminId });
     if (!found.stale) {
       payment = found.payment;
     } else {
@@ -322,9 +362,14 @@ async function ensurePendingPayment(params: {
   plan: BookingPlan;
   provider: PaymentProvider;
   now: Date;
+  adminId?: string;
 }): Promise<{ payment: Payment; stale?: undefined } | { stale: Payment; payment?: undefined }> {
-  const { appointmentId, userId, plan, provider, now } = params;
-  const samePlan = (p: Payment) => p.packageMinutes === plan.packageMinutes && p.amountAgorot === plan.cashAgorot;
+  const { appointmentId, userId, plan, provider, now, adminId } = params;
+  const samePlan = (p: Payment) =>
+    p.packageMinutes === plan.packageMinutes &&
+    p.amountAgorot === plan.cashAgorot &&
+    (p.adminPricingMode ?? null) === (plan.adminPricing?.mode ?? null) &&
+    p.adminDiscountAgorot === (plan.adminPricing?.discountAgorot ?? 0);
   const classify = (p: Payment) => (samePlan(p) ? { payment: p } : { stale: p });
 
   try {
@@ -339,8 +384,11 @@ async function ensurePendingPayment(params: {
 
       // ההכרעה הסופית על ההנחה נעשית כאן, תחת נעילה, ולא לפי plan.cashAgorot שהוצע מראש (מונע מרוץ בין שתי
       // הזמנות מקבילות של אותו משתמש: רק הראשונה שמגיעה לכאן תקבל את ההטבה)
-      const discountAgorot = await reserveTrialDiscount(tx, userId, appointmentId, plan.baseCashAgorot, plan.packageMinutes);
-      const amountAgorot = plan.baseCashAgorot - discountAgorot;
+      // תמחור מנהל מחליף את הנחת ההזמנה הראשונה (בלי לשמור או לנצל אותה): אף פעם לא שתי הנחות על אותה הזמנה
+      const priced = plan.adminPricing;
+      if (priced && !adminId) throw new PaymentFlowError("תמחור ידני זמין למנהל בלבד", "FORBIDDEN");
+      const discountAgorot = priced ? 0 : await reserveTrialDiscount(tx, userId, appointmentId, plan.baseCashAgorot, plan.packageMinutes);
+      const amountAgorot = priced ? priced.finalAgorot : plan.baseCashAgorot - discountAgorot;
 
       const previousAttempts = await tx.payment.count({ where: { appointmentId, purpose: "BOOKING" } });
       const created = await tx.payment.create({
@@ -356,8 +404,31 @@ async function ensurePendingPayment(params: {
           provider: provider.name,
           // מפתח דטרמיניסטי לניסיון: שני ניסיונות מקבילים מתנגשים על אותו מפתח ואחד מהם מקבל את הקיים
           idempotencyKey: `booking:${appointmentId}:${previousAttempts + 1}`,
+          ...(priced
+            ? {
+                adminPricingMode: priced.mode,
+                adminListPriceAgorot: priced.listAgorot,
+                adminDiscountAgorot: priced.discountAgorot,
+                adminDiscountBp: priced.discountBp,
+                adminPricedById: adminId,
+              }
+            : {}),
         },
       });
+      if (priced) {
+        // תיעוד בלתי ניתן לשינוי: מי שינה את המחיר, מהו המחיר המקורי, הסופי וההנחה (באותה טרנזקציה של יצירת התשלום)
+        await writeAudit(tx, {
+          action: "booking_admin_price",
+          adminId,
+          userId,
+          entityType: "Appointment",
+          entityId: appointmentId,
+          paymentId: created.id,
+          outcome: "ok",
+          before: { listPriceAgorot: priced.listAgorot },
+          after: { mode: priced.mode, finalAgorot: priced.finalAgorot, discountAgorot: priced.discountAgorot, discountBp: priced.discountBp },
+        });
+      }
       return { payment: created };
     });
   } catch (err) {
@@ -616,8 +687,12 @@ export async function finalizeBookingPayment(params: {
           paidFromBalanceMinutes: pay.packageMinutes,
           paidCashAgorot: pay.amountAgorot,
           // המחיר הסופי שסוכם כולל ההנחה שניתנה בפועל (בסיס לחיובי מדיניות עתידיים)
-          ...(appt.agreedListPriceAgorot != null && pay.discountAgorot > 0
-            ? { agreedDiscountAgorot: pay.discountAgorot, agreedPriceAgorot: Math.max(0, appt.agreedListPriceAgorot - pay.discountAgorot) }
+          // הנחת הזמנה ראשונה והנחת מנהל לעולם לא מצטברות, ולכן הסכום כאן הוא תמיד הנחה אחת
+          ...(appt.agreedListPriceAgorot != null && pay.discountAgorot + pay.adminDiscountAgorot > 0
+            ? {
+                agreedDiscountAgorot: pay.discountAgorot + pay.adminDiscountAgorot,
+                agreedPriceAgorot: Math.max(0, appt.agreedListPriceAgorot - pay.discountAgorot - pay.adminDiscountAgorot),
+              }
             : {}),
         },
       });

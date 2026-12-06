@@ -113,7 +113,7 @@ export async function requireAdminUser(): Promise<
  */
 export async function requireAdminAppointment(
   appointmentId: string,
-): Promise<{ userId: string } | { response: NextResponse }> {
+): Promise<{ userId: string; adminId: string } | { response: NextResponse }> {
   const admin = await requireAdminUser();
   if ("response" in admin) return admin;
   const appointment = await prisma.appointment.findUnique({
@@ -128,7 +128,7 @@ export async function requireAdminAppointment(
       ),
     };
   }
-  return { userId: appointment.userId };
+  return { userId: appointment.userId, adminId: admin.user.id };
 }
 
 export function errorResponse(err: unknown) {
