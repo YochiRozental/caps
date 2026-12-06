@@ -141,6 +141,8 @@ export interface HoldDetails {
     packageMinutes: number;
     discountAgorot: number;
     refundedAgorot: number;
+    /** תמחור מנהל שנקבע לתשלום (הזמנה ידנית): המחיר הרגיל המקורי וההנחה. null = ללא תמחור מנהל */
+    adminPricing: { mode: string; listAgorot: number; discountAgorot: number; discountBp: number | null } | null;
   } | null;
 }
 
@@ -205,6 +207,10 @@ export async function getHoldDetails(appointmentId: string, userId: string, now:
           packageMinutes: payment.packageMinutes,
           discountAgorot: payment.discountAgorot,
           refundedAgorot: payment.refunds.reduce((n, r) => n + r.amountAgorot, 0),
+          adminPricing:
+            payment.adminPricingMode && payment.adminListPriceAgorot != null
+              ? { mode: payment.adminPricingMode, listAgorot: payment.adminListPriceAgorot, discountAgorot: payment.adminDiscountAgorot, discountBp: payment.adminDiscountBp }
+              : null,
         }
       : null,
   };
