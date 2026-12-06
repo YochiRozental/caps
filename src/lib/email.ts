@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
+import { rtlPlainText } from "@/lib/email-template";
 import { isIndexableSite } from "@/lib/site";
 
 /**
@@ -73,6 +74,7 @@ export async function sendEmail(
   if (!isEmailConfigured(env)) throw new Error("email_not_configured");
   assertRecipientAllowed(msg.to, env);
   const subject = oneLine(msg.subject);
+  msg = { ...msg, text: rtlPlainText(msg.text) };
   return emailProvider(env) === "resend" ? sendViaResend({ ...msg, subject }, env, fetchImpl) : sendViaSmtp({ ...msg, subject }, env);
 }
 
