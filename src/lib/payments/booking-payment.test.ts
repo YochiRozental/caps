@@ -1162,4 +1162,28 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     assert.equal(started.amountAgorot, 7500);
     assert.equal((await payOf(started.paymentId)).adminPricingMode, null);
   });
+
+  test("דגל נפרד: ספק אמיתי + מנהל מותר רק עם הדגל של המנהל, ולקוח נשאר חסום גם כשדגל המנהל פתוח", async () => {
+    const real = Object.create(provider, { name: { value: "make-grow" } }) as typeof provider;
+    const saved = { a: process.env.ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED, c: process.env.ONLINE_BOOKING_PAYMENT_ENABLED };
+    try {
+      delete process.env.ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED;
+      delete process.env.ONLINE_BOOKING_PAYMENT_ENABLED;
+      const h = await hold(userA, "ROOM3", 10);
+      const adminCall = () => svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider: real, useBalance: false, adminPricing: { adminId, input: { mode: "REGULAR" } } });
+      const customerCall = () => svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider: real, useBalance: false });
+      await assert.rejects(adminCall, (e: unknown) => e instanceof svc.PaymentFlowError && e.code === "INVALID");
+      await assert.rejects(customerCall, (e: unknown) => e instanceof svc.PaymentFlowError && e.code === "INVALID");
+
+      process.env.ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED = "true";
+      await assert.rejects(customerCall, (e: unknown) => e instanceof svc.PaymentFlowError && e.code === "INVALID", "דגל המנהל לא פותח תשלום ללקוחות");
+      assert.equal(await prisma.payment.count({ where: { appointmentId: h.id } }), 0);
+      assert.equal((await adminCall()).amountAgorot, 7500);
+    } finally {
+      for (const [k, v] of [["ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED", saved.a], ["ONLINE_BOOKING_PAYMENT_ENABLED", saved.c]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });

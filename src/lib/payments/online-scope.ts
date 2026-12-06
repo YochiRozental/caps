@@ -45,6 +45,28 @@ export function assertOnlineBookingPaymentAllowed(provider: Pick<PaymentProvider
 }
 
 /**
+ * דגל נפרד לתשלום באשראי בהזמנת קליניקה ידנית שמנהל יוצר עבור לקוח (ממשק הניהול בלבד). כבוי כברירת מחדל: רק הערך המפורש
+ * "true" מפעיל. אינו תלוי ב-ONLINE_BOOKING_PAYMENT_ENABLED ואינו פותח תשלום הזמנות ללקוחות: נתיב הלקוח ממשיך להיות
+ * מוגן רק בדגל של הלקוחות. נאכף ב-startBookingPayment כשהקריאה היא של מנהל (adminPricing), כך שאין דרך לעקוף אותו מה-API.
+ */
+export const ONLINE_ADMIN_BOOKING_PAYMENT_FLAG = "ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED";
+
+export function isOnlineAdminBookingPaymentEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env[ONLINE_ADMIN_BOOKING_PAYMENT_FLAG] === "true";
+}
+
+export function assertAdminBookingPaymentAllowed(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env) {
+  if (isScopedProvider(provider) && !isOnlineAdminBookingPaymentEnabled(env)) {
+    throw new PaymentFlowError("תשלום באשראי בהזמנה ידנית אינו פעיל בסביבה זו", "INVALID");
+  }
+}
+
+/** האם תשלום באשראי להזמנה ידנית של מנהל זמין (לממשק): ספק בדיקות תמיד, ספק אמיתי רק כשהדגל הנפרד פתוח */
+export function isAdminBookingCardPaymentAvailable(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env): boolean {
+  return !isScopedProvider(provider) || isOnlineAdminBookingPaymentEnabled(env);
+}
+
+/**
  * דגל הפעלה לרכישה מקוונת של ססיה שלמה (12 מפגשים) בעסקה אחת מול Grow דרך Make, עם פריסה לעד 3 תשלומים. נפרד מדגלי
  * הכרטיסיות וההזמנות וכבוי כברירת מחדל: רק הערך המפורש "true" מפעיל. בלעדיו ססיות נקבעות ומשולמות ע"י מנהל בלבד
  * (תשלום ידני), בדיוק כמו קודם. ספק הבדיקות (mock) אינו מוגבל, כדי שבדיקות התשתית ירוצו.

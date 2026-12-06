@@ -138,6 +138,16 @@ export default function AdminAppointmentsPage() {
   } | null>(null);
   const paymentsGate = usePaymentsGate();
 
+  // חזרה מדף התשלום של Grow (ראו booking/checkout/[id]): /admin/appointments?hold=<id> פותח שוב את מסך התשלום של אותה הזמנה
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("hold");
+    if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- שחזור המסך מפרמטר הכתובת פעם אחת בטעינה
+    setShowForm(true);
+    setActiveHold({ id, customerName: "הלקוח" });
+  }, []);
+
   // שעות הפעילות של התאריך הנבחר (מקור מרכזי). שבת סגורה לכולם; מחוץ לשעות בימי חול המנהל רשאי לקבוע (חריג)
   const { day: newDayHours } = useDayHours(newDate);
   const saturdayClosed = isClosedDate(newDate);
