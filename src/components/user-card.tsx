@@ -70,10 +70,13 @@ export function UserCard({
   user,
   now,
   actions,
+  showGender = false,
 }: {
   user: UserCardData;
   now: number;
   actions?: ReactNode;
+  /** מגדר הוא שדה פנימי: מוצג רק בכרטיס שמנהל צופה בו */
+  showGender?: boolean;
 }) {
   const confirmed = user.appointments.filter((a) => a.status === "CONFIRMED");
   const upcoming = confirmed.filter((a) => a.endTime.getTime() >= now).length;
@@ -118,9 +121,11 @@ export function UserCard({
               </span>
             )}
           </Detail>
-          <Detail label="מגדר">
-            {user.gender && GENDER_LABELS[user.gender]}
-          </Detail>
+          {showGender && (
+            <Detail label="מגדר">
+              {user.gender && GENDER_LABELS[user.gender]}
+            </Detail>
+          )}
           <Detail label="אימייל">
             {user.email && <span dir="ltr">{user.email}</span>}
           </Detail>
