@@ -34,6 +34,26 @@ test("יצירת קשר: בקשה ממקור אחר נדחית; בלי טלפו�
   assert.equal((await POST(req({ ...VALID, phone: "" }))).status, 400);
 });
 
+test("יצירת קשר: ללא טלפון ואימייל (גם רווחים בלבד) מוחזרת הודעת שגיאה ברורה", async () => {
+  for (const body of [{ ...VALID, phone: "" }, { ...VALID, phone: "  ", email: "  " }]) {
+    const res = await POST(req(body));
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "יש להזין מספר טלפון או כתובת אימייל.");
+  }
+});
+
+test("יצירת קשר: טלפון בלבד, אימייל בלבד או שניהם עוברים ולידציה (נעצרים רק בשליחת המייל)", async () => {
+  const saved = process.env.SMTP_HOST;
+  delete process.env.SMTP_HOST;
+  try {
+    for (const c of [{ phone: "0501110001", email: "" }, { phone: "", email: "a@b.co" }, { phone: "0501110001", email: "a@b.co" }]) {
+      assert.equal((await POST(req({ ...VALID, ...c }))).status, 503);
+    }
+  } finally {
+    if (saved !== undefined) process.env.SMTP_HOST = saved;
+  }
+});
+
 test("יצירת קשר: שליחה מהירה מדי נדחית; שדה פיתיון מקבל תשובת הצלחה בלי שליחה", async () => {
   assert.equal((await POST(req({ ...VALID, startedAt: Date.now() }))).status, 429);
   const res = await POST(req({ ...VALID, website: "spam" }));

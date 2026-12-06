@@ -32,6 +32,8 @@ const CONTACT_DETAILS: {
 const CONTACT_FALLBACK_ERROR =
   "ההודעה לא נשלחה. ניתן לנסות שוב בעוד מספר דקות, או לפנות אלינו ישירות בטלפון או בדוא\"ל המופיעים כאן.";
 
+const CONTACT_METHOD_REQUIRED_ERROR = "יש להזין מספר טלפון או כתובת אימייל.";
+
 const inputClass =
   "w-full rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-bronze-300/60";
 
@@ -50,6 +52,13 @@ export function ContactBanner() {
     if (sendingRef.current) return;
     sendingRef.current = true;
     const form = e.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    if (!String(values.phone ?? "").trim() && !String(values.email ?? "").trim()) {
+      sendingRef.current = false;
+      setStatus("idle");
+      setError(CONTACT_METHOD_REQUIRED_ERROR);
+      return;
+    }
     setStatus("sending");
     setError("");
 
@@ -57,7 +66,7 @@ export function ContactBanner() {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), startedAt: startedAtRef.current }),
+        body: JSON.stringify({ ...values, startedAt: startedAtRef.current }),
       }).catch(() => null);
 
       // הצלחה מוצגת רק כשהשרת אישר שהמייל נשלח
@@ -116,6 +125,9 @@ export function ContactBanner() {
         </div>
 
         <form onSubmit={onSubmit} className="space-y-3">
+          <p id="contact-method-hint" className="text-xs text-white/70">
+            יש למלא לפחות אמצעי התקשרות אחד: טלפון או אימייל.
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               name="name"
@@ -128,8 +140,9 @@ export function ContactBanner() {
               name="phone"
               type="tel"
               maxLength={30}
-              placeholder="טלפון *"
+              placeholder="טלפון"
               aria-label="טלפון"
+              aria-describedby="contact-method-hint"
               className={inputClass}
             />
           </div>
@@ -137,8 +150,9 @@ export function ContactBanner() {
             name="email"
             type="email"
             maxLength={120}
-            placeholder="אימייל *"
+            placeholder="אימייל"
             aria-label="אימייל"
+            aria-describedby="contact-method-hint"
             className={inputClass}
             dir="ltr"
           />
