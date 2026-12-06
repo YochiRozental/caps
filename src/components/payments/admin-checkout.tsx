@@ -22,7 +22,7 @@ import type { RoomKey } from "@/generated/prisma/client";
 import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
 
 /** פרטי ההחזקה מנתיב המנהל: cardPaymentAvailable = האם תשלום באשראי על הזמנה מותר בסביבה (דגל שרת) */
-type AdminHoldDetails = HoldDetails & { cardPaymentAvailable?: boolean };
+type AdminHoldDetails = HoldDetails & { cardPaymentAvailable?: boolean; customerName?: string };
 type PendingPayment = NonNullable<HoldDetails["payment"]>;
 type Method = "balance" | "card";
 
@@ -146,7 +146,7 @@ export function AdminCheckout({
   appointmentId: string;
   customerName: string;
   /** נקרא פעם אחת ברגע שההזמנה מאושרת בפועל (לפי תשובת השרת בלבד) */
-  onConfirmed: () => void;
+  onConfirmed: (customerName: string) => void;
   /** נקרא אחרי שההחזקה שוחררה/בוטלה בהצלחה */
   onCancelled: () => void;
 }) {
@@ -180,10 +180,10 @@ export function AdminCheckout({
     setDetails(data);
     if (data.status === "CONFIRMED" && !confirmedRef.current) {
       confirmedRef.current = true;
-      onConfirmed();
+      onConfirmed(data.customerName ?? customerName);
     }
     return data;
-  }, [appointmentId, onConfirmed]);
+  }, [appointmentId, onConfirmed, customerName]);
 
   const verifyPayment = useCallback(
     async (paymentId: string) => {
@@ -274,7 +274,11 @@ export function AdminCheckout({
           tone: "error",
           text: res.data.error ?? "לא ניתן לפתוח תשלום",
         });
-      else if (isHttps(res.data.checkoutUrl)) setCheckoutUrl(res.data.checkoutUrl);
+      else if (isHttps(res.data.checkoutUrl)) {
+        // כמו בתהליך הלקוח (checkout.tsx): מעבר לדף התשלום של Grow באותה לשונית. החזרה אינה אישור: ההזמנה מאושרת רק אחרי אימות בשרת
+        window.location.assign(res.data.checkoutUrl);
+        return;
+      }
       await load();
     });
   }
@@ -399,7 +403,7 @@ export function AdminCheckout({
 
   return (
     <div className="space-y-4">
-      <SectionTitle hint={`עבור ${customerName}`}>
+      <SectionTitle hint={`עבור ${details.customerName ?? customerName}`}>
         תשלום להשלמת ההזמנה
       </SectionTitle>
 
@@ -509,16 +513,15 @@ export function AdminCheckout({
                 פרטי האשראי של הלקוח מוזנים בדף התשלום המאובטח של Grow בלבד. הם אינם עוברים דרך האתר ואינם נשמרים בו.
               </p>
               {checkoutUrl ? (
-                <a
-                  href={checkoutUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
                   className="btn btn-primary w-full"
                   data-testid="admin-open-checkout"
+                  onClick={() => window.location.assign(checkoutUrl)}
                 >
                   <Icon name="lock" className="w-4 h-4" />
-                  פתיחת דף התשלום המאובטח
-                </a>
+                  מעבר לדף התשלום המאובטח
+                </button>
               ) : (
                 <p className="text-sm text-stone-500" role="status">מכינים קישור לדף התשלום...</p>
               )}
