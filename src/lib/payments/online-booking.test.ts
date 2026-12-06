@@ -1,7 +1,12 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { assertOnlineBookingPaymentAllowed, isOnlineBookingPaymentEnabled } from "@/lib/payments/online-scope";
+import {
+  assertAdminBookingPaymentAllowed,
+  assertOnlineBookingPaymentAllowed,
+  isAdminBookingCardPaymentAvailable,
+  isOnlineBookingPaymentEnabled,
+} from "@/lib/payments/online-scope";
 import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
 import { PaymentFlowError } from "@/lib/payments/shared";
 import { refundReasonLabel } from "@/lib/finance/refund-reasons";
@@ -75,5 +80,24 @@ describe("סיבות החזר ידני בעברית", () => {
     for (const c of codes) assert.match(refundReasonLabel(c), /[א-ת]/, c);
     assert.equal(refundReasonLabel("החזר לבקשת הלקוחה"), "החזר לבקשת הלקוחה");
     assert.equal(refundReasonLabel(null), "");
+  });
+});
+
+describe("דגל נפרד לתשלום באשראי בהזמנה ידנית של מנהל", () => {
+  const make = { name: "make-grow" };
+
+  test("כבוי כברירת מחדל, ורק true בדיוק מפעיל", () => {
+    for (const value of [undefined, "", "false", "1", "TRUE", " true"]) {
+      assert.throws(() => assertAdminBookingPaymentAllowed(make, { ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED: value }), PaymentFlowError, String(value));
+      assert.equal(isAdminBookingCardPaymentAvailable(make, { ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED: value }), false);
+    }
+    assert.doesNotThrow(() => assertAdminBookingPaymentAllowed(make, { ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED: "true" }));
+    assert.equal(isAdminBookingCardPaymentAvailable(make, { ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED: "true" }), true);
+    assert.doesNotThrow(() => assertAdminBookingPaymentAllowed({ name: "mock" }, {}));
+  });
+
+  test("הדגלים בלתי תלויים: דגל הלקוחות לא מתיר מנהל, ודגל המנהל לא מתיר לקוחות", () => {
+    assert.throws(() => assertAdminBookingPaymentAllowed(make, { ONLINE_BOOKING_PAYMENT_ENABLED: "true" }), PaymentFlowError);
+    assert.throws(() => assertOnlineBookingPaymentAllowed(make, { ONLINE_ADMIN_BOOKING_PAYMENT_ENABLED: "true" }), PaymentFlowError);
   });
 });

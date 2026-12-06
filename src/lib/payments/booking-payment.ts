@@ -7,7 +7,7 @@ import { balanceMinutesFor, isWorkshopRoom, regularPriceAgorot, splitBookingPric
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
-import { assertOnlineBookingPaymentAllowed } from "@/lib/payments/online-scope";
+import { assertAdminBookingPaymentAllowed, assertOnlineBookingPaymentAllowed } from "@/lib/payments/online-scope";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import type { BookingSource, Payment, RoomKey } from "@/generated/prisma/client";
 import {
@@ -264,7 +264,9 @@ export async function startBookingPayment(params: {
   if (!appt || appt.userId !== userId) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
   assertActiveHold(appt, now);
   // היקף ההשקה: אין תשלום מקוון בכסף על הזמנה (ראו online-scope.ts)
-  assertOnlineBookingPaymentAllowed(provider);
+  // הזמנה ידנית של מנהל מוגנת בדגל נפרד משל הלקוחות: פתיחת אחד אינה פותחת את השני
+  if (adminPricing) assertAdminBookingPaymentAllowed(provider);
+  else assertOnlineBookingPaymentAllowed(provider);
 
   const plan = await planFor(appt, userId, now, useBalance, adminPricing?.input);
   if (plan.fullyCoveredByBalance) {
