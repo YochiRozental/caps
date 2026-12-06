@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { BookingError } from "@/lib/booking";
 import { prisma } from "@/lib/prisma";
-import { getMissingBookingDetails } from "@/lib/profile";
+import { bookingBlockBody } from "@/lib/profile";
 import { getRuntimeProvider } from "@/lib/payments/runtime";
 import { PaymentFlowError } from "@/lib/payments/booking-payment";
 import {
@@ -63,19 +63,8 @@ export async function requireBookingUser(): Promise<
         { status: 401 },
       ),
     };
-  const missing = getMissingBookingDetails(user);
-  if (missing.length > 0) {
-    return {
-      response: NextResponse.json(
-        {
-          error: "יש להשלים את פרטי החשבון",
-          code: "PROFILE_INCOMPLETE",
-          missing,
-        },
-        { status: 422 },
-      ),
-    };
-  }
+  const block = bookingBlockBody(user);
+  if (block) return { response: NextResponse.json(block, { status: 422 }) };
   if (user.status !== "APPROVED") {
     return {
       response: NextResponse.json(

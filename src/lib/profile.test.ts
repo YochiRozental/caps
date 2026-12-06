@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  bookingBlockBody,
   getMissingBookingDetails,
   profileFieldSchemas,
   type BookingDetails,
@@ -35,10 +36,16 @@ test("getMissingBookingDetails: משתמש בלי מגדר אינו יכול ל�
   assert.equal(onlyGenderMissing[0], "gender");
 });
 
-test("profileFieldSchemas.gender: מקבל רק זכר/נקבה — זה האימות שעמוד הפרופיל משתמש בו לשמירה", () => {
-  assert.equal(profileFieldSchemas.gender.safeParse("MALE").success, true);
-  assert.equal(profileFieldSchemas.gender.safeParse("FEMALE").success, true);
-  assert.equal(profileFieldSchemas.gender.safeParse("OTHER").success, false);
-  assert.equal(profileFieldSchemas.gender.safeParse(undefined).success, false); // חובה בעמוד הפרופיל (לא עטוף ב-optionalField)
-  assert.equal(profileFieldSchemas.gender.safeParse("").success, false);
+test("profileFieldSchemas: מגדר אינו חלק מסכמת הפרופיל של הלקוח", () => {
+  assert.equal("gender" in profileFieldSchemas, false);
+});
+
+test("bookingBlockBody: בלי מגדר — חסימה כללית שאינה חושפת את השדה; פרטים אחרים חסרים — PROFILE_INCOMPLETE בלי gender", () => {
+  assert.equal(bookingBlockBody(FULL_DETAILS), null);
+  const pending = bookingBlockBody({ ...FULL_DETAILS, gender: null });
+  assert.equal(pending?.code, "ACCOUNT_SETUP_PENDING");
+  assert.equal(JSON.stringify(pending).includes("gender"), false);
+  const both = bookingBlockBody({ ...FULL_DETAILS, gender: null, phone: null });
+  assert.equal(both?.code, "PROFILE_INCOMPLETE");
+  assert.deepEqual(both?.missing, ["phone"]);
 });

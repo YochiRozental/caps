@@ -5,7 +5,7 @@ import { auth } from "@/auth";
 import { createAppointment, BookingError } from "@/lib/booking";
 import type { RoomKey } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getMissingBookingDetails } from "@/lib/profile";
+import { bookingBlockBody } from "@/lib/profile";
 import { WEB_BOOKING_DURATION_MINUTES } from "@/lib/slots";
 
 export async function GET() {
@@ -50,17 +50,8 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
-  const missing = getMissingBookingDetails(user);
-  if (missing.length > 0) {
-    return NextResponse.json(
-      {
-        error: "יש להשלים את פרטי החשבון לפני הזמנת קליניקה",
-        code: "PROFILE_INCOMPLETE",
-        missing,
-      },
-      { status: 422 },
-    );
-  }
+  const block = bookingBlockBody(user);
+  if (block) return NextResponse.json(block, { status: 422 });
   if (user.status !== "APPROVED") {
     return NextResponse.json(
       { error: "החשבון שלך טרם אושר להזמנת קליניקה", code: "NOT_APPROVED" },

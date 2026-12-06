@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getMissingBookingDetails } from "@/lib/profile";
+import { getMissingBookingDetails, splitMissingForClient } from "@/lib/profile";
 import { safeInternalPath } from "@/lib/safe-path";
 import { registrationAcceptanceRequired } from "@/lib/legal";
 import { CompleteProfileForm } from "./complete-profile-form";
@@ -26,7 +26,7 @@ export default async function CompleteProfilePage({
   const needsLegalAcceptance = await registrationAcceptanceRequired(user);
 
   // אין מה להשלים — חוזרים ישר לתהליך ההזמנה
-  if (!isEdit && !needsLegalAcceptance && getMissingBookingDetails(user).length === 0) redirect(nextPath);
+  if (!isEdit && !needsLegalAcceptance && splitMissingForClient(getMissingBookingDetails(user)).clientMissing.length === 0) redirect(nextPath);
 
   return (
     <CompleteProfileForm
@@ -39,7 +39,6 @@ export default async function CompleteProfilePage({
         lastName: user.lastName ?? "",
         phone: user.phone ?? "",
         idNumber: user.idNumber ?? "",
-        gender: user.gender ?? "",
       }}
     />
   );
