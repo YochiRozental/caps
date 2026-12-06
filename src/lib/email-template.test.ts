@@ -57,7 +57,7 @@ test("plain text: סימן RTL בתחילת שורות בעברית בלבד, ב
 test("עיצוב: רקע לבן אחיד בלי כרטיס, קו עליון דק, שמות שדות מודגשים", () => {
   const html = renderTextEmail("t", "שם: דנה\nטלפון: 050-123-4567\n\nhttps://caps.co.il/x");
   assert.ok(!/f4f6f5|border-radius: 12px|border: 1px|box-shadow/.test(html));
-  assert.match(html, /height: 3px/);
+  assert.ok(!html.includes("height: 3px") && !html.includes("#1f5f55; height"));
   assert.match(html, /<strong[^>]*>שם:<\/strong> דנה/);
   assert.match(html, /<strong[^>]*>טלפון:<\/strong> <span dir="ltr"/);
   assert.ok(!html.includes("<strong") || !/<strong[^>]*>https/.test(html));
