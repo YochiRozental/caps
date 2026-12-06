@@ -770,6 +770,18 @@ describe(
       assert.deepEqual(entries[0].after, { status: "BLOCKED" });
     });
 
+    test("8א. ביטול חסימה של לקוח בלי מגדר נדחה (אישור מחייב מגדר), ומותר אחרי שהמנהל הגדיר", async () => {
+      await prisma.user.update({ where: { id: ids.a }, data: { status: "BLOCKED", gender: null } });
+      await rejects(
+        blocks.setCustomerBlock({ adminId: ids.admin, userId: ids.a, blocked: false, reason: "בדיקה" }),
+        "INVALID",
+      );
+      assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: ids.a } })).status, "BLOCKED");
+      await prisma.user.update({ where: { id: ids.a }, data: { gender: "MALE" } });
+      await blocks.setCustomerBlock({ adminId: ids.admin, userId: ids.a, blocked: false, reason: "בדיקה" });
+      assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: ids.a } })).status, "APPROVED");
+    });
+
     // ───────────── אישור הזמנה עם חוב ─────────────
 
     test("9. אישור הזמנה עם חוב: הצגת סכומים, אישור מפורש וסכום צפוי, יצירה אטומית עם ביקורת; ללא עקיפת זמינות", async () => {

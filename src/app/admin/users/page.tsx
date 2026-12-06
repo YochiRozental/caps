@@ -95,6 +95,8 @@ export default function AdminUsersPage() {
   const [users, setUsers] = useState<UserRow[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  /** מגדר שנבחר כחלק מתהליך האישור (בלי ברירת מחדל), לפי מזהה משתמש */
+  const [approvalGender, setApprovalGender] = useState<Record<string, "MALE" | "FEMALE" | "">>({});
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [creating, setCreating] = useState(false);
@@ -172,12 +174,19 @@ export default function AdminUsersPage() {
 
   async function setStatus(user: UserRow, status: UserRow["status"]) {
     setSavingId(user.id);
-    await fetch(`/api/admin/users/${user.id}`, {
+    const res = await fetch(`/api/admin/users/${user.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(status === "APPROVED" && !user.gender && approvalGender[user.id] ? { gender: approvalGender[user.id] } : {}),
+      }),
     });
     setSavingId(null);
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      alert(data?.error ?? "שגיאה בעדכון הסטטוס");
+    }
     load();
   }
 
@@ -337,7 +346,7 @@ export default function AdminUsersPage() {
             aria-label="מגדר"
             className="field"
           >
-            <option value="">מגדר (לא הוגדר)</option>
+            <option value="">מגדר (חובה לאישור)</option>
             <option value="MALE">זכר</option>
             <option value="FEMALE">נקבה</option>
           </select>
@@ -481,11 +490,23 @@ export default function AdminUsersPage() {
                     </span>
                   </td>
                   <td className="whitespace-nowrap">
+                    {u.status !== "APPROVED" && !u.gender && (
+                      <select
+                        value={approvalGender[u.id] ?? ""}
+                        onChange={(e) => setApprovalGender({ ...approvalGender, [u.id]: e.target.value as "MALE" | "FEMALE" })}
+                        aria-label={`מגדר לאישור ${u.name}`}
+                        className="field py-1 text-sm mb-2"
+                      >
+                        <option value="" disabled>בחר מגדר לאישור</option>
+                        <option value="MALE">זכר</option>
+                        <option value="FEMALE">נקבה</option>
+                      </select>
+                    )}
                     {u.status === "PENDING" && (
                       <div className="flex gap-2">
                         <button
                           onClick={() => setStatus(u, "APPROVED")}
-                          disabled={savingId === u.id}
+                          disabled={savingId === u.id || (!u.gender && !approvalGender[u.id])}
                           className="btn btn-primary btn-sm"
                         >
                           אישור
@@ -515,7 +536,7 @@ export default function AdminUsersPage() {
                     {u.status === "BLOCKED" && (
                       <button
                         onClick={() => setStatus(u, "APPROVED")}
-                        disabled={savingId === u.id}
+                        disabled={savingId === u.id || (!u.gender && !approvalGender[u.id])}
                         className="btn btn-secondary btn-sm"
                       >
                         ביטול חסימה

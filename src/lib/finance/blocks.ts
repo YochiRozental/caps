@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError, requireReason } from "@/lib/finance/errors";
+import { approvalGenderError } from "@/lib/profile";
 
 /**
  * חסימה ושחרור של לקוח מהזמנות עתידיות (מנהל בלבד). משתמשת במנגנון הקיים: סטטוס BLOCKED, שכבר מונע הזמנה באתר, בטלפון
@@ -12,12 +13,17 @@ export async function setCustomerBlock(input: { adminId: string; userId: string;
   if (input.adminId === input.userId) throw new FinanceError("לא ניתן לחסום את החשבון של עצמך", "INVALID");
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${input.userId} FOR UPDATE`;
-    const user = await tx.user.findUnique({ where: { id: input.userId }, select: { id: true, role: true, status: true } });
+    const user = await tx.user.findUnique({ where: { id: input.userId }, select: { id: true, role: true, status: true, gender: true } });
     if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
     if (input.blocked) {
       if (user.status === "BLOCKED") throw new FinanceError("הלקוח כבר חסום", "CONFLICT");
     } else if (user.status !== "BLOCKED") {
       throw new FinanceError("הלקוח אינו חסום", "CONFLICT");
+    }
+    // ביטול חסימה מחזיר את הלקוח למצב "מאושר", ולכן דורש מגדר מוגדר כמו כל אישור
+    if (!input.blocked) {
+      const genderError = approvalGenderError({ role: user.role, existingGender: user.gender });
+      if (genderError) throw new FinanceError(genderError, "INVALID");
     }
     const next = input.blocked ? "BLOCKED" : "APPROVED";
     await tx.user.update({ where: { id: user.id }, data: { status: next } });
