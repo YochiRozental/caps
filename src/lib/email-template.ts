@@ -31,7 +31,15 @@ export function ltrIsolate(raw: string): string {
   return out + escapeHtml(raw.slice(last));
 }
 
-const P_STYLE = `margin: 0 0 14px; font-family: ${FONT}; font-size: 16px; line-height: 1.6; color: #1f2933; text-align: right; direction: rtl;`;
+const P_STYLE = `margin: 0 0 14px; font-family: ${FONT}; font-size: 16px; line-height: 1.6; color: #374151; text-align: right; direction: rtl;`;
+
+/** "שם שדה: ערך" מקבל שם שדה מודגש; שאר השורות כמו שהן */
+const LABEL = /^([^:\n@]{1,30}):(?=\s|$)/;
+function renderLine(line: string): string {
+  const m = LABEL.exec(line);
+  if (!m || /https?/i.test(m[1])) return ltrIsolate(line);
+  return `<strong style="font-weight: bold; color: #111827;">${escapeHtml(m[1])}:</strong>${ltrIsolate(line.slice(m[0].length))}`;
+}
 
 /** טקסט רגיל לפסקאות: שורה ריקה = פסקה חדשה, שורה חדשה = <br> */
 export function textToParagraphs(text: string): string {
@@ -40,7 +48,7 @@ export function textToParagraphs(text: string): string {
     .split(/\n{2,}/)
     .map((block) => block.replace(/^\n+|\n+$/g, ""))
     .filter((block) => block.trim() !== "")
-    .map((block) => `<p dir="rtl" style="${P_STYLE}">${block.split("\n").map(ltrIsolate).join("<br>")}</p>`)
+    .map((block) => `<p dir="rtl" style="${P_STYLE}">${block.split("\n").map(renderLine).join("<br>")}</p>`)
     .join("");
 }
 
@@ -59,18 +67,13 @@ export function renderEmailHtml(opts: { title: string; bodyHtml: string; button?
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(opts.title)}</title>
 </head>
-<body dir="rtl" lang="he" style="margin: 0; padding: 0; background-color: #f4f6f5; direction: rtl; text-align: right;">
+<body dir="rtl" lang="he" bgcolor="#ffffff" style="margin: 0; padding: 0; background-color: #ffffff; direction: rtl; text-align: right;">
 <div dir="rtl" lang="he" align="right" style="direction: rtl; text-align: right;">
-<table role="presentation" dir="rtl" align="right" width="100%" border="0" cellpadding="0" cellspacing="0" style="width: 100%; background-color: #f4f6f5; direction: rtl; text-align: right;">
-<tr><td dir="rtl" align="right" style="padding: 24px 12px; direction: rtl; text-align: right;">
-<table role="presentation" dir="rtl" align="right" width="600" border="0" cellpadding="0" cellspacing="0" style="width: 100%; max-width: 600px; background-color: #ffffff; border: 1px solid #e3e8e6; border-radius: 12px; direction: rtl; text-align: right;">
-<tr><td dir="rtl" align="right" bgcolor="#1f5f55" style="background-color: #1f5f55; height: 6px; line-height: 6px; font-size: 0; border-radius: 12px 12px 0 0; direction: rtl; text-align: right;">&nbsp;</td></tr>
-<tr><td dir="rtl" align="right" style="padding: 28px 28px 16px; text-align: right; direction: rtl; font-family: ${FONT};">${opts.bodyHtml}${button}</td></tr>
-</table>
-</td></tr>
+<table role="presentation" dir="rtl" align="right" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width: 100%; max-width: 640px; background-color: #ffffff; direction: rtl; text-align: right;">
+<tr><td dir="rtl" align="right" bgcolor="#1f5f55" style="background-color: #1f5f55; height: 3px; line-height: 3px; font-size: 0; direction: rtl; text-align: right;">&nbsp;</td></tr>
+<tr><td dir="rtl" align="right" bgcolor="#ffffff" style="padding: 28px 20px 20px; background-color: #ffffff; text-align: right; direction: rtl; font-family: ${FONT};">${opts.bodyHtml}${button}</td></tr>
 </table>
 </div>
-</body>
 </html>`;
 }
 
