@@ -316,7 +316,7 @@ body {
 }
 .alert-soft[data-surface="dark"] {
   --alert-text: #fff;
-  --alert-bg: rgb(255 255 255 / 0.08);
+  --alert-bg: rgb(0 28 49 / 0.45);
   --alert-border: rgb(255 255 255 / 0.2);
 }
 .alert-soft[data-surface="dark"][data-tone="success"] { --alert-accent: #a9c9b2; --alert-border: rgb(169 201 178 / 0.5); }
