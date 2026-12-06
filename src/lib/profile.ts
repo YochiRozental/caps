@@ -88,6 +88,23 @@ export function bookingBlockBody(user: BookingDetails): { error: string; code: s
   return null;
 }
 
+export const GENDER_REQUIRED_FOR_APPROVAL_ERROR = "יש להגדיר מגדר לפני אישור המשתמש";
+
+/** מגדר תקין (בלי ברירת מחדל): רק MALE / FEMALE */
+export function isValidGender(value: unknown): value is "MALE" | "FEMALE" {
+  return value === "MALE" || value === "FEMALE";
+}
+
+/**
+ * אישור לקוח (PENDING/BLOCKED -> APPROVED, או יצירה כמאושר) מחייב מגדר מוגדר: הערך שנשלח בבקשה, ואם לא נשלח - הערך הקיים.
+ * מנהלים פטורים. מחזיר הודעת שגיאה או null
+ */
+export function approvalGenderError(input: { role: string; existingGender?: string | null; incomingGender?: unknown }): string | null {
+  if (input.role !== "CLIENT") return null;
+  const effective = input.incomingGender !== undefined ? input.incomingGender : input.existingGender;
+  return isValidGender(effective) ? null : GENDER_REQUIRED_FOR_APPROVAL_ERROR;
+}
+
 /** בודק שפלאפון / ת"ז אינם שייכים למשתמש אחר. מחזיר הודעת שגיאה או null */
 export async function findIdentityConflict(
   { phone, idNumber }: { phone?: string; idNumber?: string },

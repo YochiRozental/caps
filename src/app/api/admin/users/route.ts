@@ -16,6 +16,7 @@ import {
 } from "@/lib/table-filters-server";
 import type { Filter } from "@/lib/table-filters";
 import { hashPassword } from "@/lib/password";
+import { approvalGenderError } from "@/lib/profile";
 import { newPasswordSchema } from "@/lib/password-policy";
 import {
   findIdentityConflict,
@@ -73,6 +74,11 @@ export async function POST(request: Request) {
     role,
     status,
   } = parsed.data;
+  // יצירה כמאושר היא אישור: חובה לבחור מגדר (בלי ברירת מחדל)
+  if (status === "APPROVED") {
+    const genderError = approvalGenderError({ role, incomingGender: gender });
+    if (genderError) return NextResponse.json({ error: genderError }, { status: 400 });
+  }
   const normalizedEmail = email?.toLowerCase();
   const normalizedPhone = phone ? normalizePhone(phone) : undefined;
   const normalizedId = idNumber ? normalizeIdNumber(idNumber) : undefined;
