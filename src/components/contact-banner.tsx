@@ -34,12 +34,19 @@ const CONTACT_FALLBACK_ERROR =
 
 const CONTACT_METHOD_REQUIRED_ERROR = "יש להזין מספר טלפון או כתובת אימייל.";
 
+const CONTACT_SUCCESS_MESSAGE = "ההודעה נשלחה, נחזור אליכם בהקדם.";
+
 const inputClass =
   "w-full rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-bronze-300/60";
 
 export function ContactBanner() {
-  const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
-  const [error, setError] = useState("");
+  const [status, setStatus] = useState<"idle" | "sending">("idle");
+  // הודעה אחת מוצגת בכל רגע; id חדש בכל הצגה מבטיח שהודעה חדשה תוצג גם אחרי סגירה של קודמת
+  const [notice, setNotice] = useState<{ id: number; tone: "success" | "error"; text: string } | null>(null);
+  const noticeIdRef = useRef(0);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const showNotice = (tone: "success" | "error", text: string) =>
+    setNotice({ id: ++noticeIdRef.current, tone, text });
   // מניעת שליחה כפולה (גם לחיצה כפולה לפני רינדור) ורגע פתיחת הטופס להגנה מפני שליחה אוטומטית
   const sendingRef = useRef(false);
   const startedAtRef = useRef(0);
@@ -56,11 +63,11 @@ export function ContactBanner() {
     if (!String(values.phone ?? "").trim() && !String(values.email ?? "").trim()) {
       sendingRef.current = false;
       setStatus("idle");
-      setError(CONTACT_METHOD_REQUIRED_ERROR);
+      showNotice("error", CONTACT_METHOD_REQUIRED_ERROR);
       return;
     }
     setStatus("sending");
-    setError("");
+    setNotice(null);
 
     try {
       const res = await fetch("/api/contact", {
@@ -72,10 +79,11 @@ export function ContactBanner() {
       // הצלחה מוצגת רק כשהשרת אישר שהמייל נשלח
       if (res?.ok) {
         form.reset();
-        setStatus("sent");
+        setStatus("idle");
+        showNotice("success", CONTACT_SUCCESS_MESSAGE);
       } else {
         const data = await res?.json().catch(() => null);
-        setError(data?.error ?? CONTACT_FALLBACK_ERROR);
+        showNotice("error", data?.error ?? CONTACT_FALLBACK_ERROR);
         setStatus("idle");
       }
     } finally {
@@ -183,11 +191,22 @@ export function ContactBanner() {
             aria-hidden="true"
             className="hidden"
           />
-          {error && <Alert tone="error">{error}</Alert>}
-          {status === "sent" && (
-            <Alert tone="success">ההודעה נשלחה, נחזור אליכם בהקדם.</Alert>
+          {notice && (
+            <Alert
+              key={notice.id}
+              variant="soft"
+              surface="dark"
+              tone={notice.tone}
+              onClose={() => {
+                setNotice(null);
+                submitRef.current?.focus();
+              }}
+            >
+              {notice.text}
+            </Alert>
           )}
           <button
+            ref={submitRef}
             type="submit"
             disabled={status === "sending"}
             className="rounded-xl bg-bronze-400 hover:bg-bronze-300 text-stone-900 font-bold text-sm px-6 py-2.5 transition disabled:opacity-60"
