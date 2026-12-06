@@ -223,17 +223,69 @@ export function StatCard({
   );
 }
 
-export function Alert({ tone, children }: { tone: "error" | "success"; children: ReactNode }) {
+export type AlertTone = "success" | "error" | "warning" | "info";
+
+const SOFT_ALERT_ICONS: Record<AlertTone, IconName> = {
+  success: "check",
+  error: "x",
+  warning: "info",
+  info: "info",
+};
+
+/**
+ * Alert — רכיב הודעות משותף.
+ * ברירת מחדל (ללא variant): המראה הוותיק, כדי לא לשנות מסכים קיימים.
+ * variant="soft": עיצוב מותג עדין (רקע שקוף-טנטי, מסגרת דקה, אייקון מימין, X משמאל).
+ *   surface — "dark" לאזור כהה (פאנל נייבי), "light" לרקע בהיר.
+ *   onClose — מציג כפתור סגירה; ההודעה אינה נעלמת אוטומטית לעולם.
+ * סגירה היא תצוגתית בלבד: ההורה אחראי להצגת הודעה חדשה (למשל key חדש).
+ */
+export function Alert({
+  tone,
+  children,
+  variant = "legacy",
+  surface = "light",
+  onClose,
+  closeLabel = "סגירת ההודעה",
+}: {
+  tone: AlertTone;
+  children: ReactNode;
+  variant?: "legacy" | "soft";
+  surface?: "light" | "dark";
+  onClose?: () => void;
+  closeLabel?: string;
+}) {
+  if (variant === "soft") {
+    return (
+      <div
+        role={tone === "error" ? "alert" : "status"}
+        data-tone={tone}
+        data-surface={surface}
+        className="alert-soft"
+      >
+        <span className="alert-soft__icon" aria-hidden="true">
+          <Icon name={SOFT_ALERT_ICONS[tone]} className="w-4 h-4" />
+        </span>
+        <div className="alert-soft__body">{children}</div>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label={closeLabel} className="alert-soft__close">
+            <Icon name="x" className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    );
+  }
+  const legacyTone = tone === "error" || tone === "warning" ? "error" : "success";
   return (
     <p
-      role={tone === "error" ? "alert" : "status"}
+      role={legacyTone === "error" ? "alert" : "status"}
       className={`flex items-start gap-2 rounded-xl px-4 py-3 text-sm ${
-        tone === "error"
+        legacyTone === "error"
           ? "bg-red-50 text-red-700 border border-red-100"
           : "bg-emerald-50 text-emerald-700 border border-emerald-100"
       }`}
     >
-      <Icon name={tone === "error" ? "x" : "check"} className="w-4 h-4 mt-0.5 shrink-0" />
+      <Icon name={legacyTone === "error" ? "x" : "check"} className="w-4 h-4 mt-0.5 shrink-0" />
       <span>{children}</span>
     </p>
   );
