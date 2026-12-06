@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ltrIsolate, renderEmailHtml, renderTextEmail, textToParagraphs } from "@/lib/email-template";
+import { ltrIsolate, rtlPlainText, renderEmailHtml, renderTextEmail, textToParagraphs } from "@/lib/email-template";
 
 test("מסמך HTML: lang=he, dir=rtl ויישור לימין", () => {
   const html = renderTextEmail("כותרת", "שלום דנה,\n\nגוף ההודעה");
@@ -34,4 +34,22 @@ test("כפתור: קישור, escape וכתובת גיבוי ב-LTR", () => {
   const html = renderEmailHtml({ title: "t", bodyHtml: "", button: { label: "לחץ", url: "https://x.co/?a=1&b=2" } });
   assert.match(html, /href="https:\/\/x\.co\/\?a=1&amp;b=2"/);
   assert.match(html, /<span dir="ltr"[^>]*>https:\/\/x\.co\/\?a=1&amp;b=2<\/span>/);
+});
+
+test("מבנה: כל הטבלאות והתאים עם dir=rtl, align=right, direction ו-text-align", () => {
+  const html = renderTextEmail("t", "שלום");
+  for (const tag of html.match(/<(table|td)\b[^>]*>/g) ?? []) {
+    assert.match(tag, /dir="rtl"/, tag);
+    assert.match(tag, /align="right"/, tag);
+    assert.match(tag, /direction: rtl/, tag);
+    assert.match(tag, /text-align: right/, tag);
+  }
+  assert.ok(!html.includes('align="center"'));
+});
+
+test("plain text: סימן RTL בתחילת שורות בעברית בלבד, בלי שינוי בתוכן", () => {
+  const out = rtlPlainText("שם: דנה\n\nhello");
+  assert.equal(out.replace(/‏/g, ""), "שם: דנה\n\nhello");
+  assert.ok(out.startsWith("‏שם"));
+  assert.equal(rtlPlainText("english only"), "english only");
 });
