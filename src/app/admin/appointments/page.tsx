@@ -130,7 +130,8 @@ export default function AdminAppointmentsPage() {
   const [newNotes, setNewNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [formSubmitting, setFormSubmitting] = useState(false);
-  const [createSuccess, setCreateSuccess] = useState(false);
+  // שם הלקוח שההזמנה שלו אושרה (מוצג בהודעת ההצלחה); null = אין הודעה
+  const [createSuccess, setCreateSuccess] = useState<string | null>(null);
   // החזקה (10 דק') שנוצרה וממתינה להשלמת תשלום/יתרה; כל עוד היא קיימת, הטופס מציג את מסך התשלום במקום השדות
   const [activeHold, setActiveHold] = useState<{
     id: string;
@@ -207,7 +208,7 @@ export default function AdminAppointmentsPage() {
   // נעלמת לבד אחרי כמה שניות, גם אם הטופס נסגר/התאפס בינתיים
   useEffect(() => {
     if (!createSuccess) return;
-    const handle = setTimeout(() => setCreateSuccess(false), 4000);
+    const handle = setTimeout(() => setCreateSuccess(null), 8000);
     return () => clearTimeout(handle);
   }, [createSuccess]);
 
@@ -230,7 +231,7 @@ export default function AdminAppointmentsPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
-    setCreateSuccess(false);
+    setCreateSuccess(null);
     if (!selectedUserId) {
       setFormError("יש לבחור לקוח קיים (חיפוש לפי אימייל או שם)");
       return;
@@ -295,7 +296,7 @@ export default function AdminAppointmentsPage() {
       />
 
       {createSuccess && (
-        <Alert tone="success">הקליניקה נשמרה עבורך בהצלחה!</Alert>
+        <Alert tone="success">ההזמנה אושרה ושולמה: הקליניקה נשמרה עבור {createSuccess}.</Alert>
       )}
 
       <TableFilterBar
@@ -313,14 +314,14 @@ export default function AdminAppointmentsPage() {
             <AdminCheckout
               appointmentId={activeHold.id}
               customerName={activeHold.customerName}
-              onConfirmed={() => {
+              onConfirmed={(name) => {
                 setActiveHold(null);
                 setShowForm(false);
                 setSelectedUserId("");
                 setSelectedUserName("");
                 setUserSearch("");
                 setNewNotes("");
-                setCreateSuccess(true);
+                setCreateSuccess(name);
                 loadAppointments();
               }}
               onCancelled={() => setActiveHold(null)}

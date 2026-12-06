@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 import { errorResponse, getFlowProvider, notFound, requireAdminAppointment } from "@/lib/payments/flow";
 import { isAdminBookingCardPaymentAvailable } from "@/lib/payments/online-scope";
 import { getHoldDetails } from "@/lib/payments/views";
@@ -17,7 +18,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   try {
     const details = await getHoldDetails(id, authed.userId);
-    return NextResponse.json({ ...details, cardPaymentAvailable: isAdminBookingCardPaymentAvailable(provider) });
+    const customer = await prisma.user.findUnique({ where: { id: authed.userId }, select: { name: true } });
+    return NextResponse.json({ ...details, customerName: customer?.name, cardPaymentAvailable: isAdminBookingCardPaymentAvailable(provider) });
   } catch (err) {
     return errorResponse(err);
   }
