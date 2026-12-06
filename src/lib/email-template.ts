@@ -70,8 +70,7 @@ export function renderEmailHtml(opts: { title: string; bodyHtml: string; button?
 <body dir="rtl" lang="he" bgcolor="#ffffff" style="margin: 0; padding: 0; background-color: #ffffff; direction: rtl; text-align: right;">
 <div dir="rtl" lang="he" align="right" style="direction: rtl; text-align: right;">
 <table role="presentation" dir="rtl" align="right" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width: 100%; max-width: 640px; background-color: #ffffff; direction: rtl; text-align: right;">
-<tr><td dir="rtl" align="right" bgcolor="#1f5f55" style="background-color: #1f5f55; height: 3px; line-height: 3px; font-size: 0; direction: rtl; text-align: right;">&nbsp;</td></tr>
-<tr><td dir="rtl" align="right" bgcolor="#ffffff" style="padding: 28px 20px 20px; background-color: #ffffff; text-align: right; direction: rtl; font-family: ${FONT};">${opts.bodyHtml}${button}</td></tr>
+<tr><td dir="rtl" align="right" bgcolor="#ffffff" style="padding: 20px; background-color: #ffffff; text-align: right; direction: rtl; font-family: ${FONT};">${opts.bodyHtml}${button}</td></tr>
 </table>
 </div>
 </html>`;
