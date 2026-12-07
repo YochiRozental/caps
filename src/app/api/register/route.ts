@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { newPasswordSchema, passwordPolicyError } from "@/lib/password-policy";
 import { ADULT_DECLARATION_ERROR } from "@/lib/profile";
+import { notifyNewUserPending } from "@/lib/new-user-alert";
 import { ensureCurrentLegalVersions, LEGAL_ACCEPTANCE_ERROR, recordRegistrationAcceptance } from "@/lib/legal";
 import {
   findIdentityConflict,
@@ -78,6 +79,8 @@ export async function POST(request: Request) {
       return created;
     });
 
+    // התראה למנהל: כשל בה אינו מכשיל את ההרשמה (הפונקציה אינה זורקת, וכשל נשמר לניסיון חוזר)
+    await notifyNewUserPending({ userId: user.id, requestUrl: request.url });
     return NextResponse.json({ id: user.id, email: user.email }, { status: 201 });
   } catch (error) {
     console.error("[register] failed to create user:", error);
