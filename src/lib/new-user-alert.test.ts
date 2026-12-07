@@ -52,7 +52,7 @@ const CREATED = new Date("2026-12-07T10:05:00Z"); // 12:05 בשעון ישראל
 const NOW = new Date("2026-12-07T10:06:00Z");
 const PENDING_USER: UserRow = { name: "דני לוי", email: "dani@example.test", phone: "0501110001", createdAt: CREATED, status: "PENDING", role: "CLIENT" };
 const PROD = { NODE_ENV: "production" };
-const STAGING = { NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "caps-staging-ppb1.onrender.com", NEW_USER_ALERT_EMAIL: "qa@example.test" };
+const STAGING = { NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "caps-staging-ppb1.onrender.com", NEW_USER_ALERT_EMAIL: "qa@example.test", EMAIL_STAGING_ALLOWLIST: "qa@example.test" };
 const URL_ = "https://caps.co.il/api/register";
 
 function recorder(fail?: () => boolean) {
@@ -69,12 +69,22 @@ test("נמען: Production ברירת מחדל newusers@caps.co.il, עם NEW_USE
   assert.equal(resolveNewUserAlertRecipient({ ...PROD, NEW_USER_ALERT_EMAIL: " other@caps.co.il " }), "other@caps.co.il");
 });
 
-test("נמען: Staging/פיתוח לא שולחים לכתובת העסק, גם ללא הגדרה וגם בהגדרה שגויה; כתובת בדיקה מפורשת מותרת", () => {
-  assert.equal(resolveNewUserAlertRecipient({ RENDER_EXTERNAL_HOSTNAME: "caps-staging-ppb1.onrender.com", NODE_ENV: "production" }), null);
+test("נמען: Staging/פיתוח - רק כתובת מפורשת שנמצאת גם ב-EMAIL_STAGING_ALLOWLIST; אין ברירת מחדל", () => {
+  const host = { NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "caps-staging-ppb1.onrender.com" };
+  // אין ברירת מחדל: בלי NEW_USER_ALERT_EMAIL לא נשלח כלום (גם אם יש allowlist)
+  assert.equal(resolveNewUserAlertRecipient(host), null);
+  assert.equal(resolveNewUserAlertRecipient({ ...host, EMAIL_STAGING_ALLOWLIST: "newusers@caps.co.il" }), null);
   assert.equal(resolveNewUserAlertRecipient({}), null);
-  assert.equal(resolveNewUserAlertRecipient({ ...STAGING, NEW_USER_ALERT_EMAIL: "newusers@caps.co.il" }), null);
-  assert.equal(resolveNewUserAlertRecipient({ ...STAGING, NEW_USER_ALERT_EMAIL: "הקפסולה <NewUsers@Caps.co.il>" }), null);
-  assert.equal(resolveNewUserAlertRecipient({ ...STAGING, NEW_USER_ALERT_EMAIL: "info@caps.co.il" }), null);
+  // כתובת העסק מותרת כשהיא מוגדרת במפורש וגם ברשימה (בלי חסימת דומיין)
+  const biz = { ...host, NEW_USER_ALERT_EMAIL: "newusers@caps.co.il", EMAIL_STAGING_ALLOWLIST: "newusers@caps.co.il" };
+  assert.equal(resolveNewUserAlertRecipient(biz), "newusers@caps.co.il");
+  assert.equal(resolveNewUserAlertRecipient({ ...biz, NEW_USER_ALERT_EMAIL: "הקפסולה <NewUsers@Caps.co.il>" }), "הקפסולה <NewUsers@Caps.co.il>");
+  assert.equal(resolveNewUserAlertRecipient({ ...biz, EMAIL_STAGING_ALLOWLIST: "a@x.test, @caps.co.il" }), "newusers@caps.co.il");
+  // מוגדרת אך לא ברשימה: נדחית (כולל info@, שאינו מותר אוטומטית כאן)
+  assert.equal(resolveNewUserAlertRecipient({ ...biz, EMAIL_STAGING_ALLOWLIST: "" }), null);
+  assert.equal(resolveNewUserAlertRecipient({ ...biz, EMAIL_STAGING_ALLOWLIST: "other@caps.co.il" }), null);
+  assert.equal(resolveNewUserAlertRecipient({ ...biz, NEW_USER_ALERT_EMAIL: "info@caps.co.il" }), null);
+  assert.equal(resolveNewUserAlertRecipient({ ...STAGING, EMAIL_STAGING_ALLOWLIST: "someone-else@example.test" }), null);
   assert.equal(resolveNewUserAlertRecipient(STAGING), "qa@example.test");
 });
 
@@ -201,9 +211,9 @@ test("משתמש שכבר אושר, נחסם או נמחק עד לשליחה: ל
   assert.ok(!rows.has("new-user-alert:pending:approved"));
 });
 
-test("סיבת דחיית הנמען: לא מוגדר לעומת כתובת העסק, ובלי חשיפת הערך; ההתראה נרשמת בלוג עם הסיבה ו-messageId בהצלחה", async () => {
+test("סיבת דחיית הנמען: לא מוגדר לעומת לא ברשימה, ובלי חשיפת הערך; ההתראה נרשמת בלוג עם הסיבה ו-messageId בהצלחה", async () => {
   assert.deepEqual(explainNewUserAlertRecipient({ NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "caps-staging-ppb1.onrender.com" }), { recipient: null, reason: "unset" });
-  assert.deepEqual(explainNewUserAlertRecipient({ ...STAGING, NEW_USER_ALERT_EMAIL: "newusers@caps.co.il" }), { recipient: null, reason: "business_domain" });
+  assert.deepEqual(explainNewUserAlertRecipient({ ...STAGING, EMAIL_STAGING_ALLOWLIST: "x@example.test" }), { recipient: null, reason: "not_in_allowlist" });
   const { db } = memDb({ u1: PENDING_USER });
   const lines: string[] = [];
   const warn = console.warn;
@@ -211,9 +221,9 @@ test("סיבת דחיית הנמען: לא מוגדר לעומת כתובת הע
   console.warn = (...a: unknown[]) => void lines.push(a.join(" "));
   console.log = (...a: unknown[]) => void lines.push(a.join(" "));
   try {
-    await notifyNewUserPending({ userId: "u1", requestUrl: URL_, now: NOW, db, send: async () => ({}), env: { ...STAGING, NEW_USER_ALERT_EMAIL: "newusers@caps.co.il" } });
-    assert.ok(lines.some((l) => l.includes("reason=business_domain")));
-    assert.ok(lines.every((l) => !l.includes("newusers@")));
+    await notifyNewUserPending({ userId: "u1", requestUrl: URL_, now: NOW, db, send: async () => ({}), env: { ...STAGING, EMAIL_STAGING_ALLOWLIST: "x@example.test" } });
+    assert.ok(lines.some((l) => l.includes("reason=not_in_allowlist")));
+    assert.ok(lines.every((l) => !l.includes("qa@example.test")));
     lines.length = 0;
     await notifyNewUserPending({ userId: "u1", requestUrl: URL_, now: NOW, db, send: async () => ({ messageId: "re_123" }), env: STAGING });
     assert.ok(lines.some((l) => l.includes("sent messageId=re_123 toDomain=example.test")));

@@ -37,19 +37,26 @@ const bareAddress = (value: string) => (value.match(/<([^>]+)>/)?.[1] ?? value).
 /**
  * נמען ההתראה, ללא תלות ב-PAYMENT_ALERT_EMAIL.
  * Production: NEW_USER_ALERT_EMAIL, ובלעדיו newusers@caps.co.il.
- * מחוץ ל-Production (Staging, פיתוח): רק כתובת בדיקה שהוגדרה במפורש ב-NEW_USER_ALERT_EMAIL, ולעולם לא כתובת @caps.co.il
+ * מחוץ ל-Production (Staging, פיתוח): רק כתובת שהוגדרה במפורש ב-NEW_USER_ALERT_EMAIL וגם נכללת ב-EMAIL_STAGING_ALLOWLIST
  * (כתובת העסק האמיתית). ללא כתובת כזו לא נשלח כלום. כך Staging אינו יכול לשלוח לתיבת העסק גם בהגדרה שגויה.
  */
 export function resolveNewUserAlertRecipient(env: Env = process.env): string | null {
   return explainNewUserAlertRecipient(env).recipient;
 }
 
-/** כמו resolveNewUserAlertRecipient, ועם סיבת הדחייה (לא חושף את ערך המשתנה): unset = ריק/לא מוגדר, business_domain = כתובת @caps.co.il מחוץ ל-Production */
-export function explainNewUserAlertRecipient(env: Env = process.env): { recipient: string | null; reason?: "unset" | "business_domain" } {
+/** כמו resolveNewUserAlertRecipient, ועם סיבת הדחייה (לא חושף את ערך המשתנה): unset = ריק/לא מוגדר, not_in_allowlist = הכתובת אינה ב-EMAIL_STAGING_ALLOWLIST (מחוץ ל-Production) */
+export function explainNewUserAlertRecipient(env: Env = process.env): { recipient: string | null; reason?: "unset" | "not_in_allowlist" } {
   const configured = env.NEW_USER_ALERT_EMAIL?.trim();
   if (isIndexableSite(env as never)) return { recipient: configured || NEW_USER_ALERT_DEFAULT_EMAIL };
   if (!configured) return { recipient: null, reason: "unset" };
-  return bareAddress(configured).endsWith("@caps.co.il") ? { recipient: null, reason: "business_domain" } : { recipient: configured };
+  // אותו כלל כמו assertRecipientAllowed ב-email.ts (כתובת מדויקת או @דומיין), אבל בלי היתר אוטומטי לתיבת info@: חייבת רשימה מפורשת
+  const address = bareAddress(configured);
+  const allowed = (env.EMAIL_STAGING_ALLOWLIST ?? "")
+    .split(",")
+    .map((r) => r.trim().toLowerCase())
+    .filter(Boolean);
+  const ok = allowed.some((rule) => (rule.startsWith("@") ? address.endsWith(rule) : address === rule));
+  return ok ? { recipient: configured } : { recipient: null, reason: "not_in_allowlist" };
 }
 
 /** מקור הכתובת לכפתור. Production: תמיד הכתובת הקנונית. אחרת: מקור מהימן של הסביבה, לעולם לא כותרת Host */
@@ -178,7 +185,7 @@ export async function notifyNewUserPending(params: {
     log(userId, "notify called");
     const { recipient, reason } = explainNewUserAlertRecipient(env);
     if (!recipient) {
-      console.warn(`[new-user-alert] no allowed recipient in this environment (reason=${reason}: NEW_USER_ALERT_EMAIL is ${reason === "unset" ? "empty or not set" : "an @caps.co.il address, which is blocked outside Production"}) - no alert sent`);
+      console.warn(`[new-user-alert] no allowed recipient in this environment (reason=${reason}: NEW_USER_ALERT_EMAIL is ${reason === "unset" ? "empty or not set" : "not listed in EMAIL_STAGING_ALLOWLIST, which is required outside Production"}) - no alert sent`);
       return false;
     }
     if (await db.mockProviderRecord.findUnique({ where: { key: sentKey(userId) } })) return false;

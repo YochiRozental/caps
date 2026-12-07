@@ -249,12 +249,12 @@ tier ל-Cron). אין ליצור אותם בלי אישור.
 
 | משתנה | חובה | משמעות |
 |---|---|---|
-| `NEW_USER_ALERT_EMAIL` | לא ב-Production | נמען ההתראה, ללא תלות ב-`PAYMENT_ALERT_EMAIL`. ב-Production ברירת המחדל `newusers@caps.co.il`. ב-Staging/פיתוח **אין ברירת מחדל**: ללא כתובת בדיקה מפורשת לא נשלח כלום, וכתובת `@caps.co.il` נדחית (כתובת העסק האמיתית) |
+| `NEW_USER_ALERT_EMAIL` | לא ב-Production | נמען ההתראה, ללא תלות ב-`PAYMENT_ALERT_EMAIL`. ב-Production ברירת המחדל `newusers@caps.co.il`. ב-Staging/פיתוח **אין ברירת מחדל**: נשלח רק לכתובת שמוגדרת במפורש ב-`NEW_USER_ALERT_EMAIL` **וגם** נכללת ב-`EMAIL_STAGING_ALLOWLIST` (אחרת לא נשלח כלום, והלוג מציין `reason=unset` או `reason=not_in_allowlist`). הכותרת מתחילה ב-`[Staging]` |
 
 - **חד-פעמי:** סימון `sent` לכל משתמש בטבלת ה-KV הקיימת (`MockProviderRecord`, בלי מיגרציה), ותפיסת ניסיון אטומית לכל חלון של 10 דקות: התחברות/השלמת פרטים חוזרת ובקשות מקבילות לא שולחות כפילות. בנוסף `Idempotency-Key` קבוע למשתמש ב-Resend.
 - **כשל שליחה** אינו מכשיל הרשמה או שמירת פרטים: נרשם קוד קצר בלבד (`[new-user-alert] send failed ...`), ההתראה נשארת ממתינה, ו-`/api/cron/payment-recovery` מנסה שוב (`newUserAlertsRetried` בלוג). אין צורך לפרוס מחדש את ה-Cron.
 - **תוכן:** שם, מייל, טלפון, מועד הרשמה בשעון ישראל וכפתור ל-`/admin/users` בכתובת הסביבה. לא ת"ז, סיסמה או מידע רגיש. ב-Staging הכותרת מתחילה ב-`[Staging]`.
-- **בדיקת Staging:** להגדיר `NEW_USER_ALERT_EMAIL=<תיבת בדיקה>` ואותה כתובת ב-`EMAIL_STAGING_ALLOWLIST`.
+- **בדיקת Staging:** להגדיר `NEW_USER_ALERT_EMAIL=<כתובת>` ואותה כתובת ב-`EMAIL_STAGING_ALLOWLIST`. בלוג: `sent messageId=… toDomain=…`.
 
 ## 11. גלריית תמונות: העלאה ישירה ל-Cloudinary
 

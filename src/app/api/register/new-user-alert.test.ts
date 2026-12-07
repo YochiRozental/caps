@@ -159,16 +159,26 @@ test("ספק מייל לא מוגדר: ההרשמה מצליחה ללא חריג
   assert.ok(kv.has("new-user-alert:pending:u1"));
 });
 
-test("Staging ללא כתובת בדיקה מפורשת, או עם כתובת העסק: לא נשלח כלום והרשמה מצליחה", async () => {
+test("Staging ללא כתובת מפורשת, או עם כתובת שאינה ב-EMAIL_STAGING_ALLOWLIST: לא נשלח כלום והרשמה מצליחה", async () => {
   const warn = console.warn;
   console.warn = () => {};
   try {
     delete process.env.NEW_USER_ALERT_EMAIL;
     assert.equal((await POST(request(VALID))).status, 201);
-    process.env.NEW_USER_ALERT_EMAIL = "newusers@caps.co.il";
+    process.env.NEW_USER_ALERT_EMAIL = "newusers@caps.co.il"; // מוגדר אך אינו ברשימה (ברשימה רק qa-inbox)
     assert.equal((await POST(request({ ...VALID, email: "second@test.local", phone: "0501110002" }))).status, 201);
   } finally {
     console.warn = warn;
   }
   assert.equal(calls.length, 0);
+});
+
+test("Staging: כתובת העסק נשלחת רק כשהיא מוגדרת ב-NEW_USER_ALERT_EMAIL וגם ב-EMAIL_STAGING_ALLOWLIST, עם [Staging] בכותרת, דרך תשתית השליחה האמיתית", async () => {
+  process.env.NEW_USER_ALERT_EMAIL = "newusers@caps.co.il";
+  process.env.EMAIL_STAGING_ALLOWLIST = "newusers@caps.co.il";
+  assert.equal((await POST(request(VALID))).status, 201);
+  assert.equal(calls.length, 1);
+  const mail = calls[0].body as { to: string[]; subject: string };
+  assert.deepEqual(mail.to, ["newusers@caps.co.il"]);
+  assert.equal(mail.subject, "[Staging] הקפסולה | משתמש חדש ממתין לאישור");
 });
