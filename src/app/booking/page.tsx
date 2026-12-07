@@ -79,9 +79,30 @@ export default function BookingPage() {
       cancelled = true;
     };
   }, []);
-  const [roomKey, setRoomKey] = useState<RoomKey>("ROOM1");
+  const [roomKey, setRoomKeyState] = useState<RoomKey>("ROOM1");
   const [date, setDate] = useState(todayIsoDate());
-  const [startTime, setStartTime] = useState(DEFAULT_START_TIME);
+  const [startTime, setStartTimeState] = useState(DEFAULT_START_TIME);
+  // שעת סיום: ההזמנה באתר היא לשעה אחת, ולכן שינוי שעת ההתחלה מזיז אותה אוטומטית (אפשר לשנות אותה ידנית אחר כך)
+  const [endTime, setEndTime] = useState(
+    formatMinutes(parseTimeOption(DEFAULT_START_TIME) + durationMinutes),
+  );
+  // בחירת קליניקה אוטומטית: sig = התאריך והשעות שעבורם אומתה הבחירה; שינוי בהם מבטל את תוקפה
+  const [autoPick, setAutoPick] = useState<{ roomKey: RoomKey; sig: string; stale?: boolean } | null>(null);
+  const [autoSearching, setAutoSearching] = useState(false);
+  const [autoError, setAutoError] = useState<string | null>(null);
+  const autoRequestRef = useRef(0);
+
+  function setStartTime(value: string) {
+    setStartTimeState(value);
+    if (isValidStart(value))
+      setEndTime(formatMinutes(parseTimeOption(value) + durationMinutes));
+  }
+  // בחירה ידנית של קליניקה גוברת על הבחירה האוטומטית ומנקה את מצבה
+  function setRoomKey(key: RoomKey) {
+    setRoomKeyState(key);
+    setAutoPick(null);
+    setAutoError(null);
+  }
   const [notes, setNotes] = useState("");
   // ערכים גולמיים של הזנה ידנית; null = מציגים את הבחירה הנוכחית (מהלוח / מהרשת)
   const [dateDraft, setDateDraft] = useState<string | null>(null);
@@ -103,9 +124,11 @@ export default function BookingPage() {
       /* eslint-disable react-hooks/set-state-in-effect -- one-time restore from localStorage after mount; reading storage during render would break SSR hydration */
       if (stored.date && stored.date >= todayIsoDate()) setDate(stored.date);
       if (stored.roomKey && ROOM_KEYS.includes(stored.roomKey))
-        setRoomKey(stored.roomKey);
-      if (stored.startTime && isValidStart(stored.startTime))
-        setStartTime(stored.startTime);
+        setRoomKeyState(stored.roomKey);
+      if (stored.startTime && isValidStart(stored.startTime)) {
+        setStartTimeState(stored.startTime);
+        setEndTime(formatMinutes(parseTimeOption(stored.startTime) + durationMinutes));
+      }
       if (stored.notes) setNotes(stored.notes);
       /* eslint-enable react-hooks/set-state-in-effect */
     } catch {
@@ -164,9 +187,22 @@ export default function BookingPage() {
     activityMatches(w.activity, track ?? undefined),
   );
 
-  const endTimeLabel = formatMinutes(
-    parseTimeOption(startTime) + durationMinutes,
-  );
+  const endTimeLabel = endTime;
+  const rangeError: string | null = !isValidStart(startTime)
+    ? "בחרו שעת התחלה תקינה"
+    : parseTimeOption(endTime) <= parseTimeOption(startTime)
+      ? "שעת הסיום חייבת להיות אחרי שעת ההתחלה"
+      : parseTimeOption(endTime) - parseTimeOption(startTime) !== durationMinutes
+        ? "ניתן להזמין קליניקה לשעה אחת בלבד"
+        : null;
+  const autoSig = `${date}|${startTime}|${endTime}`;
+  // בחירה אוטומטית שהתאריך/השעות שלה השתנו מאז: אינה מאומתת עוד, וההזמנה נחסמת עד לחיפוש מחדש
+  const autoStale = autoPick !== null && (autoPick.stale === true || autoPick.sig !== autoSig);
+  // ביטול התוקף קבוע: חזרה לאותם תאריך ושעות אינה מחזירה אותו, וצריך לחפש מחדש (ייתכן שהקליניקה כבר נתפסה)
+  if (autoPick && !autoPick.stale && autoPick.sig !== autoSig) {
+    setAutoPick({ ...autoPick, stale: true });
+  }
+  const autoHintId = "auto-clinic-hint";
   const conflict = useMemo(() => {
     const start = combineDateAndTime(date, startTime);
     const end = new Date(start.getTime() + durationMinutes * 60000);
@@ -178,9 +214,65 @@ export default function BookingPage() {
   const dateDraftInvalid =
     dateDraft !== null && (!dateDraft || dateDraft < todayIsoDate());
 
+  const autoReady =
+    !dateDraftInvalid && !rangeError && selectedReason === null && !autoSearching;
+  const autoDisabledReason = dateDraftInvalid
+    ? "הזינו תאריך תקין מהיום ואילך"
+    : (rangeError ?? (selectedReason !== null ? `אי אפשר לחפש: ${selectedReason}` : null));
+
   function handleManualDate(value: string) {
     setDateDraft(value);
     if (value && value >= todayIsoDate()) setDate(value);
+  }
+
+  // בחירה בלבד: השרת מחפש קליניקה פנויה ומחזיר את שמה. לא נוצרת הזמנה, החזקה או חיוב
+  async function handleAutoPick() {
+    if (!autoReady) return;
+    const requestId = ++autoRequestRef.current;
+    const sig = autoSig;
+    setAutoSearching(true);
+    setAutoError(null);
+    setAutoPick(null);
+    setError(null);
+    try {
+      const start = combineDateAndTime(date, startTime);
+      const end = combineDateAndTime(date, endTime);
+      const res = await fetch("/api/appointments/auto-clinic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (requestId !== autoRequestRef.current) return; // תשובה ישנה: התאריך/השעות כבר השתנו
+      if (res.status === 401) {
+        router.push(`/login?callbackUrl=${encodeURIComponent("/booking")}`);
+        return;
+      }
+      if (data.code === "PROFILE_INCOMPLETE") {
+        router.push(`/complete-profile?next=${encodeURIComponent("/booking")}`);
+        return;
+      }
+      if (data.code === "NOT_APPROVED") {
+        router.push("/account-status");
+        return;
+      }
+      if (!res.ok || !ROOM_KEYS.includes(data.roomKey)) {
+        setAutoError(
+          data.error ?? "לא הצלחנו לחפש קליניקה פנויה, נסו שוב",
+        );
+        return;
+      }
+      setRoomKeyState(data.roomKey);
+      setAutoPick({ roomKey: data.roomKey, sig });
+    } catch {
+      if (requestId === autoRequestRef.current)
+        setAutoError("שגיאה בלתי צפויה בחיפוש, נסו שוב");
+    } finally {
+      if (requestId === autoRequestRef.current) setAutoSearching(false);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -298,6 +390,76 @@ export default function BookingPage() {
           <SectionTitle index="01" hint="בחרו את החלל המתאים לפגישה">
             בחירת חדר
           </SectionTitle>
+          <div className="mb-5 rounded-2xl bg-cream-50 ring-1 ring-cream-200 p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-stone-600">
+                בחרו תאריך ושעות בהמשך העמוד, ונבחר עבורכם קליניקה פנויה:
+                <span className="block font-semibold text-stone-800 tabular-nums">
+                  {new Date(`${date}T00:00:00`).toLocaleDateString("he-IL", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "numeric",
+                  })}
+                  {" · "}
+                  <span dir="ltr">
+                    {startTime}–{endTime}
+                  </span>
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={handleAutoPick}
+                disabled={!autoReady}
+                aria-busy={autoSearching}
+                aria-describedby={autoHintId}
+                data-testid="auto-clinic-button"
+                className="btn btn-secondary justify-center"
+              >
+                {autoSearching ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="w-4 h-4 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin"
+                    />
+                    מחפש קליניקה פנויה...
+                  </>
+                ) : (
+                  <>
+                    <Icon name="search" className="w-4 h-4" />
+                    בחרו עבורי קליניקה פנויה
+                  </>
+                )}
+              </button>
+            </div>
+            <div id={autoHintId} className="mt-3 text-sm" aria-live="polite">
+              {autoSearching ? (
+                <p role="status" className="text-stone-500">
+                  בודקים אילו קליניקות פנויות...
+                </p>
+              ) : autoError ? (
+                <p role="alert" className="text-red-600 font-semibold" data-testid="auto-clinic-error">
+                  {autoError}
+                </p>
+              ) : autoStale ? (
+                <p role="alert" className="text-amber-700 font-semibold" data-testid="auto-clinic-stale">
+                  התאריך או השעות השתנו, ולכן הבחירה האוטומטית אינה תקפה. לחצו שוב על
+                  ״בחרו עבורי קליניקה פנויה״ או בחרו קליניקה ידנית.
+                </p>
+              ) : autoPick ? (
+                <p role="status" className="text-emerald-700 font-semibold" data-testid="auto-clinic-success">
+                  נמצאה קליניקה פנויה: {ROOM_LABELS[autoPick.roomKey]}. הבחירה סומנה
+                  למטה, ואפשר לשנות אותה ידנית. טרם נקבעה הזמנה.
+                </p>
+              ) : !autoReady && autoDisabledReason ? (
+                <p className="text-stone-500">{autoDisabledReason}</p>
+              ) : (
+                <p className="text-stone-500">
+                  הבחירה אינה שומרת את החדר; ההזמנה נקבעת רק בלחיצה על הכפתור
+                  בסוף העמוד.
+                </p>
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             {ROOM_KEYS.map((key) => {
               const active = roomKey === key;
@@ -450,6 +612,33 @@ export default function BookingPage() {
                 hoursOnly
                 unavailable={(m) => unavailableReason(m) !== null}
               />
+              <div className="mt-5">
+                <label htmlFor="booking-end-time" className="field-label">
+                  שעת סיום
+                </label>
+                <select
+                  id="booking-end-time"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                  aria-invalid={rangeError !== null || undefined}
+                  aria-describedby={rangeError ? "booking-end-time-error" : undefined}
+                  className="field"
+                  dir="ltr"
+                >
+                  {Array.from({ length: 24 }, (_, i) => formatMinutes((i + 1) * 60)).map(
+                    (t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ),
+                  )}
+                </select>
+                {rangeError && (
+                  <p id="booking-end-time-error" role="alert" className="text-xs text-red-600 mt-1.5">
+                    {rangeError}
+                  </p>
+                )}
+              </div>
             </section>
           </div>
         </div>
@@ -514,7 +703,9 @@ export default function BookingPage() {
               submitting ||
               conflict ||
               dateDraftInvalid ||
-              selectedReason !== null
+              selectedReason !== null ||
+              rangeError !== null ||
+              autoStale
             }
             className="btn btn-bronze px-8! py-3! text-base!"
           >

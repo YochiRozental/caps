@@ -23,7 +23,7 @@ function isOnTheHour(date: Date) {
   );
 }
 
-function validateTimeRange(
+export function validateTimeRange(
   startTime: Date,
   endTime: Date,
   source: BookingSource,
