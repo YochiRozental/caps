@@ -82,10 +82,6 @@ export default function BookingPage() {
   const [roomKey, setRoomKeyState] = useState<RoomKey>("ROOM1");
   const [date, setDate] = useState(todayIsoDate());
   const [startTime, setStartTimeState] = useState(DEFAULT_START_TIME);
-  // שעת סיום: ההזמנה באתר היא לשעה אחת, ולכן שינוי שעת ההתחלה מזיז אותה אוטומטית (אפשר לשנות אותה ידנית אחר כך)
-  const [endTime, setEndTime] = useState(
-    formatMinutes(parseTimeOption(DEFAULT_START_TIME) + durationMinutes),
-  );
   // בחירת קליניקה אוטומטית: sig = התאריך והשעות שעבורם אומתה הבחירה; שינוי בהם מבטל את תוקפה
   const [autoPick, setAutoPick] = useState<{ roomKey: RoomKey; sig: string; stale?: boolean } | null>(null);
   const [autoSearching, setAutoSearching] = useState(false);
@@ -94,8 +90,6 @@ export default function BookingPage() {
 
   function setStartTime(value: string) {
     setStartTimeState(value);
-    if (isValidStart(value))
-      setEndTime(formatMinutes(parseTimeOption(value) + durationMinutes));
   }
   // בחירה ידנית של קליניקה גוברת על הבחירה האוטומטית ומנקה את מצבה
   function setRoomKey(key: RoomKey) {
@@ -125,10 +119,8 @@ export default function BookingPage() {
       if (stored.date && stored.date >= todayIsoDate()) setDate(stored.date);
       if (stored.roomKey && ROOM_KEYS.includes(stored.roomKey))
         setRoomKeyState(stored.roomKey);
-      if (stored.startTime && isValidStart(stored.startTime)) {
+      if (stored.startTime && isValidStart(stored.startTime))
         setStartTimeState(stored.startTime);
-        setEndTime(formatMinutes(parseTimeOption(stored.startTime) + durationMinutes));
-      }
       if (stored.notes) setNotes(stored.notes);
       /* eslint-enable react-hooks/set-state-in-effect */
     } catch {
@@ -187,14 +179,10 @@ export default function BookingPage() {
     activityMatches(w.activity, track ?? undefined),
   );
 
+  // ההזמנה באתר היא לשעה אחת, ולכן שעת הסיום נגזרת משעת ההתחלה (תצוגה בלבד, ללא שדה עריכה)
+  const endTime = formatMinutes(parseTimeOption(startTime) + durationMinutes);
   const endTimeLabel = endTime;
-  const rangeError: string | null = !isValidStart(startTime)
-    ? "בחרו שעת התחלה תקינה"
-    : parseTimeOption(endTime) <= parseTimeOption(startTime)
-      ? "שעת הסיום חייבת להיות אחרי שעת ההתחלה"
-      : parseTimeOption(endTime) - parseTimeOption(startTime) !== durationMinutes
-        ? "ניתן להזמין קליניקה לשעה אחת בלבד"
-        : null;
+  const rangeError: string | null = isValidStart(startTime) ? null : "בחרו שעת התחלה תקינה";
   const autoSig = `${date}|${startTime}|${endTime}`;
   // בחירה אוטומטית שהתאריך/השעות שלה השתנו מאז: אינה מאומתת עוד, וההזמנה נחסמת עד לחיפוש מחדש
   const autoStale = autoPick !== null && (autoPick.stale === true || autoPick.sig !== autoSig);
@@ -612,33 +600,6 @@ export default function BookingPage() {
                 hoursOnly
                 unavailable={(m) => unavailableReason(m) !== null}
               />
-              <div className="mt-5">
-                <label htmlFor="booking-end-time" className="field-label">
-                  שעת סיום
-                </label>
-                <select
-                  id="booking-end-time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  aria-invalid={rangeError !== null || undefined}
-                  aria-describedby={rangeError ? "booking-end-time-error" : undefined}
-                  className="field"
-                  dir="ltr"
-                >
-                  {Array.from({ length: 24 }, (_, i) => formatMinutes((i + 1) * 60)).map(
-                    (t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ),
-                  )}
-                </select>
-                {rangeError && (
-                  <p id="booking-end-time-error" role="alert" className="text-xs text-red-600 mt-1.5">
-                    {rangeError}
-                  </p>
-                )}
-              </div>
             </section>
           </div>
         </div>
