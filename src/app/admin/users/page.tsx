@@ -1,7 +1,7 @@
 "use client";
 
 import { PasswordInput } from "@/components/password-input";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { EmptyState, Loading, PageHeader } from "@/components/ui";
@@ -94,6 +94,22 @@ export default function AdminUsersPage() {
   const { applied, sort, appliedKey, page, setPage } = filterState;
   const [users, setUsers] = useState<UserRow[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
+  // הטבלה תופסת ~95% מרוחב אזור התוכן (בלי תפריט הניווט); המסכים האחרים ממשיכים במסגרת הרגילה
+  const wideRef = useRef<HTMLDivElement>(null);
+  const [wideExtra, setWideExtra] = useState(0);
+  useEffect(() => {
+    const el = wideRef.current;
+    const area = document.getElementById("main-content")?.parentElement;
+    if (!el || !area) return;
+    const measure = () => {
+      const inner = el.clientWidth + wideExtra * 2;
+      setWideExtra(Math.max(0, Math.floor((area.clientWidth * 0.95 - inner) / 2)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(area);
+    return () => ro.disconnect();
+  }, [wideExtra]);
   const [savingId, setSavingId] = useState<string | null>(null);
   /** מגדר שנבחר כחלק מתהליך האישור (בלי ברירת מחדל), לפי מזהה משתמש */
   const [approvalGender, setApprovalGender] = useState<Record<string, "MALE" | "FEMALE" | "">>({});
@@ -211,7 +227,7 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <div>
+    <div ref={wideRef} style={{ marginInline: -wideExtra }}>
       <PageHeader
         eyebrow="לקוחות ומנהלים"
         title="ניהול משתמשים"
@@ -398,7 +414,7 @@ export default function AdminUsersPage() {
         </EmptyState>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="table-base">
+          <table className="table-base min-w-max w-full">
             <thead>
               <tr>
                 <SortableTh label="שם" sortKey="name" state={filterState} />
@@ -444,7 +460,7 @@ export default function AdminUsersPage() {
                       {u.name}
                     </Link>
                   </td>
-                  <td className="text-stone-500">
+                  <td className="text-stone-500 whitespace-nowrap">
                     {u.email ?? "נרשם/ה דרך הטלפון"}
                   </td>
                   <td className="text-stone-500 tabular-nums whitespace-nowrap">
@@ -456,17 +472,20 @@ export default function AdminUsersPage() {
                   <td className="tabular-nums">{u._count.appointments}</td>
                   <td>
                     <select
-                      value={u.gender ?? ""}
-                      onChange={(e) =>
-                        setGender(u, e.target.value as "MALE" | "FEMALE")
-                      }
+                      value={u.gender ?? approvalGender[u.id] ?? ""}
+                      onChange={(e) => {
+                        const value = e.target.value as "MALE" | "FEMALE";
+                        // משתמש שטרם אושר ובלי מגדר: הבחירה נשמרת מקומית ונשלחת יחד עם האישור (שדה אחד בלבד)
+                        if (u.status !== "APPROVED" && !u.gender) setApprovalGender({ ...approvalGender, [u.id]: value });
+                        else setGender(u, value);
+                      }}
                       disabled={savingId === u.id}
                       aria-label={`מגדר של ${u.name}`}
-                      className="field py-1 text-sm"
+                      className="field py-1 text-sm w-auto min-w-36"
                     >
                       {!u.gender && (
                         <option value="" disabled>
-                          לא הוגדר
+                          {u.status !== "APPROVED" ? "בחר מגדר לאישור" : "לא הוגדר"}
                         </option>
                       )}
                       <option value="MALE">זכר</option>
@@ -490,18 +509,6 @@ export default function AdminUsersPage() {
                     </span>
                   </td>
                   <td className="whitespace-nowrap">
-                    {u.status !== "APPROVED" && !u.gender && (
-                      <select
-                        value={approvalGender[u.id] ?? ""}
-                        onChange={(e) => setApprovalGender({ ...approvalGender, [u.id]: e.target.value as "MALE" | "FEMALE" })}
-                        aria-label={`מגדר לאישור ${u.name}`}
-                        className="field py-1 text-sm mb-2"
-                      >
-                        <option value="" disabled>בחר מגדר לאישור</option>
-                        <option value="MALE">זכר</option>
-                        <option value="FEMALE">נקבה</option>
-                      </select>
-                    )}
                     {u.status === "PENDING" && (
                       <div className="flex gap-2">
                         <button
