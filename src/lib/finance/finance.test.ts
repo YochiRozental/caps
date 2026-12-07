@@ -1743,10 +1743,6 @@ describe(
           "BOYS",
           false,
         );
-      await prisma.user.update({
-        where: { id: ids.a },
-        data: { canBookShifts: true },
-      });
       const NOW = new Date("2027-02-15T09:00:00Z");
       const res = await shiftSvc.createShift({
         legacyModel: true,
@@ -1854,10 +1850,6 @@ describe(
       const { NOW } = await shiftWorld({ payFirst: false });
       const pkg = await buyPackage(ids.a);
       const PROVIDER = pkg.pricePaidAgorot;
-      await prisma.user.update({
-        where: { id: ids.b },
-        data: { canBookShifts: true },
-      });
       const manual = await shiftSvc.createShift({
         legacyModel: true,
         userId: ids.b,

@@ -33,28 +33,26 @@ type PendingRequest = ShiftRequestView & {
   user: Person;
   shift: { id: string; room: { key: string; name: string }; weekday: number; windowId: string; startDate: string; endDate: string; status: string };
 };
-type EligibilityRow = Person & { status: string; canBookShifts: boolean };
 type CronRunRow = { id: string; period: string; trigger: string; status: string; startedAt: string; finishedAt: string | null; summary: unknown };
 interface Overview {
   requests: PendingRequest[];
-  eligibility: EligibilityRow[];
+  customers: Person[];
   runs: CronRunRow[];
 }
 
-type Tab = "shifts" | "requests" | "eligibility" | "windows" | "billing";
+type Tab = "shifts" | "requests" | "windows" | "billing";
 
 export function AdminShifts() {
   const [tab, setTab] = useState<Tab>("shifts");
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [eligQuery, setEligQuery] = useState("");
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [version, setVersion] = useState(0);
 
   const loadOverview = useCallback(async () => {
-    const res = await api<Overview>(`/api/admin/shifts/overview${eligQuery ? `?q=${encodeURIComponent(eligQuery)}` : ""}`);
+    const res = await api<Overview>(`/api/admin/shifts/overview`);
     if (res.ok) setOverview(res.data as Overview);
     else setNotice({ tone: "error", text: res.data.error ?? "שגיאה בטעינה" });
-  }, [eligQuery]);
+  }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת הנתונים מהשרת
@@ -67,7 +65,6 @@ export function AdminShifts() {
   const tabs: { id: Tab; label: string }[] = [
     { id: "shifts", label: "משמרות" },
     { id: "requests", label: `בקשות${overview && overview.requests.length ? ` (${overview.requests.length})` : ""}` },
-    { id: "eligibility", label: "זכאות" },
     { id: "windows", label: "משבצות ומחירים" },
     { id: "billing", label: "חיוב חודשי" },
   ];
@@ -93,9 +90,8 @@ export function AdminShifts() {
         <Loading />
       ) : (
         <>
-          {tab === "shifts" && <ShiftsTab version={version} onChanged={refresh} tell={tell} eligible={overview.eligibility.filter((e) => e.canBookShifts)} />}
+          {tab === "shifts" && <ShiftsTab version={version} onChanged={refresh} tell={tell} eligible={overview.customers} />}
           {tab === "requests" && <RequestsTab requests={overview.requests} onChanged={refresh} tell={tell} />}
-          {tab === "eligibility" && <EligibilityTab rows={overview.eligibility} query={eligQuery} setQuery={setEligQuery} onChanged={refresh} tell={tell} />}
           {tab === "windows" && <WindowsTab onChanged={refresh} tell={tell} />}
           {tab === "billing" && <BillingTab runs={overview.runs} onChanged={refresh} tell={tell} />}
         </>
@@ -211,7 +207,7 @@ function ManualPaymentForm({ amountAgorot, busy, onSubmit }: { amountAgorot: num
 }
 
 /** הזמנת משמרת עבור לקוח זכאי ע"י מנהל, כולל תשלום ידני. אותן בדיקות התנגשות, שעות פעילות וזכאות כמו הזמנה רגילה (נאכף בשרת) */
-function CreateShiftDialog({ customers, onClose, onCreated, onError }: { customers: EligibilityRow[]; onClose: () => void; onCreated: (t: string) => void; onError: (t: string) => void }) {
+function CreateShiftDialog({ customers, onClose, onCreated, onError }: { customers: Person[]; onClose: () => void; onCreated: (t: string) => void; onError: (t: string) => void }) {
   const [windows, setWindows] = useState<ShiftWindowDef[] | null>(null);
   const [userId, setUserId] = useState(customers[0]?.id ?? "");
   const [roomKey, setRoomKey] = useState<string>("ROOM3");
@@ -312,7 +308,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
 
 // ───────────────────────────── משמרות ─────────────────────────────
 
-function ShiftsTab({ version, onChanged, tell, eligible }: { version: number; onChanged: () => void; tell: Tell; eligible: EligibilityRow[] }) {
+function ShiftsTab({ version, onChanged, tell, eligible }: { version: number; onChanged: () => void; tell: Tell; eligible: Person[] }) {
   const [creating, setCreating] = useState(false);
   const searchParams = useSearchParams();
   const [q, setQ] = useState("");
@@ -694,68 +690,6 @@ function DecideDialog({ request, onClose, onDone, onError }: { request: PendingR
         </div>
       </div>
     </Dialog>
-  );
-}
-
-// ───────────────────────────── זכאות ─────────────────────────────
-
-function EligibilityTab({ rows, query, setQuery, onChanged, tell }: { rows: EligibilityRow[]; query: string; setQuery: (q: string) => void; onChanged: () => void; tell: Tell }) {
-  const { busy, run } = useSingleFlight();
-  const [draft, setDraft] = useState(query);
-
-  // חיפוש אוטומטי תוך כדי הקלדה (עם השהיה קצרה)
-  useEffect(() => {
-    if (draft === query) return;
-    const t = setTimeout(() => setQuery(draft), 300);
-    return () => clearTimeout(t);
-  }, [draft, query, setQuery]);
-
-  async function toggle(row: EligibilityRow) {
-    await run(async () => {
-      const res = await api("/api/admin/shifts/eligibility", { method: "PATCH", body: { userId: row.id, allowed: !row.canBookShifts } });
-      if (res.ok) {
-        tell("success", row.canBookShifts ? "ההרשאה בוטלה" : "ההרשאה ניתנה");
-        onChanged();
-      } else tell("error", res.data.error ?? "הפעולה נכשלה");
-    });
-  }
-
-  return (
-    <section className="space-y-4">
-      <SectionTitle hint="רק לקוח שאושר יכול להזמין משמרת קבועה. הבדיקה מתבצעת בשרת">זכאות להזמנת משמרות</SectionTitle>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setQuery(draft);
-        }}
-      >
-        <input aria-label="חיפוש לקוח" className="field" placeholder="חיפוש לקוח לפי שם, אימייל או טלפון" value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <button type="submit" className="btn btn-secondary">
-          חיפוש
-        </button>
-      </form>
-      {rows.length === 0 ? (
-        <EmptyState icon="users">{query ? "לא נמצאו לקוחות." : "אין לקוחות מורשים. חפשו לקוח כדי לתת הרשאה."}</EmptyState>
-      ) : (
-        <ul className="card divide-y divide-cream-100">
-          {rows.map((r) => (
-            <li key={r.id} className="p-4 flex flex-wrap items-center justify-between gap-3" data-testid="eligibility-row">
-              <span className="text-sm">
-                <strong>{r.name}</strong>
-                <span className="block text-stone-500 text-xs">{r.email ?? r.phone}</span>
-              </span>
-              <span className="flex items-center gap-3">
-                <ToneBadge tone={r.canBookShifts ? "ok" : "neutral"}>{r.canBookShifts ? "מורשה" : "לא מורשה"}</ToneBadge>
-                <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => toggle(r)}>
-                  {r.canBookShifts ? "ביטול הרשאה" : "מתן הרשאה"}
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }
 

@@ -40,17 +40,6 @@ async function assertAdmin(db: PrismaClient, adminId: string) {
 
 const clip = (value: string | undefined | null, max: number) => value?.trim().slice(0, max) || null;
 
-// ───────────────────────────── זכאות ─────────────────────────────
-
-export async function setShiftEligibility(params: { adminId: string; userId: string; allowed: boolean; now?: Date; db?: PrismaClient }) {
-  const { adminId, userId, allowed, now = new Date(), db = defaultDb } = params;
-  await assertAdmin(db, adminId);
-  const user = await db.user.findUnique({ where: { id: userId }, select: { role: true } });
-  if (!user || user.role !== "CLIENT") throw new ShiftError("הלקוח לא נמצא", "NOT_FOUND");
-  await db.user.update({ where: { id: userId }, data: { canBookShifts: allowed, shiftEligibilityUpdatedAt: now, shiftEligibilityUpdatedById: adminId } });
-  return { userId, canBookShifts: allowed };
-}
-
 // ───────────────────────────── השעיה וחידוש ─────────────────────────────
 
 const UNPAID = ["FAILED", "UNKNOWN", "PENDING"] as const;
