@@ -9,6 +9,7 @@ import {
   normalizePhone,
   profileFieldSchemas as fields,
 } from "@/lib/profile";
+import { notifyNewUserPending } from "@/lib/new-user-alert";
 import { ensureCurrentLegalVersions, LEGAL_ACCEPTANCE_ERROR, recordRegistrationAcceptance, registrationAcceptanceRequired } from "@/lib/legal";
 
 // השלמת פרטים להזמנה: כל השדות חובה. אין כאן פרטי אשראי: התשלום מתבצע בדף המאובטח של Grow בלבד.
@@ -76,6 +77,11 @@ export async function PUT(request: Request) {
       });
       if (legalRequired) await recordRegistrationAcceptance({ userId: user.id, method }, tx);
     });
+    // הרשמה דרך Google מסתיימת כאן (פרטים + תקנון + הצהרת 18+): רק עכשיו המשתמש מוכן לאישור מנהל. ההתראה חד-פעמית
+    // (התחברות או השלמת פרטים חוזרת לא שולחות שוב), והיא אינה זורקת, כך שכשל בה אינו מכשיל את השמירה
+    if (method === "GOOGLE" && user.role === "CLIENT" && user.status === "PENDING") {
+      await notifyNewUserPending({ userId: user.id, requestUrl: request.url });
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[profile] failed to update user:", error);
