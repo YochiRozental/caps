@@ -36,8 +36,19 @@ test("כפתור: קישור, escape וכתובת גיבוי ב-LTR", () => {
   assert.match(html, /<span dir="ltr"[^>]*>https:\/\/x\.co\/\?a=1&amp;b=2<\/span>/);
 });
 
+test("כפתור: שורות נפרדות, רווח 12px, הסבר ואז כתובת LTR בשורה נפרדת, ורק בשימוש בכפתור", () => {
+  const html = renderEmailHtml({ title: "t", bodyHtml: "", button: { label: "לחץ", url: "https://x.co/admin/users" } });
+  const rows = html.match(/<tr>.*?<\/tr>/g)!.filter((r) => !r.includes("max-width"));
+  const idx = (needle: string) => rows.findIndex((r) => r.includes(needle));
+  assert.ok(idx("href=") >= 0 && idx("href=") < idx("height=\"12\"") && idx("height=\"12\"") < idx("אם הכפתור אינו נפתח") && idx("אם הכפתור אינו נפתח") < idx("dir=\"ltr\""));
+  assert.match(rows[idx("height=\"12\"")], /height: 12px/);
+  assert.ok(!rows[idx("אם הכפתור אינו נפתח")].includes("https://x.co"), "הכתובת בשורה נפרדת מהטקסט");
+  assert.match(rows[idx("dir=\"ltr\"")], /<span dir="ltr"[^>]*>https:\/\/x\.co\/admin\/users<\/span>/);
+  assert.ok(!renderEmailHtml({ title: "t", bodyHtml: "x" }).includes("אם הכפתור"));
+});
+
 test("מבנה: כל הטבלאות והתאים עם dir=rtl, align=right, direction ו-text-align", () => {
-  const html = renderTextEmail("t", "שלום");
+  const html = renderTextEmail("t", "שלום", { label: "לחץ", url: "https://x.co" });
   for (const tag of html.match(/<(table|td)\b[^>]*>/g) ?? []) {
     assert.match(tag, /dir="rtl"/, tag);
     assert.match(tag, /align="right"/, tag);

@@ -56,8 +56,16 @@ export type EmailButton = { label: string; url: string };
 
 /** מעטפת מלאה: מסמך HTML ב-RTL עם כרטיס מרכזי, ואופציונלית כפתור + קישור גיבוי */
 export function renderEmailHtml(opts: { title: string; bodyHtml: string; button?: EmailButton }): string {
+  // כפתור בשורה נפרדת; מתחתיו רווח של 12px (שורת רווח בטבלה, לא margin: Outlook מתעלם מ-margin על טבלאות), אחר כך שורת ההסבר,
+  // ואחריה הכתובת בשורה נפרדת ב-LTR. כל טבלה ותא נושאים dir/align/direction/text-align (ראו בדיקת המבנה)
+  const RTL_CELL = `dir="rtl" align="right"`;
+  const RTL_STYLE = "direction: rtl; text-align: right;";
   const button = opts.button
-    ? `<table role="presentation" dir="rtl" align="right" border="0" cellpadding="0" cellspacing="0" style="margin: 8px 0 20px; direction: rtl; text-align: right;"><tr><td dir="rtl" align="right" bgcolor="#1f5f55" style="background-color: #1f5f55; border-radius: 8px; direction: rtl; text-align: right;"><a href="${escapeHtml(opts.button.url)}" style="display: inline-block; padding: 12px 28px; font-family: ${FONT}; font-size: 16px; font-weight: bold; color: #ffffff; text-decoration: none; border-radius: 8px;">${escapeHtml(opts.button.label)}</a></td></tr></table><p dir="rtl" style="margin: 0 0 12px; font-family: ${FONT}; font-size: 13px; line-height: 1.5; color: #666666; text-align: right; direction: rtl;">אם הכפתור אינו נפתח, ניתן להעתיק את הכתובת הבאה לדפדפן:<br><span dir="ltr" style="${URL_LTR_STYLE}">${escapeHtml(opts.button.url)}</span></p>`
+    ? `<table role="presentation" ${RTL_CELL} border="0" cellpadding="0" cellspacing="0" style="${RTL_STYLE}">` +
+      `<tr><td ${RTL_CELL} bgcolor="#1f5f55" style="background-color: #1f5f55; border-radius: 8px; ${RTL_STYLE}"><a href="${escapeHtml(opts.button.url)}" style="display: inline-block; padding: 12px 28px; font-family: ${FONT}; font-size: 16px; font-weight: bold; color: #ffffff; text-decoration: none; border-radius: 8px;">${escapeHtml(opts.button.label)}</a></td></tr>` +
+      `<tr><td ${RTL_CELL} height="12" style="height: 12px; line-height: 12px; font-size: 12px; mso-line-height-rule: exactly; ${RTL_STYLE}">&nbsp;</td></tr>` +
+      `<tr><td ${RTL_CELL} style="font-family: ${FONT}; font-size: 13px; line-height: 1.5; color: #666666; ${RTL_STYLE}">אם הכפתור אינו נפתח, ניתן להעתיק את הכתובת הבאה לדפדפן:</td></tr>` +
+      `<tr><td ${RTL_CELL} style="font-family: ${FONT}; font-size: 13px; line-height: 1.5; color: #666666; padding-bottom: 12px; ${RTL_STYLE}"><span dir="ltr" style="${URL_LTR_STYLE}">${escapeHtml(opts.button.url)}</span></td></tr></table>`
     : "";
   return `<!DOCTYPE html>
 <html lang="he" dir="rtl" xmlns="http://www.w3.org/1999/xhtml">
