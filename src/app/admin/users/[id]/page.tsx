@@ -47,7 +47,7 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
         user={user}
         // eslint-disable-next-line react-hooks/purity -- server component, rendered once per request
         now={Date.now()}
-        actions={<UserActions id={user.id} name={user.name} status={user.status} isSelf={user.id === session.user.id} />}
+        actions={<UserActions id={user.id} name={user.name} status={user.status} gender={user.gender} isSelf={user.id === session.user.id} />}
       />
     </div>
   );

@@ -10,22 +10,30 @@ export function UserActions({
   name,
   status,
   isSelf,
+  gender,
 }: {
   id: string;
   name: string;
   status: Status;
   isSelf: boolean;
+  gender: "MALE" | "FEMALE" | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  /** מגדר שנבחר בתהליך האישור, בלי ברירת מחדל */
+  const [pickedGender, setPickedGender] = useState<"MALE" | "FEMALE" | "">("");
 
   async function setStatus(next: Status) {
     setBusy(true);
-    await fetch(`/api/admin/users/${id}`, {
+    const res = await fetch(`/api/admin/users/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: next }),
+      body: JSON.stringify({ status: next, ...(next === "APPROVED" && !gender && pickedGender ? { gender: pickedGender } : {}) }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      alert(data?.error ?? "שגיאה בעדכון הסטטוס");
+    }
     setBusy(false);
     router.refresh();
   }
@@ -51,10 +59,22 @@ export function UserActions({
 
   return (
     <div className="flex flex-wrap gap-2">
+      {status !== "APPROVED" && !gender && (
+        <select
+          value={pickedGender}
+          onChange={(e) => setPickedGender(e.target.value as "MALE" | "FEMALE")}
+          aria-label="מגדר לאישור"
+          className="field py-1 text-sm"
+        >
+          <option value="" disabled>בחר מגדר לאישור</option>
+          <option value="MALE">זכר</option>
+          <option value="FEMALE">נקבה</option>
+        </select>
+      )}
       {status !== "APPROVED" && (
         <button
           onClick={() => setStatus("APPROVED")}
-          disabled={busy}
+          disabled={busy || (!gender && !pickedGender)}
           className="btn btn-primary btn-sm"
         >
           {status === "BLOCKED" ? "ביטול חסימה" : "אישור"}

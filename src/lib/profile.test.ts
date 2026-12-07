@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  approvalGenderError,
   bookingBlockBody,
   getMissingBookingDetails,
   profileFieldSchemas,
@@ -48,4 +49,13 @@ test("bookingBlockBody: בלי מגדר — חסימה כללית שאינה ח�
   const both = bookingBlockBody({ ...FULL_DETAILS, gender: null, phone: null });
   assert.equal(both?.code, "PROFILE_INCOMPLETE");
   assert.deepEqual(both?.missing, ["phone"]);
+});
+
+test("approvalGenderError: אישור לקוח מחייב מגדר תקין, בלי ברירת מחדל; מנהלים פטורים", () => {
+  assert.ok(approvalGenderError({ role: "CLIENT", existingGender: null }));
+  assert.ok(approvalGenderError({ role: "CLIENT", existingGender: null, incomingGender: "" }));
+  assert.ok(approvalGenderError({ role: "CLIENT", existingGender: "MALE", incomingGender: "OTHER" }));
+  assert.equal(approvalGenderError({ role: "CLIENT", existingGender: "MALE" }), null);
+  assert.equal(approvalGenderError({ role: "CLIENT", existingGender: null, incomingGender: "FEMALE" }), null);
+  assert.equal(approvalGenderError({ role: "ADMIN", existingGender: null }), null);
 });

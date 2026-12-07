@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/require-admin";
 import { prisma } from "@/lib/prisma";
 import { sendApprovalNotification } from "@/lib/notifications";
 import { writeAudit } from "@/lib/finance/audit";
+import { approvalGenderError } from "@/lib/profile";
 
 export async function PATCH(
   request: Request,
@@ -36,9 +37,15 @@ export async function PATCH(
 
   const existing = await prisma.user.findUnique({
     where: { id },
-    select: { status: true, name: true, email: true, phone: true },
+    select: { status: true, name: true, email: true, phone: true, role: true, gender: true },
   });
   if (!existing) return NextResponse.json({ error: "משתמש לא נמצא" }, { status: 404 });
+
+  // אישור (כולל ביטול חסימה) מחייב מגדר מוגדר, גם אם הבקשה הגיעה שלא דרך הממשק
+  if (status === "APPROVED" && existing.status !== "APPROVED") {
+    const genderError = approvalGenderError({ role: role ?? existing.role, existingGender: existing.gender, incomingGender: gender });
+    if (genderError) return NextResponse.json({ error: genderError }, { status: 400 });
+  }
 
   // שינוי סטטוס שנוגע בחסימה (כניסה ל-BLOCKED או יציאה ממנה) נרשם ביומן הביקורת הכספי באותה טרנזקציה, בדיוק כמו בחסימה
   // דרך הניהול הכספי. אין כתיבה כשהסטטוס לא השתנה בפועל, ולכן שליחה חוזרת של אותה בקשה לא יוצרת רשומה כפולה
