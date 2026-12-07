@@ -98,6 +98,9 @@ async function claim(db: Db, key: string, data: object): Promise<boolean> {
   return count === 1;
 }
 
+/** שורת לוג תפעולית: מזהה משתמש בלבד, לעולם לא שם, כתובת או תוכן (לכתובת הנמען נרשם הדומיין בלבד) */
+const log = (userId: string, message: string) => console.log(`[new-user-alert] userId=${userId} ${message}`);
+
 const errorCode = (err: unknown) => (err instanceof Error && /^[a-z0-9_]{1,60}$/.test(err.message) ? err.message : err instanceof Error ? err.name : "error");
 
 type Deps = { db: Db; send: SendNewUserEmail; env: Env; now: Date };
@@ -105,8 +108,14 @@ type Deps = { db: Db; send: SendNewUserEmail; env: Env; now: Date };
 /** ניסיון שליחה אחד (תפוס לחלון זמן). מחזיר true אם נשלח עכשיו */
 async function attempt(userId: string, origin: string, recipient: string, deps: Deps): Promise<boolean> {
   const { db, send, env, now } = deps;
-  if (await db.mockProviderRecord.findUnique({ where: { key: sentKey(userId) } })) return false;
-  if (!(await claim(db, slotKey(userId, now), { at: now.getTime() }))) return false;
+  if (await db.mockProviderRecord.findUnique({ where: { key: sentKey(userId) } })) {
+    log(userId, "skip reason=already_sent");
+    return false;
+  }
+  if (!(await claim(db, slotKey(userId, now), { at: now.getTime() }))) {
+    log(userId, "skip reason=attempt_already_claimed_in_window");
+    return false;
+  }
   try {
     const user = await db.user.findUnique({
       where: { id: userId },
@@ -116,12 +125,14 @@ async function attempt(userId: string, origin: string, recipient: string, deps: 
     if (!user || user.status !== "PENDING" || user.role !== "CLIENT") {
       await claim(db, sentKey(userId), { at: now.getTime(), skipped: true });
       await db.mockProviderRecord.deleteMany({ where: { key: pendingKey(userId) } });
+      log(userId, "skip reason=not_pending_client");
       return false;
     }
     const mail = buildNewUserAlert({ user, origin, subjectTag: isIndexableSite(env as never) ? "" : "[Staging] " });
     await send({ to: recipient, ...mail, idempotencyKey: `new-user-alert-${userId}` });
     await claim(db, sentKey(userId), { at: now.getTime() });
     await db.mockProviderRecord.deleteMany({ where: { key: pendingKey(userId) } });
+    log(userId, `sent toDomain=${recipient.split("@").pop()?.replace(/[^w.-]/g, "")}`);
     return true;
   } catch (err) {
     // רק קוד קצר: לעולם לא כתובת, שם או תוכן
@@ -157,9 +168,10 @@ export async function notifyNewUserPending(params: {
 }): Promise<boolean> {
   const { userId, requestUrl, now = new Date(), db = defaultDb, send = sendEmail, env = process.env } = params;
   try {
+    log(userId, "notify called");
     const recipient = resolveNewUserAlertRecipient(env);
     if (!recipient) {
-      console.warn("[new-user-alert] אין נמען מותר בסביבה זו (NEW_USER_ALERT_EMAIL) - לא נשלחה התראה");
+      console.warn("[new-user-alert] no allowed recipient in this environment (NEW_USER_ALERT_EMAIL unset or @caps.co.il outside Production) - no alert sent");
       return false;
     }
     if (await db.mockProviderRecord.findUnique({ where: { key: sentKey(userId) } })) return false;
@@ -167,6 +179,7 @@ export async function notifyNewUserPending(params: {
     // נרשמת כ"ממתינה" לפני הניסיון: אם השליחה תיכשל או התהליך ייפסק, ריצת ה-cron תנסה שוב
     await claim(db, pendingKey(userId), { origin });
     const sent = await soft(attempt(userId, origin, recipient, { db, send, env, now }), CALLER_WAIT_MS);
+    if (sent === undefined) log(userId, "still sending after caller wait; continues in background");
     return sent === true;
   } catch (err) {
     console.error(`[new-user-alert] error userId=${userId}: ${errorCode(err)}`);
