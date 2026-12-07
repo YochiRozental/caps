@@ -252,7 +252,7 @@ export default function BookingPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto">
+    <div className="w-full">
       <BrandHeader
         eyebrow="הזמנת חדר"
         title="הזמנת קליניקה"

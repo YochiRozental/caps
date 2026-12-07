@@ -36,7 +36,7 @@ export default async function PricingPage() {
   const trialAgorot = Math.round((singleHourAgorot * (100 - TRIAL_DISCOUNT_PERCENT)) / 100);
 
   return (
-    <div className="max-w-5xl mx-auto">
+    <div className="w-full">
       <BrandHeader
         eyebrow="מחירון"
         title="המחירים שלנו"

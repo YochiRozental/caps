@@ -12,7 +12,7 @@ export default async function GalleryPage() {
   });
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="w-full">
       <BrandHeader eyebrow="הקפסולה" title="גלריית הקליניקות" subtitle="הצצה למרחבים שלנו" />
 
       {images.length === 0 ? (

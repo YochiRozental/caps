@@ -107,7 +107,7 @@ export default function MyAppointmentsPage() {
     ).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}`;
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className="w-full">
       <PageHeader
         eyebrow="האזור האישי"
         title="לוחות הזמנים שלי"
