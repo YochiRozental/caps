@@ -41,10 +41,15 @@ const bareAddress = (value: string) => (value.match(/<([^>]+)>/)?.[1] ?? value).
  * (כתובת העסק האמיתית). ללא כתובת כזו לא נשלח כלום. כך Staging אינו יכול לשלוח לתיבת העסק גם בהגדרה שגויה.
  */
 export function resolveNewUserAlertRecipient(env: Env = process.env): string | null {
+  return explainNewUserAlertRecipient(env).recipient;
+}
+
+/** כמו resolveNewUserAlertRecipient, ועם סיבת הדחייה (לא חושף את ערך המשתנה): unset = ריק/לא מוגדר, business_domain = כתובת @caps.co.il מחוץ ל-Production */
+export function explainNewUserAlertRecipient(env: Env = process.env): { recipient: string | null; reason?: "unset" | "business_domain" } {
   const configured = env.NEW_USER_ALERT_EMAIL?.trim();
-  if (isIndexableSite(env as never)) return configured || NEW_USER_ALERT_DEFAULT_EMAIL;
-  if (!configured) return null;
-  return bareAddress(configured).endsWith("@caps.co.il") ? null : configured;
+  if (isIndexableSite(env as never)) return { recipient: configured || NEW_USER_ALERT_DEFAULT_EMAIL };
+  if (!configured) return { recipient: null, reason: "unset" };
+  return bareAddress(configured).endsWith("@caps.co.il") ? { recipient: null, reason: "business_domain" } : { recipient: configured };
 }
 
 /** מקור הכתובת לכפתור. Production: תמיד הכתובת הקנונית. אחרת: מקור מהימן של הסביבה, לעולם לא כותרת Host */
@@ -129,10 +134,12 @@ async function attempt(userId: string, origin: string, recipient: string, deps: 
       return false;
     }
     const mail = buildNewUserAlert({ user, origin, subjectTag: isIndexableSite(env as never) ? "" : "[Staging] " });
-    await send({ to: recipient, ...mail, idempotencyKey: `new-user-alert-${userId}` });
+    const result = (await send({ to: recipient, ...mail, idempotencyKey: `new-user-alert-${userId}` })) as { messageId?: string } | undefined;
     await claim(db, sentKey(userId), { at: now.getTime() });
     await db.mockProviderRecord.deleteMany({ where: { key: pendingKey(userId) } });
-    log(userId, `sent toDomain=${recipient.split("@").pop()?.replace(/[^w.-]/g, "")}`);
+    const messageId = String(result?.messageId ?? "none").replace(/[^\w.@<>-]/g, "");
+    const toDomain = (recipient.split("@").pop() ?? "").replace(/[^\w.-]/g, "");
+    log(userId, `sent messageId=${messageId} toDomain=${toDomain}`);
     return true;
   } catch (err) {
     // רק קוד קצר: לעולם לא כתובת, שם או תוכן
@@ -169,9 +176,9 @@ export async function notifyNewUserPending(params: {
   const { userId, requestUrl, now = new Date(), db = defaultDb, send = sendEmail, env = process.env } = params;
   try {
     log(userId, "notify called");
-    const recipient = resolveNewUserAlertRecipient(env);
+    const { recipient, reason } = explainNewUserAlertRecipient(env);
     if (!recipient) {
-      console.warn("[new-user-alert] no allowed recipient in this environment (NEW_USER_ALERT_EMAIL unset or @caps.co.il outside Production) - no alert sent");
+      console.warn(`[new-user-alert] no allowed recipient in this environment (reason=${reason}: NEW_USER_ALERT_EMAIL is ${reason === "unset" ? "empty or not set" : "an @caps.co.il address, which is blocked outside Production"}) - no alert sent`);
       return false;
     }
     if (await db.mockProviderRecord.findUnique({ where: { key: sentKey(userId) } })) return false;
