@@ -43,6 +43,7 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
         }
       />
       <UserCard
+        showGender
         user={user}
         // eslint-disable-next-line react-hooks/purity -- server component, rendered once per request
         now={Date.now()}

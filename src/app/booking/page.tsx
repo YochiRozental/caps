@@ -217,14 +217,13 @@ export default function BookingPage() {
         router.push(`/login?callbackUrl=${encodeURIComponent("/booking")}`);
         return;
       }
+      if (data.code === "ACCOUNT_SETUP_PENDING") {
+        // הגדרה פנימית שמנהל משלים; הלקוח אינו יכול להשלים אותה בעצמו, ולכן מציגים הודעה בלי להפנות לטופס
+        setProfileIncomplete(true);
+        setSubmitting(false);
+        return;
+      }
       if (data.code === "PROFILE_INCOMPLETE") {
-        // מגדר הוא ההגדרה היחידה שקובעת את שעות ההזמנה הפנויות; במקרה הזה מציגים הודעה ידידותית
-        // עם קישור ישיר לפרופיל, בלי להסביר למה, ולא עוברים אוטומטית לטופס השלמת הפרטים
-        if (Array.isArray(data.missing) && data.missing.includes("gender")) {
-          setProfileIncomplete(true);
-          setSubmitting(false);
-          return;
-        }
         router.push(`/complete-profile?next=${encodeURIComponent("/booking")}`);
         return;
       }
@@ -472,10 +471,7 @@ export default function BookingPage() {
 
         {profileIncomplete && (
           <Alert tone="error">
-            כדי להזמין קליניקה, יש להשלים את הפרטים בפרופיל האישי.{" "}
-            <Link href="/profile" className="underline font-semibold">
-              לפרופיל האישי
-            </Link>
+            החשבון שלך עדיין בהגדרה. יש לפנות להנהלה להשלמת ההגדרה לפני הזמנה.
           </Alert>
         )}
         {error && <Alert tone="error">{error}</Alert>}

@@ -18,7 +18,6 @@ const profileSchema = z.object({
   lastName: fields.lastName,
   phone: fields.phone,
   idNumber: fields.idNumber,
-  gender: fields.gender,
   /** הצהרת 18+: חובה רק למשתמש שעדיין לא הצהיר (ראו adultDeclarationUpdate) */
   adultDeclaration: z.boolean().optional(),
   /** אישור התקנון ומדיניות הפרטיות: חובה רק למשתמש חדש שטרם אישר (ראו registrationAcceptanceRequired) */
@@ -42,7 +41,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
   }
 
-  const { firstName, lastName, phone, idNumber, gender, adultDeclaration, termsAccepted } = parsed.data;
+  const { firstName, lastName, phone, idNumber, adultDeclaration, termsAccepted } = parsed.data;
   // משתמש חדש (כולל אחרי הרשמה דרך Google) מאשר את התקנון ומדיניות הפרטיות בהשלמת הפרטים. משתמשים קיימים אינם נדרשים
   const legalRequired = await registrationAcceptanceRequired(user);
   if (legalRequired && termsAccepted !== true) {
@@ -72,7 +71,6 @@ export async function PUT(request: Request) {
           lastName,
           phone: normalizedPhone,
           idNumber: normalizedId,
-          gender,
           ...(declaration.data ?? {}),
         },
       });

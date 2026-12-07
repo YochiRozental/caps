@@ -13,7 +13,6 @@ type Props = {
     lastName: string;
     phone: string;
     idNumber: string;
-    gender: string;
   };
   /** למשתמש עדיין אין הצהרת 18+ מתועדת (למשל נרשם דרך Google): מוצגת תיבת הצהרה חובה */
   needsAdultDeclaration?: boolean;
@@ -145,30 +144,6 @@ export function CompleteProfileForm({
               className="field text-right tabular-nums"
             />
           </div>
-        </div>
-        <div>
-          <span className="field-label">מגדר</span>
-          <div className="flex gap-6" role="radiogroup" aria-label="מגדר">
-            {[
-              { value: "MALE", label: "זכר" },
-              { value: "FEMALE", label: "נקבה" },
-            ].map((o) => (
-              <label
-                key={o.value}
-                className="inline-flex items-center gap-2 text-sm text-stone-800 cursor-pointer"
-              >
-                <input
-                  type="radio"
-                  name="gender"
-                  value={o.value}
-                  checked={form.gender === o.value}
-                  onChange={() => setForm({ ...form, gender: o.value })}
-                />
-                {o.label}
-              </label>
-            ))}
-          </div>
-          <p className="text-xs text-stone-400 mt-1.5">נדרש להזמנת קליניקה</p>
         </div>
 
         {needsAdultDeclaration && (
