@@ -16,7 +16,7 @@ export default async function IvrPinPage() {
   if (session.user.mustChangePassword) redirect("/change-password");
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="w-full">
       <PageHeader eyebrow="האזור האישי" title="קוד טלפוני" subtitle="קוד זיהוי לשיחות טלפון, נפרד מסיסמת האתר" />
       <IvrPinForm />
     </div>

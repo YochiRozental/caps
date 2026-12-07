@@ -30,7 +30,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   const googleError = googleErrorMessage(error ?? null);
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="w-full">
       <PageHeader
         eyebrow="האזור האישי"
         title="כרטיס הלקוח שלי"

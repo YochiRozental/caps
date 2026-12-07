@@ -93,7 +93,7 @@ export function ContactBanner() {
 
   return (
     <section id="contact" className="panel-brand mt-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid gap-10 md:grid-cols-[1fr_1.3fr]">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 grid gap-10 md:grid-cols-[1fr_1.3fr]">
         <div>
           <p className="text-xs font-bold tracking-[0.14em] text-bronze-300 mb-2">
             צור קשר

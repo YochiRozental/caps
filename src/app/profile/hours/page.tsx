@@ -56,7 +56,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
   const needsAdult = user.role === "CLIENT" && !user.adultDeclaredAt;
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="w-full">
       <PageHeader eyebrow="האזור האישי" title="חבילות שעות ויתרה" subtitle="יתרת הדקות שלכם, רכישת חבילות והיסטוריית תשלומים" />
       {needsAdult && <AdultDeclarationGate />}
       <HoursCenter returnedPurchaseId={returnedPurchaseId} canPurchase={user.status === "APPROVED" && user.role === "CLIENT" && !needsAdult} packages={packages} />
