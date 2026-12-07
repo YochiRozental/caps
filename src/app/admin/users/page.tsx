@@ -1,7 +1,7 @@
 "use client";
 
 import { PasswordInput } from "@/components/password-input";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { EmptyState, Loading, PageHeader } from "@/components/ui";
@@ -94,22 +94,6 @@ export default function AdminUsersPage() {
   const { applied, sort, appliedKey, page, setPage } = filterState;
   const [users, setUsers] = useState<UserRow[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
-  // הטבלה תופסת ~95% מרוחב אזור התוכן (בלי תפריט הניווט); המסכים האחרים ממשיכים במסגרת הרגילה
-  const wideRef = useRef<HTMLDivElement>(null);
-  const [wideExtra, setWideExtra] = useState(0);
-  useEffect(() => {
-    const el = wideRef.current;
-    const area = document.getElementById("main-content")?.parentElement;
-    if (!el || !area) return;
-    const measure = () => {
-      const inner = el.clientWidth + wideExtra * 2;
-      setWideExtra(Math.max(0, Math.floor((area.clientWidth * 0.95 - inner) / 2)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(area);
-    return () => ro.disconnect();
-  }, [wideExtra]);
   const [savingId, setSavingId] = useState<string | null>(null);
   /** מגדר שנבחר כחלק מתהליך האישור (בלי ברירת מחדל), לפי מזהה משתמש */
   const [approvalGender, setApprovalGender] = useState<Record<string, "MALE" | "FEMALE" | "">>({});
@@ -227,7 +211,7 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <div ref={wideRef} style={{ marginInline: -wideExtra }}>
+    <div className="admin-wide">
       <PageHeader
         eyebrow="לקוחות ומנהלים"
         title="ניהול משתמשים"
