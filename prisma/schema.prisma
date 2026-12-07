@@ -97,10 +97,6 @@ model User {
   packageCancellationRequests PackageCancellationRequest[]
   ivrPinEvents   IvrPinEvent[]
   paymentAuthorizations PaymentAuthorization[]
-  /// אישור מפורש של מנהל להזמנת משמרות קבועות. ברירת מחדל: אין הרשאה
-  canBookShifts Boolean @default(false)
-  shiftEligibilityUpdatedAt DateTime?
-  shiftEligibilityUpdatedById String?
   shifts       Shift[]
   shiftChangeRequests ShiftChangeRequest[]
   /// הטבת 25% להזמנה ראשונה בכסף: מועד הניצול בפועל (הזמנה אושרה עם ההנחה). null = עדיין זכאי. לעולם לא מתאפס לאחור

@@ -62,11 +62,11 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
       await prisma.shiftWindow.upsert({ where: { id }, update: data, create: { id, ...data } });
     }
     const mk = async (k: string, extra: Record<string, unknown> = {}) => {
-      ids[k] = (await prisma.user.create({ data: { name: `s12 ${k}`, email: `s12-${k}@test.local`, gender: "MALE", status: "APPROVED", canBookShifts: true, adultDeclaredAt: new Date(), ...extra } as never })).id;
+      ids[k] = (await prisma.user.create({ data: { name: `s12 ${k}`, email: `s12-${k}@test.local`, gender: "MALE", status: "APPROVED", adultDeclaredAt: new Date(), ...extra } as never })).id;
     };
     await mk("a");
     await mk("b");
-    await mk("admin", { role: "ADMIN", canBookShifts: false });
+    await mk("admin", { role: "ADMIN" });
   });
 
   after(async () => {

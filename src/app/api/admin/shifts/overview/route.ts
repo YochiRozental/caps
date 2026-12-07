@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
-import { listEligibility, listPendingShiftRequests, recentCronRuns } from "@/lib/shifts/views";
+import { listBookableCustomers, listPendingShiftRequests, recentCronRuns } from "@/lib/shifts/views";
 import { gateProvider, notFound, requireAdminUser, shiftErrorResponse } from "@/lib/shifts/http";
 
-/** תמונת מצב למנהל: בקשות פתוחות, לקוחות זכאים (או תוצאות חיפוש לקוח לאישור זכאות), והרצות חיוב אחרונות */
-export async function GET(request: Request) {
+/** תמונת מצב למנהל: בקשות פתוחות, לקוחות מאושרים לשיבוץ, והרצות חיוב אחרונות */
+export async function GET() {
   if (!gateProvider()) return notFound();
   const admin = await requireAdminUser();
   if (admin.response) return admin.response;
   try {
-    const q = new URL(request.url).searchParams.get("q") || undefined;
-    const [requests, eligibility, runs] = await Promise.all([listPendingShiftRequests(), listEligibility(q), recentCronRuns(8)]);
-    return NextResponse.json({ requests, eligibility, runs });
+    const [requests, customers, runs] = await Promise.all([listPendingShiftRequests(), listBookableCustomers(), recentCronRuns(8)]);
+    return NextResponse.json({ requests, customers, runs });
   } catch (err) {
     return shiftErrorResponse(err);
   }

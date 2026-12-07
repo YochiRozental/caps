@@ -276,7 +276,7 @@ export async function searchCustomers(q: string) {
 }
 
 export async function getCustomerFinance(userId: string, includeShifts = true, now: Date = new Date()) {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, phone: true, status: true, role: true, canBookShifts: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, phone: true, status: true, role: true } });
   if (!user || user.role !== "CLIENT") return null;
   const [payments, refunds, debts, packages, requests, shifts, audit, balance, appointments, adjustments] = await Promise.all([
     prisma.payment.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 50 }),
