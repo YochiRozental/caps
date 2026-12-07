@@ -213,16 +213,15 @@ export async function previewShift(input: PlanInput, db: PrismaClient = defaultD
 
 // ───────────────────────────── זכאות ─────────────────────────────
 
-/** זכאות להזמנת משמרת, נבדקת בצד השרת מול המסד: אישור מפורש של מנהל, לקוח מאושר ולא חסום. חוב פתוח אינו חוסם */
+/** זכאות להזמנת משמרת, נבדקת בצד השרת מול המסד: לקוח מאושר ולא חסום. חוב פתוח אינו חוסם */
 export async function assertShiftEligible(userId: string, db: PrismaClient = defaultDb) {
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { role: true, status: true, canBookShifts: true, mustChangePassword: true },
+    select: { role: true, status: true, mustChangePassword: true },
   });
   if (!user || user.role !== "CLIENT") throw new ShiftError("רק לקוח רשאי להזמין משמרת", "FORBIDDEN");
   if (user.status === "BLOCKED") throw new ShiftError("החשבון חסום", "FORBIDDEN");
   if (user.status !== "APPROVED") throw new ShiftError("החשבון טרם אושר", "FORBIDDEN");
-  if (!user.canBookShifts) throw new ShiftError("אין הרשאה להזמנת משמרות קבועות. ניתן לפנות להנהלה", "FORBIDDEN");
 }
 
 // ───────────────────────────── יצירה ─────────────────────────────

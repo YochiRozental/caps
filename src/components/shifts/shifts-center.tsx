@@ -86,7 +86,7 @@ export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
         <SectionTitle hint="ססיה: 12 מפגשים שבועיים באותו חדר, יום ושעה">ססיה חדשה</SectionTitle>
         {!data.eligible ? (
           <p className="card p-5 text-sm text-stone-600" data-testid="not-eligible">
-            משמרות קבועות זמינות ללקוחות שאושרו לכך על ידי ההנהלה. לבקשת אישור אפשר לפנות אלינו.
+            ססיות זמינות ללקוחות שחשבונם אושר. לשאלות אפשר לפנות אלינו.
           </p>
         ) : (
           <p className="card p-5 text-sm text-stone-600" data-testid="new-shift-contact">

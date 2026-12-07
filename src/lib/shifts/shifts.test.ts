@@ -114,15 +114,14 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     provider = new MockPaymentProvider(SECRET, new PrismaMockStore(prisma));
     const passwordHash = await pw.hashPassword(SITE_PASSWORD);
     const mk = async (k: string, extra: Record<string, unknown> = {}) => {
-      ids[k] = (await prisma.user.create({ data: { name: `sh ${k}`, email: `sh-${k}@test.local`, passwordHash, gender: "MALE", status: "APPROVED", canBookShifts: true, ...(extra as object) } as never })).id;
+      ids[k] = (await prisma.user.create({ data: { name: `sh ${k}`, email: `sh-${k}@test.local`, passwordHash, gender: "MALE", status: "APPROVED", ...(extra as object) } as never })).id;
     };
     await mk("a");
     await mk("b");
-    await mk("noPerm", { canBookShifts: false });
     await mk("blocked", { status: "BLOCKED" });
     await mk("pending", { status: "PENDING" });
     await mk("female", { gender: "FEMALE" });
-    await mk("admin", { role: "ADMIN", canBookShifts: false });
+    await mk("admin", { role: "ADMIN" });
     await mk("c");
   });
 
@@ -165,22 +164,12 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
 
   // ───────────── זכאות ─────────────
 
-  test("זכאות נבדקת בשרת: בלי אישור מנהל, חסום או ממתין אי אפשר; מנהל מעניק ושולל; חוב פתוח אינו חוסם", async () => {
-    for (const k of ["noPerm", "blocked", "pending"]) {
+  test("זכאות נבדקת בשרת: חסום, ממתין או מנהל אינם יכולים; לקוח מאושר רשאי ללא הרשאה נפרדת; חוב פתוח אינו חוסם", async () => {
+    for (const k of ["blocked", "pending"]) {
       await assert.rejects(() => create(ids[k]), { code: "FORBIDDEN" }, k);
     }
     await assert.rejects(() => create(ids.admin), { code: "FORBIDDEN" });
     assert.equal(await prisma.shift.count({}), 0);
-
-    await assert.rejects(() => life.setShiftEligibility({ adminId: ids.a, userId: ids.noPerm, allowed: true }), { code: "FORBIDDEN" }, "לקוח אינו מעניק לעצמו");
-    await life.setShiftEligibility({ adminId: ids.admin, userId: ids.noPerm, allowed: true, now: NOW });
-    const granted = await prisma.user.findUniqueOrThrow({ where: { id: ids.noPerm } });
-    assert.deepEqual([granted.canBookShifts, granted.shiftEligibilityUpdatedById], [true, ids.admin]);
-    await createOk(ids.noPerm);
-
-    await life.setShiftEligibility({ adminId: ids.admin, userId: ids.b, allowed: false });
-    await assert.rejects(() => create(ids.b), { code: "FORBIDDEN" });
-    await life.setShiftEligibility({ adminId: ids.admin, userId: ids.b, allowed: true });
 
     // חוב פתוח אינו חוסם אוטומטית
     await prisma.debt.create({ data: { userId: ids.a, amountAgorot: 5200, createdById: ids.admin } });
@@ -1178,13 +1167,14 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     assert.equal(s.charges.length, 3);
     assert.ok(s.upcoming.length > 0 && s.upcoming.length <= 6);
     assert.ok(!JSON.stringify(mine).includes(ids.b));
-    const noPerm = await views.getMyShifts({ userId: ids.noPerm, now: NOW });
-    assert.equal(noPerm.eligible, false);
+    const pendingView = await views.getMyShifts({ userId: ids.pending, now: NOW });
+    assert.equal(pendingView.eligible, false);
+    assert.equal((await views.getMyShifts({ userId: ids.c, now: NOW })).eligible, true);
     const admin = await views.listShiftsAdmin({ roomKey: "ROOM4" });
     assert.deepEqual(admin.map((r) => r.user.id), [ids.b]);
     assert.equal(admin[0].unpaidCharges, 0, "חיובים עתידיים אינם חוב");
     assert.equal((await views.listShiftsAdmin({ status: "SUSPENDED" })).length, 0);
-    assert.equal((await views.listEligibility(undefined)).length > 0, true);
+    assert.equal((await views.listBookableCustomers()).length > 0, true);
   });
 
   // ───────────── תשלום ידני ─────────────

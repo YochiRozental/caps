@@ -253,7 +253,7 @@ const include = { room: true, occurrences: true, charges: true, requests: true }
 
 export interface MyShiftsView {
   serverNow: string;
-  /** זכאות למשמרת קבועה: אישור מנהל + חשבון מאושר. המשמרת עצמה נקבעת ע"י ההנהלה (אין הזמנה עצמית) */
+  /** זכאות לססיה: לקוח מאושר (לא חסום). המשמרת עצמה נקבעת ע"י ההנהלה (אין הזמנה עצמית) */
   eligible: boolean;
   shifts: ShiftView[];
 }
@@ -261,13 +261,13 @@ export interface MyShiftsView {
 export async function getMyShifts(params: { userId: string; now?: Date; db?: PrismaClient }): Promise<MyShiftsView> {
   const { userId, now = new Date(), db = defaultDb } = params;
   const [user, shifts] = await Promise.all([
-    db.user.findUnique({ where: { id: userId }, select: { canBookShifts: true, status: true, role: true } }),
+    db.user.findUnique({ where: { id: userId }, select: { status: true, role: true } }),
     db.shift.findMany({ where: { userId }, include, orderBy: { createdAt: "desc" }, take: 50 }),
   ]);
   const credits = await loadMakeupCredits(db, shifts);
   return {
     serverNow: now.toISOString(),
-    eligible: !!user && user.role === "CLIENT" && user.status === "APPROVED" && user.canBookShifts,
+    eligible: !!user && user.role === "CLIENT" && user.status === "APPROVED",
     shifts: shifts.map((s) => toShiftView(s, now, credits)),
   };
 }
@@ -373,21 +373,14 @@ export async function listPendingShiftRequests(db: PrismaClient = defaultDb) {
   }));
 }
 
-/** לקוחות לניהול זכאות: כל מי שיש לו הרשאה, ואם יש חיפוש: לקוחות תואמים (עד 20) */
-export async function listEligibility(query: string | undefined, db: PrismaClient = defaultDb) {
-  const q = query?.trim();
-  const rows = await db.user.findMany({
-    where: {
-      role: "CLIENT",
-      ...(q
-        ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }] }
-        : { canBookShifts: true }),
-    },
-    select: { id: true, name: true, email: true, phone: true, status: true, canBookShifts: true },
+/** לקוחות מאושרים לשיבוץ ססיה ע"י מנהל (עד 500, לפי שם) */
+export async function listBookableCustomers(db: PrismaClient = defaultDb) {
+  return db.user.findMany({
+    where: { role: "CLIENT", status: "APPROVED" },
+    select: { id: true, name: true, email: true, phone: true },
     orderBy: { name: "asc" },
-    take: 20,
+    take: 500,
   });
-  return rows;
 }
 
 export async function recentCronRuns(limit = 10, db: PrismaClient = defaultDb) {

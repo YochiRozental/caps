@@ -12,7 +12,7 @@ import { SHIFT_STATUS_TEXT, WEEKDAY_NAMES, monthLabel, windowLabel } from "@/lib
 import { BOOKING_ACTION_LABEL, BookingPolicyDialog, ManualPurchaseDialog, PackagePolicyDialog, availableBookingActions, type PolicyAppointment, type PolicyPackage } from "@/components/finance/policy-actions";
 
 interface Card {
-  user: { id: string; name: string; email: string | null; phone: string | null; status: string; canBookShifts: boolean };
+  user: { id: string; name: string; email: string | null; phone: string | null; status: string };
   blocked: boolean;
   payments: { id: string; purpose: string; status: string; amountAgorot: number; createdAt: string; paidAt: string | null }[];
   refunds: { id: string; paymentId: string; status: string; amountAgorot: number; reason: string | null; createdAt: string }[];

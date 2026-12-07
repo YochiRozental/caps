@@ -73,12 +73,13 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
       await prisma.shiftWindow.upsert({ where: { id }, update: data, create: { id, ...data } });
     }
     const mk = async (k: string, extra: Record<string, unknown> = {}) => {
-      ids[k] = (await prisma.user.create({ data: { name: `buy ${k}`, email: `buy-${k}@test.local`, phone: `0509${String(1000000 + ++phoneSeq)}`, gender: "MALE", status: "APPROVED", canBookShifts: true, adultDeclaredAt: new Date(), ...extra } as never })).id;
+      ids[k] = (await prisma.user.create({ data: { name: `buy ${k}`, email: `buy-${k}@test.local`, phone: `0509${String(1000000 + ++phoneSeq)}`, gender: "MALE", status: "APPROVED", adultDeclaredAt: new Date(), ...extra } as never })).id;
     };
     await mk("a");
     await mk("b");
-    await mk("noshift", { canBookShifts: false });
-    await mk("admin", { role: "ADMIN", canBookShifts: false });
+    await mk("pending", { status: "PENDING" });
+    await mk("blocked", { status: "BLOCKED" });
+    await mk("admin", { role: "ADMIN" });
     provider = new MockPaymentProvider(SECRET, new PrismaMockStore(prisma));
   });
 
@@ -343,8 +344,9 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId } })).status, "PENDING");
   });
 
-  test("זכאות: לקוח ללא הרשאה לססיות, או שלא הצהיר 18+, נחסם", async () => {
-    await assert.rejects(start({ userId: ids.noshift }), /הרשאה/);
+  test("זכאות: כל לקוח מאושר רשאי; ממתין, חסום, או שלא הצהיר 18+, נחסם", async () => {
+    await assert.rejects(start({ userId: ids.pending }), /לקוח מאושר/);
+    await assert.rejects(start({ userId: ids.blocked }), /לקוח מאושר/);
     await prisma.user.update({ where: { id: ids.a }, data: { adultDeclaredAt: null } });
     await assert.rejects(start(), /18/);
   });
