@@ -4,6 +4,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import type { EmailMessage } from "@/lib/email";
 import {
   buildNewUserAlert,
+  explainNewUserAlertRecipient,
   formatIsraelDateTime,
   NEW_USER_ALERT_SUBJECT,
   notifyNewUserPending,
@@ -198,4 +199,27 @@ test("משתמש שכבר אושר, נחסם או נמחק עד לשליחה: ל
   assert.equal(await notifyNewUserPending({ userId: "missing", requestUrl: URL_, now: NOW, db, send, env: PROD }), false);
   assert.equal(sent.length, 0);
   assert.ok(!rows.has("new-user-alert:pending:approved"));
+});
+
+test("סיבת דחיית הנמען: לא מוגדר לעומת כתובת העסק, ובלי חשיפת הערך; ההתראה נרשמת בלוג עם הסיבה ו-messageId בהצלחה", async () => {
+  assert.deepEqual(explainNewUserAlertRecipient({ NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "caps-staging-ppb1.onrender.com" }), { recipient: null, reason: "unset" });
+  assert.deepEqual(explainNewUserAlertRecipient({ ...STAGING, NEW_USER_ALERT_EMAIL: "newusers@caps.co.il" }), { recipient: null, reason: "business_domain" });
+  const { db } = memDb({ u1: PENDING_USER });
+  const lines: string[] = [];
+  const warn = console.warn;
+  const log = console.log;
+  console.warn = (...a: unknown[]) => void lines.push(a.join(" "));
+  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+  try {
+    await notifyNewUserPending({ userId: "u1", requestUrl: URL_, now: NOW, db, send: async () => ({}), env: { ...STAGING, NEW_USER_ALERT_EMAIL: "newusers@caps.co.il" } });
+    assert.ok(lines.some((l) => l.includes("reason=business_domain")));
+    assert.ok(lines.every((l) => !l.includes("newusers@")));
+    lines.length = 0;
+    await notifyNewUserPending({ userId: "u1", requestUrl: URL_, now: NOW, db, send: async () => ({ messageId: "re_123" }), env: STAGING });
+    assert.ok(lines.some((l) => l.includes("sent messageId=re_123 toDomain=example.test")));
+    assert.ok(lines.every((l) => !l.includes("qa@example.test")));
+  } finally {
+    console.warn = warn;
+    console.log = log;
+  }
 });
