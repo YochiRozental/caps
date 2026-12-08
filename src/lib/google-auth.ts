@@ -5,7 +5,8 @@ import { isGoogleEmailTrusted } from "@/lib/email-verification-policy";
 
 /**
  * התחברות/הרשמה עם Google. כללי ברזל:
- *  - הזיהוי הוא לפי Google `sub` בלבד (טבלת OAuthAccount). אימייל לעולם אינו מקשר חשבון קיים אוטומטית.
+ *  - הזיהוי הוא לפי Google `sub` בלבד (טבלת OAuthAccount). אימייל מקשר חשבון קיים אוטומטית רק בתנאי autoLinkExisting
+ *    (Google סמכותי לכתובת, לקוח מאושר ומאומת, לא חסום ולא מחויב בהחלפת סיסמה, בלי קישור Google קיים). אחרת: קישור מפורש.
  *  - קישור לחשבון קיים אפשרי רק מתוך session מחובר + הוכחת סיסמה (ראו GOOGLE_LINK_COOKIE), ולא לחשבון מנהל.
  *  - משתמש חדש נוצר כ-CLIENT/PENDING, בלי טלפון/ת"ז/סיסמה — את החובה משלימים במסך complete-profile הקיים.
  */
@@ -78,6 +79,35 @@ async function loginLinked(db: Db, sub: string): Promise<GoogleLoginResult | nul
   return { ok: true, userId: linked.user.id };
 }
 
+/**
+ * קישור אוטומטי של Google לחשבון קיים עם אימייל וסיסמה. אטומי: נועל את שורת המשתמש (FOR UPDATE), בודק את התנאים מחדש בתוך הטרנזקציה
+ * (כך שחסימה/שינוי תפקיד מקבילים לא עוקפים), ויוצר רק OAuthAccount. אינו משנה משתמש, סיסמה, הרשאות, סטטוס או נתונים עסקיים.
+ * מחזיר null כשהחשבון אינו זכאי (המשך למסלול הקישור המפורש), או שגיאה כש-sub כבר מקושר למשתמש אחר.
+ */
+async function autoLinkExisting(db: Db, userId: string, sub: string, email: string): Promise<GoogleLoginResult | null> {
+  try {
+    return await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { role: true, status: true, mustChangePassword: true, emailVerifiedAt: true, signupPending: true, oauthAccounts: { where: { provider: GOOGLE_PROVIDER }, select: { id: true } } },
+      });
+      if (!user) return null;
+      const eligible =
+        user.role === "CLIENT" && user.status === "APPROVED" && !user.mustChangePassword && !user.signupPending && !!user.emailVerifiedAt && user.oauthAccounts.length === 0;
+      if (!eligible) return null;
+      await tx.oAuthAccount.create({ data: { provider: GOOGLE_PROVIDER, providerAccountId: sub, email, userId } });
+      return { ok: true as const, userId };
+    });
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e;
+    // בקשה מקבילה או sub שכבר משויך: אם הוא מקושר לאותו משתמש — מתחברים; אחרת מקושר למשתמש אחר
+    const raced = await loginLinked(db, sub);
+    if (raced?.ok && raced.userId === userId) return raced;
+    return { ok: false, error: "google_already_linked" };
+  }
+}
+
 export async function resolveGoogleLogin(
   identity: GoogleIdentity,
   linkUserId: string | null,
@@ -120,10 +150,27 @@ export async function resolveGoogleLogin(
   // ── משתמש חדש ──
   if (!email || identity.emailVerified !== true) return { ok: false, error: "google_email_unverified" };
 
-  // אימייל קיים אצלנו ללא קישור: אין קישור אוטומטי. חייבים להתחבר בסיסמה ולקשר מהאזור האישי
-  const sameEmail = await db.user.findUnique({ where: { email }, select: { id: true, signupPending: true } });
+  // אימייל קיים אצלנו ללא קישור. ההתאמה אינה תלויה באותיות (חשבונות ותיקים עשויים להכיל אותיות גדולות). יותר מהתאמה אחת = עמימות: אין קישור ואין יצירה
   const trusted = isGoogleEmailTrusted({ email, emailVerified: identity.emailVerified, hd: identity.hd });
+  const matches = await db.user.findMany({
+    where: { email: { equals: email, mode: "insensitive" } },
+    select: { id: true, signupPending: true },
+    take: 2,
+  });
+  if (matches.length > 1) return { ok: false, error: "google_email_exists" };
+  const sameEmail = matches[0];
   if (sameEmail) {
+    // בקשה מקבילה עם אותו sub כבר יצרה/קישרה את החשבון: מתחברים אליו (הזהות לפי sub גוברת על כל התאמת אימייל)
+    const raced = await loginLinked(db, sub);
+    if (raced) return raced;
+    // קישור אוטומטי: רק לחשבון לקוח מאושר ומאומת שאין לו קישור Google, ורק כש-Google מקור סמכותי לכתובת. אחרת: מסלול הקישור המפורש
+    if (trusted) {
+      const linked = await autoLinkExisting(db, sameEmail.id, sub, email);
+      if (linked) return linked;
+      // בקשה מקבילה עם אותו sub קישרה בינתיים (הנעילה חיכתה לה): הזהות לפי sub גוברת
+      const again = await loginLinked(db, sub);
+      if (again) return again;
+    }
     // הרשמה עצמית שטרם אומתה (אולי של מי שאינו בעל הכתובת) אינה חוסמת בעל כתובת שהוכיח בעלות דרך Google: היא נמחקת. חשבון מאומת/ותיק לעולם לא נמחק
     if (!sameEmail.signupPending || !trusted) return { ok: false, error: "google_email_exists" };
     await db.user.deleteMany({ where: { id: sameEmail.id, signupPending: true } });

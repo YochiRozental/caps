@@ -217,7 +217,7 @@ describe("אבטחת אימות מול מסד נתונים", { skip: !testUrl &&
       assert.deepEqual(r, { ok: false, error: "google_email_unverified" });
     });
 
-    test("אין קישור אוטומטי לפי אימייל לחשבון מאומת או ותיק", async () => {
+    test("אין קישור אוטומטי לחשבון שאינו מאושר (PENDING) גם כשהמייל מאומת", async () => {
       await prisma.user.create({ data: { name: "x", email: "dana@gmail.com", passwordHash: "h", emailVerifiedAt: T0 } });
       assert.deepEqual(await login(ident("s6", "dana@gmail.com")), { ok: false, error: "google_email_exists" });
       assert.equal(await prisma.oAuthAccount.count(), 0);

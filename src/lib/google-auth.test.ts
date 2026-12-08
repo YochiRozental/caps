@@ -119,4 +119,101 @@ describe("התחברות Google מול מסד נתונים", { skip: !testUrl &&
     assert.ok((await resolve(ident("s11", "blk@example.com"))).ok);
     assert.equal((await prisma.user.findFirstOrThrow()).status, "BLOCKED");
   });
+
+  describe("קישור אוטומטי לחשבון קיים (Google סמכותי + חשבון מאושר ומאומת)", () => {
+    const T = new Date("2026-12-08T10:00:00Z");
+    const eligible = async (over: Record<string, unknown> = {}) =>
+      prisma.user.create({
+        data: { name: "לקוחה", email: "dana@gmail.com", passwordHash: await pw.hashPassword("Pass-Word-1234"), status: "APPROVED", emailVerifiedAt: T, ...over },
+      });
+    const snapshot = (id: string) => prisma.user.findUniqueOrThrow({ where: { id } });
+
+    test("הצלחה: אותו User ID, בלי כפילות, בלי שינוי בנתוני המשתמש, ושתי שיטות ההתחברות ממשיכות לעבוד", async () => {
+      const u = await eligible();
+      const before = await snapshot(u.id);
+      const r = await resolve(ident("auto-1", "dana@gmail.com"));
+      assert.deepEqual(r, { ok: true, userId: u.id });
+      assert.deepEqual(await snapshot(u.id), before);
+      assert.equal(await prisma.user.count(), 1);
+      assert.equal(await prisma.oAuthAccount.count({ where: { userId: u.id, providerAccountId: "auto-1" } }), 1);
+      // התחברות חוזרת עם Google: אותו משתמש; והסיסמה המקורית עדיין תקפה
+      assert.deepEqual(await resolve(ident("auto-1", "dana@gmail.com")), { ok: true, userId: u.id });
+      assert.equal(await pw.verifyPassword("Pass-Word-1234", (await snapshot(u.id)).passwordHash), true);
+      assert.equal(await prisma.user.count(), 1);
+    });
+
+    test("התאמת אימייל ללא תלות באותיות: חשבון ותיק עם אותיות גדולות, וגם Google עם אותיות גדולות", async () => {
+      const u = await eligible({ email: "Dana@Gmail.com" });
+      assert.deepEqual(await resolve(ident("auto-2", "DANA@gmail.COM")), { ok: true, userId: u.id });
+      assert.equal(await prisma.user.count(), 1);
+    });
+
+    test("Workspace עם hd תואם מקושר; hd שונה או חסר (כתובת חיצונית) לא מקושר", async () => {
+      const u = await eligible({ email: "dana@corp.example" });
+      assert.deepEqual(await resolve(ident("auto-3", "dana@corp.example", { hd: "other.example" })), { ok: false, error: "google_email_exists" });
+      assert.deepEqual(await resolve(ident("auto-3", "dana@corp.example")), { ok: false, error: "google_email_exists" });
+      assert.equal(await prisma.oAuthAccount.count(), 0);
+      assert.deepEqual(await resolve(ident("auto-3", "dana@corp.example", { hd: "corp.example" })), { ok: true, userId: u.id });
+    });
+
+    test("דחיות: אימייל לא מאומת ב-Google, חשבון ממתין/חסום/מנהל/סיסמה זמנית/ללא אימות מייל — אין קישור ואין משתמש חדש", async () => {
+      const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+        ["google לא מאומת", {}, { emailVerified: false }],
+        ["ממתין", { status: "PENDING" }, {}],
+        ["חסום", { status: "BLOCKED" }, {}],
+        ["מנהל", { role: "ADMIN" }, {}],
+        ["סיסמה זמנית", { mustChangePassword: true }, {}],
+        ["מייל לא מאומת בחשבון", { emailVerifiedAt: null }, {}],
+      ];
+      for (const [label, userOver, identOver] of cases) {
+        await prisma.oAuthAccount.deleteMany({});
+        await prisma.user.deleteMany({});
+        const u = await eligible(userOver);
+        const before = await snapshot(u.id);
+        const r = await resolve(ident("auto-4", "dana@gmail.com", identOver));
+        assert.equal(r.ok, false, label);
+        assert.equal(await prisma.oAuthAccount.count(), 0, label);
+        assert.equal(await prisma.user.count(), 1, label);
+        assert.deepEqual(await snapshot(u.id), before, label);
+      }
+    });
+
+    test("ההתנגשות: לחשבון כבר יש קישור Google אחר — לא מוסיפים עוד; sub שמקושר למשתמש אחר נשאר אצלו", async () => {
+      const u = await eligible();
+      const other = await prisma.user.create({ data: { name: "אחר", email: "other@gmail.com", passwordHash: "h", status: "APPROVED", emailVerifiedAt: T } });
+      await prisma.oAuthAccount.create({ data: { provider: "google", providerAccountId: "old-sub", userId: u.id } });
+      assert.deepEqual(await resolve(ident("new-sub", "dana@gmail.com")), { ok: false, error: "google_email_exists" });
+      assert.equal(await prisma.oAuthAccount.count({ where: { userId: u.id } }), 1);
+      // old-sub שייך ל-u: גם אם Google מדווחת כעת על האימייל של other, הזהות נקבעת לפי sub ולא מועברת
+      assert.deepEqual(await resolve(ident("old-sub", "other@gmail.com")), { ok: true, userId: u.id });
+      assert.equal(await prisma.oAuthAccount.count({ where: { userId: other.id } }), 0);
+    });
+
+    test("שני חשבונות באותה כתובת (שונים באותיות): עמימות — אין קישור ואין יצירה", async () => {
+      await eligible({ email: "dana@gmail.com" });
+      await eligible({ email: "Dana@gmail.com" });
+      assert.deepEqual(await resolve(ident("auto-5", "dana@gmail.com")), { ok: false, error: "google_email_exists" });
+      assert.equal(await prisma.user.count(), 2);
+      assert.equal(await prisma.oAuthAccount.count(), 0);
+    });
+
+    test("מקביליות: אותו sub ב-8 בקשות -> קישור אחד; שני sub שונים לאותו חשבון -> קישור אחד בלבד", async () => {
+      const u = await eligible();
+      const same = await Promise.all(Array.from({ length: 8 }, () => resolve(ident("race-1", "dana@gmail.com"))));
+      assert.ok(same.every((r) => r.ok && r.userId === u.id));
+      assert.equal(await prisma.oAuthAccount.count({ where: { userId: u.id } }), 1);
+      await prisma.oAuthAccount.deleteMany({});
+      const diff = await Promise.all([resolve(ident("race-a", "dana@gmail.com")), resolve(ident("race-b", "dana@gmail.com")), resolve(ident("race-c", "dana@gmail.com"))]);
+      assert.equal(diff.filter((r) => r.ok).length, 1);
+      assert.equal(await prisma.oAuthAccount.count({ where: { userId: u.id } }), 1);
+      assert.equal(await prisma.user.count(), 1);
+    });
+
+    test("חסימה מקבילה לקישור: אם החשבון נחסם לפני נעילת השורה, לא נוצר קישור", async () => {
+      const u = await eligible();
+      await prisma.user.update({ where: { id: u.id }, data: { status: "BLOCKED" } });
+      assert.equal((await resolve(ident("race-d", "dana@gmail.com"))).ok, false);
+      assert.equal(await prisma.oAuthAccount.count(), 0);
+    });
+  });
 });
