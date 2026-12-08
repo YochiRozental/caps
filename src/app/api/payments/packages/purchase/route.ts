@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { startPackagePurchase } from "@/lib/payments/packages";
@@ -56,6 +57,11 @@ export async function POST(request: Request) {
       if (!session?.user) {
         outcome = "unauthenticated";
         return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
+      }
+
+      if (session.user.emailConfirmed === false) {
+        outcome = "email_not_verified";
+        return NextResponse.json(EMAIL_NOT_VERIFIED_BODY, { status: 403 });
       }
 
       const body = await request.json().catch(() => null);

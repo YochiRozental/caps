@@ -9,6 +9,7 @@ import { Alert, AuthShell } from "@/components/ui";
 import { GoogleButton } from "@/components/google-button";
 import { googleErrorMessage } from "@/lib/google-errors";
 import { safeInternalPath } from "@/lib/safe-path";
+import { EmailVerificationStep } from "@/components/email-verification-step";
 import { LegalNoticeText, PrivacyCollectionNotice } from "@/components/legal/legal-text";
 
 const EMPTY_FORM = {
@@ -33,6 +34,8 @@ function RegisterForm() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // אחרי ההרשמה: מסך אימות הקוד. הסיסמה נשארת בזיכרון הדף בלבד, כדי להתחבר אוטומטית אחרי האימות
+  const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -54,6 +57,17 @@ function RegisterForm() {
         return;
       }
 
+      // אין כניסה לפני אימות המייל: ממשיכים למסך הקוד. ההרשמה נוצרת רק אחרי שהקוד נשלח בהצלחה
+      setVerifyEmail(form.email.trim());
+      setLoading(false);
+    } catch {
+      setError("שגיאה בלתי צפויה, נסה שוב");
+      setLoading(false);
+    }
+  }
+
+  async function afterVerified() {
+    try {
       const signInResult = await signIn("credentials", {
         email: form.email,
         password: form.password,
@@ -70,9 +84,16 @@ function RegisterForm() {
       router.push(safeInternalPath(callbackUrl, "/account-status"));
       router.refresh();
     } catch {
-      setError("שגיאה בלתי צפויה, נסה שוב");
-      setLoading(false);
+      router.push("/login");
     }
+  }
+
+  if (verifyEmail) {
+    return (
+      <AuthShell title="אימות כתובת המייל" subtitle="עוד צעד אחד ואפשר להמשיך">
+        <EmailVerificationStep email={verifyEmail} onVerified={afterVerified} onBack={() => setVerifyEmail(null)} intro="ההרשמה נקלטה." />
+      </AuthShell>
+    );
   }
 
   return (
@@ -161,13 +182,13 @@ function RegisterForm() {
           <PasswordInput
             id="reg-password"
             required
-            minLength={8}
+            minLength={10}
             autoComplete="new-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             className="field"
           />
-          <p className="text-xs text-stone-400 mt-1.5">לפחות 8 תווים</p>
+          <p className="text-xs text-stone-400 mt-1.5">לפחות 10 תווים (אפשר משפט קצר שקל לזכור)</p>
         </div>
 
         <label className="flex items-start gap-2 text-sm text-stone-700">

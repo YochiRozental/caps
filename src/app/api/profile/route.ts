@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { last9Digits } from "@/ivr/phone";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
@@ -55,7 +56,7 @@ export async function PUT(request: Request) {
   const normalizedPhone = normalizePhone(phone);
   const normalizedId = normalizeIdNumber(idNumber);
 
-  const conflict = await findIdentityConflict({ phone: normalizedPhone, idNumber: normalizedId }, user.id);
+  const conflict = await findIdentityConflict({ phone: normalizedPhone, idNumber: normalizedId }, user.id, { ignorePending: true });
   if (conflict) {
     return NextResponse.json({ error: conflict }, { status: 409 });
   }
@@ -64,6 +65,10 @@ export async function PUT(request: Request) {
     if (legalRequired) await ensureCurrentLegalVersions();
     const method = (await prisma.oAuthAccount.count({ where: { userId: user.id, provider: "google" } })) > 0 ? "GOOGLE" : "CREDENTIALS";
     await prisma.$transaction(async (tx) => {
+      // הרשמה שטרם אומתה שתפסה את אותם פרטים (טלפון/ת"ז) נמחקת: מי שהוכיח זהות (Google) מקבל עדיפות
+      await tx.user.deleteMany({
+        where: { signupPending: true, id: { not: user.id }, OR: [{ phone: { endsWith: last9Digits(normalizedPhone) ?? normalizedPhone } }, { idNumber: normalizedId }] },
+      });
       await tx.user.update({
         where: { id: user.id },
         data: {
@@ -79,7 +84,8 @@ export async function PUT(request: Request) {
     });
     // הרשמה דרך Google מסתיימת כאן (פרטים + תקנון + הצהרת 18+): רק עכשיו המשתמש מוכן לאישור מנהל. ההתראה חד-פעמית
     // (התחברות או השלמת פרטים חוזרת לא שולחות שוב), והיא אינה זורקת, כך שכשל בה אינו מכשיל את השמירה
-    if (method === "GOOGLE" && user.role === "CLIENT" && user.status === "PENDING") {
+    // רק אחרי שהכתובת אומתה: Google מהימן = מאומת כבר; אחרת ההתראה תישלח בסיום אימות הקוד (email-verification/verify)
+    if (method === "GOOGLE" && user.role === "CLIENT" && user.status === "PENDING" && user.emailVerifiedAt) {
       await notifyNewUserPending({ userId: user.id, requestUrl: request.url });
     }
     return NextResponse.json({ ok: true });

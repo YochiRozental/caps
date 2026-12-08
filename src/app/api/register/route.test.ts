@@ -1,7 +1,14 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
+
+/** מכסות וקוד אימות מדומים כאן (נבדקים בנפרד מול מסד אמיתי ב-auth-security); כאן נבדקים רק תוכן ההרשמה והולידציות */
+process.env.EMAIL_PROVIDER = "resend";
+process.env.RESEND_API_KEY = "re_test_key";
+mock.module("@/lib/db-rate-limit", { namedExports: { consumeWindowedQuota: async () => true } });
+mock.module("@/lib/email-verification-flow", { namedExports: { sendVerificationCode: async () => ({ outcome: "sent" }) } });
+mock.module("@/lib/notifications", { namedExports: { sendRegistrationAttemptNotice: async () => {} } });
 import { prisma } from "@/lib/prisma";
-import { POST } from "@/app/api/register/route";
+const POST = async (request: Request) => (await import("@/app/api/register/route")).POST(request);
 
 /** מחליף את הגישה למסד בכפילים בזיכרון, כמו ב-booking.test.ts — אין צורך במסד אמיתי. כולל גרסאות ואישורי מסמכים משפטיים */
 function stubPrisma() {
@@ -11,6 +18,7 @@ function stubPrisma() {
     findUnique: db.user.findUnique,
     findFirst: db.user.findFirst,
     create: db.user.create,
+    deleteMany: db.user.deleteMany,
     transaction: tx.$transaction,
     versionFindUnique: db.legalDocumentVersion.findUnique,
     versionCreate: db.legalDocumentVersion.create,
@@ -22,6 +30,7 @@ function stubPrisma() {
   const acceptances: Record<string, unknown>[] = [];
   db.user.findUnique = async () => null; // האימייל עדיין לא רשום
   db.user.findFirst = async () => null; // אין התנגשות טלפון/ת"ז
+  db.user.deleteMany = async () => ({ count: 0 });
   db.user.create = async ({ data }: { data: Record<string, unknown> }) => {
     created.push(data);
     return { id: "u1", email: data.email as string };
@@ -47,6 +56,7 @@ function stubPrisma() {
       db.user.findUnique = original.findUnique;
       db.user.findFirst = original.findFirst;
       db.user.create = original.create;
+      db.user.deleteMany = original.deleteMany;
       tx.$transaction = original.transaction;
       db.legalDocumentVersion.findUnique = original.versionFindUnique;
       db.legalDocumentVersion.create = original.versionCreate;
@@ -59,7 +69,7 @@ function stubPrisma() {
 function registerRequest(body: Record<string, unknown>) {
   return new Request("http://local.test/api/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin" },
     body: JSON.stringify(body),
   });
 }

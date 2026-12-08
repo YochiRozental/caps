@@ -17,6 +17,8 @@ mock.module("@/auth", { namedExports: { auth: async () => session } });
 mock.module("@/lib/prisma", {
   namedExports: {
     prisma: {
+      // התפקיד והסטטוס נקראים מהמסד (לא מה-Session)
+      user: { findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, role: where.id === "admin1" ? "ADMIN" : "CLIENT", status: "APPROVED" }) },
       payment: {
         findUnique: async ({ where }: { where: { id: string } }) => PAYMENTS[where.id] ?? null,
         findUniqueOrThrow: async () => ({

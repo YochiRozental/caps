@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { assertAdminPage } from "@/lib/require-admin";
 import { ROOM_LABELS } from "@/lib/rooms";
 import { ensureRooms } from "@/lib/rooms-db";
 import Link from "next/link";
@@ -12,6 +13,8 @@ import {
 } from "@/components/ui";
 
 export default async function AdminDashboardPage() {
+  // layout אינו נבדק מחדש בניווט רך, ולכן גם העמוד שמציג נתונים בצד שרת בודק בעצמו
+  await assertAdminPage();
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const todayEnd = new Date(

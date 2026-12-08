@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { isGoogleEmailTrusted } from "@/lib/email-verification-policy";
 
 /**
  * התחברות/הרשמה עם Google. כללי ברזל:
@@ -28,6 +29,8 @@ export type GoogleIdentity = {
   givenName?: string | null;
   familyName?: string | null;
   name?: string | null;
+  /** תביעת hd (דומיין Google Workspace) אם קיימת */
+  hd?: string | null;
 };
 
 // ── אסימון כוונת קישור: נחתם ב-AUTH_SECRET, קצר-חיים, נשלח ב-cookie HttpOnly רק לדפדפן של משתמש שהוכיח סיסמה ──
@@ -94,7 +97,7 @@ export async function resolveGoogleLogin(
     }
     const target = await db.user.findUnique({
       where: { id: linkUserId },
-      select: { id: true, role: true, mustChangePassword: true },
+      select: { id: true, role: true, mustChangePassword: true, email: true, emailVerifiedAt: true },
     });
     if (!target || target.role !== "CLIENT" || target.mustChangePassword) return { ok: false, error: "google_link_denied" };
     try {
@@ -105,6 +108,10 @@ export async function resolveGoogleLogin(
       if (isUniqueViolation(e)) return { ok: false, error: "google_already_linked" };
       throw e;
     }
+    // כתובת Google מהימנה זהה לכתובת החשבון = הוכחת בעלות על המייל (בנוסף להוכחת הסיסמה שכבר בוצעה). לעולם לא משנה כתובת
+    if (!target.emailVerifiedAt && email && target.email?.toLowerCase() === email && isGoogleEmailTrusted({ email, emailVerified: identity.emailVerified, hd: identity.hd })) {
+      await db.user.updateMany({ where: { id: target.id, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
+    }
     return { ok: true, userId: target.id };
   }
 
@@ -114,8 +121,13 @@ export async function resolveGoogleLogin(
   if (!email || identity.emailVerified !== true) return { ok: false, error: "google_email_unverified" };
 
   // אימייל קיים אצלנו ללא קישור: אין קישור אוטומטי. חייבים להתחבר בסיסמה ולקשר מהאזור האישי
-  const sameEmail = await db.user.findUnique({ where: { email }, select: { id: true } });
-  if (sameEmail) return { ok: false, error: "google_email_exists" };
+  const sameEmail = await db.user.findUnique({ where: { email }, select: { id: true, signupPending: true } });
+  const trusted = isGoogleEmailTrusted({ email, emailVerified: identity.emailVerified, hd: identity.hd });
+  if (sameEmail) {
+    // הרשמה עצמית שטרם אומתה (אולי של מי שאינו בעל הכתובת) אינה חוסמת בעל כתובת שהוכיח בעלות דרך Google: היא נמחקת. חשבון מאומת/ותיק לעולם לא נמחק
+    if (!sameEmail.signupPending || !trusted) return { ok: false, error: "google_email_exists" };
+    await db.user.deleteMany({ where: { id: sameEmail.id, signupPending: true } });
+  }
 
   const firstName = identity.givenName?.trim() || null;
   const lastName = identity.familyName?.trim() || null;
@@ -128,6 +140,8 @@ export async function resolveGoogleLogin(
         lastName,
         email,
         passwordHash: null,
+        // Google מהווה הוכחת בעלות רק ל-Gmail ולחשבון Workspace (ראו isGoogleEmailTrusted); אחרת נדרש קוד אימות ב-/verify-email
+        emailVerifiedAt: trusted ? new Date() : null,
         oauthAccounts: { create: { provider: GOOGLE_PROVIDER, providerAccountId: sub, email } },
       },
       select: { id: true },

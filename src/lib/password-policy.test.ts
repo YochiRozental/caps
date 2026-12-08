@@ -2,18 +2,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PASSWORD_MIN_LENGTH, passwordPolicyError } from "@/lib/password-policy";
 import { adultDeclarationUpdate } from "@/lib/profile";
-import { LOGIN_THROTTLE_POLICY, loginSubject } from "@/lib/login-throttle";
+import { LOGIN_LIMITS, LOGIN_THROTTLE_POLICY, loginSubject } from "@/lib/login-throttle";
 
 test("מדיניות סיסמאות: אורך מינימלי, חסימת סיסמאות נפוצות/רצפים/תו חוזר/אימייל", () => {
-  assert.equal(PASSWORD_MIN_LENGTH, 8);
+  assert.equal(PASSWORD_MIN_LENGTH, 10);
+  assert.ok(passwordPolicyError("abcd1234"), "קצר מ-10");
+  assert.ok(passwordPolicyError("password123"));
+  assert.ok(passwordPolicyError("abababababab"), "תבנית חוזרת");
+  assert.ok(passwordPolicyError("1234512345"));
+  assert.ok(passwordPolicyError("Hakapsula"));
   assert.ok(passwordPolicyError("abc123"));
   assert.ok(passwordPolicyError("12345678"));
   assert.ok(passwordPolicyError("23456789"));
   assert.ok(passwordPolicyError("zzzzzzzz"));
   assert.ok(passwordPolicyError("Password"));
-  assert.ok(passwordPolicyError("dana.levi", { email: "dana.levi@example.com" }));
+  assert.ok(passwordPolicyError("dana.levi.x", { email: "dana.levi.x@example.com" }));
   assert.ok(passwordPolicyError("x".repeat(129) + "y"));
-  assert.equal(passwordPolicyError("קפסולה-2026"), null);
+  assert.equal(passwordPolicyError("קפסולה-2026!"), null);
   assert.equal(passwordPolicyError("correct horse battery"), null);
 });
 
@@ -32,4 +37,6 @@ test("הגבלת התחברות: מזהה החשבון נשמר כ-hash בלבד
   assert.match(s, /^[0-9a-f]{64}$/);
   assert.ok(!s.includes("dana"));
   assert.ok(LOGIN_THROTTLE_POLICY.maxAttempts >= 5 && LOGIN_THROTTLE_POLICY.blockMinutes >= 10);
+  // הצמד (אימייל+IP) שונה מהאימייל לבדו: נעילת חשבון מרחוק אינה אפשרית מ-IP אחד
+  assert.ok(LOGIN_LIMITS.email.max > LOGIN_LIMITS.pair.max);
 });

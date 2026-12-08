@@ -8,11 +8,12 @@ import { safeInternalPath } from "@/lib/safe-path";
 const { auth } = NextAuth(authConfig);
 
 /** נתיבים שה-middleware המקורי (NextAuth) נועד לרוץ עליהם — ללא שינוי בהתנהגות הקיימת */
-const AUTH_HANDLED_PATHS = [/^\/$/, /^\/booking(\/|$)/, /^\/admin(\/|$)/, /^\/login$/, /^\/register$/, /^\/account-status$/, /^\/complete-profile$/, /^\/change-password$/, /^\/profile$/];
+const AUTH_HANDLED_PATHS = [/^\/$/, /^\/booking(\/|$)/, /^\/admin(\/|$)/, /^\/login$/, /^\/register$/, /^\/account-status$/, /^\/complete-profile$/, /^\/change-password$/, /^\/profile$/, /^\/verify-email$/];
 const isAuthHandledPath = (pathname: string) => AUTH_HANDLED_PATHS.some((re) => re.test(pathname));
 
 // חתימה מפורשת עם שני פרמטרים (ולא פרמטר יחיד), כדי לאלץ TypeScript לבחור את ה-overload של middleware
 // (NextAuthMiddleware) ולא את זה של Route Handler - כדי שאפשר יהיה לקרוא לפונקציה הזו עם NextFetchEvent למטה
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- הפרמטר השני נדרש לבחירת ה-overload
 const authMiddleware = auth((req: NextAuthRequest, _event: NextFetchEvent) => {
   const { pathname } = req.nextUrl;
   const isLoggedIn = !!req.auth;
@@ -25,6 +26,20 @@ const authMiddleware = auth((req: NextAuthRequest, _event: NextFetchEvent) => {
   }
   if (pathname === "/change-password") {
     return NextResponse.redirect(new URL(isLoggedIn ? "/" : "/login", req.url));
+  }
+
+  // משתמש מחובר שכתובתו טרם אומתה (Google שאינו מהימן): עד האימות רק מסך האימות. ה-API חוסם פעולות עסקיות גם בלי זה (בדיקה בשרת מול המסד)
+  if (
+    isLoggedIn &&
+    req.auth?.user?.emailConfirmed === false &&
+    !isAdmin &&
+    pathname !== "/verify-email" &&
+    (pathname.startsWith("/booking") || pathname.startsWith("/profile") || pathname === "/complete-profile")
+  ) {
+    return NextResponse.redirect(new URL("/verify-email", req.url));
+  }
+  if (pathname === "/verify-email" && !isLoggedIn) {
+    return NextResponse.redirect(new URL("/login", req.url));
   }
 
   // מנהל רואה רק את אזור הניהול

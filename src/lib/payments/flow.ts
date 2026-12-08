@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 import { auth } from "@/auth";
 import { BookingError } from "@/lib/booking";
 import { prisma } from "@/lib/prisma";
@@ -63,6 +64,8 @@ export async function requireBookingUser(): Promise<
         { status: 401 },
       ),
     };
+  if (session.user.emailConfirmed === false)
+    return { response: NextResponse.json(EMAIL_NOT_VERIFIED_BODY, { status: 403 }) };
   const block = bookingBlockBody(user);
   if (block) return { response: NextResponse.json(block, { status: 422 }) };
   if (user.status !== "APPROVED") {
@@ -87,9 +90,9 @@ export async function requireAdminUser(): Promise<
     };
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, role: true },
+    select: { id: true, role: true, status: true },
   });
-  if (user?.role !== "ADMIN")
+  if (user?.role !== "ADMIN" || user.status === "BLOCKED")
     return {
       response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }),
     };

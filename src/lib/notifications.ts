@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { CONTACT_EMAIL, isEmailConfigured, sendEmail } from "@/lib/email";
-import { renderEmailHtml, renderTextEmail, textToParagraphs } from "@/lib/email-template";
+import { escapeHtml, renderEmailHtml, renderTextEmail, textToParagraphs } from "@/lib/email-template";
 import { isIndexableSite } from "@/lib/site";
 
 /** סימון בנושא המייל כשהוא נשלח מסביבה שאינה Production (Staging / פיתוח), כדי שבדיקות לא ייראו כפניות אמיתיות */
@@ -202,5 +202,39 @@ export async function sendPasswordChangedEmail(to: string, name: string) {
     `שלום ${name},`,
     "הסיסמה לחשבון שלך באתר הוחלפה זה עתה.",
     `אם לא ביצעת את השינוי, יש לפנות אלינו מיד בכתובת ${CONTACT_EMAIL}.`,
+  ]);
+}
+
+/** קוד אימות כתובת מייל (6 ספרות, תקף 10 דקות). הקוד מופיע רק כאן ובגוף המייל: לעולם לא בלוגים */
+export async function sendVerificationCodeEmail(to: string, name: string, code: string, challengeId: string) {
+  const subject = "קוד אימות לכתובת המייל";
+  const text = [
+    `שלום ${name},`,
+    "קוד האימות שלך באתר הקפסולה:",
+    code,
+    "הקוד תקף למשך 10 דקות ולשימוש חד-פעמי. יש להזין אותו במסך האימות באתר.",
+    "אם לא ביקשת קוד זה, ניתן להתעלם מהמייל. אל תמסור את הקוד לאיש.",
+  ].join("\n\n");
+  const codeHtml = `<p dir="ltr" style="direction: ltr; text-align: center; margin: 20px 0; font-family: Arial, Helvetica, sans-serif; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #1f5f55;">${escapeHtml(code)}</p>`;
+  const html = renderEmailHtml({
+    title: subject,
+    bodyHtml:
+      textToParagraphs(`שלום ${name},\n\nקוד האימות שלך באתר הקפסולה:`) +
+      codeHtml +
+      textToParagraphs("הקוד תקף למשך 10 דקות ולשימוש חד-פעמי. יש להזין אותו במסך האימות באתר.\n\nאם לא ביקשת קוד זה, ניתן להתעלם מהמייל. אל תמסור את הקוד לאיש."),
+  });
+  await sendEmail({ to, subject: `${nonProductionSubjectTag()}${subject}`, text, html, idempotencyKey: `evcode-${challengeId}` });
+}
+
+/**
+ * מישהו ניסה להירשם עם כתובת שכבר רשומה אצלנו. נשלח לבעל הכתובת (ולא למבקש), כך שהתשובה למבקש זהה בכל מקרה
+ * ואין דרך לגלות אילו כתובות רשומות. לא כולל קוד או קישור.
+ */
+export async function sendRegistrationAttemptNotice(to: string) {
+  await sendSecurityEmail(to, "ניסיון הרשמה עם כתובת המייל שלך", [
+    "שלום,",
+    "התקבל ניסיון הרשמה לאתר הקפסולה עם כתובת המייל שלך, אך כבר קיים חשבון עם כתובת זו.",
+    "אם זה היה אתה, ניתן להתחבר, או לבחור 'שכחתי סיסמה' במסך ההתחברות כדי לאפס את הסיסמה.",
+    "אם לא ביצעת את הניסיון, אין צורך בפעולה: החשבון שלך לא שונה.",
   ]);
 }

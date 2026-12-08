@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { assertAdminPage } from "@/lib/require-admin";
 import { PageHeader } from "@/components/ui";
 import { AdminShifts } from "@/components/shifts/admin-shifts";
 import { getShiftsProvider } from "@/lib/shifts/gate";
@@ -9,6 +10,7 @@ import { listShiftWindows } from "@/lib/shifts/windows-db";
 export const dynamic = "force-dynamic";
 
 export default async function AdminShiftsPage() {
+  await assertAdminPage();
   if (!getShiftsProvider()) notFound();
   const windows = await listShiftWindows();
   return (

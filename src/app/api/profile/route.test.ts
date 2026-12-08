@@ -20,6 +20,7 @@ const fakeDb = {
   user: {
     findUnique: async ({ where }: { where: { id: string } }) => (where.id === user.id ? { ...user } : null),
     findFirst: async () => null,
+    deleteMany: async () => ({ count: 0 }),
     update: async ({ data }: { data: Json }) => ((user = { ...user, ...data }), user),
   },
   oAuthAccount: { count: async () => (googleLinked ? 1 : 0) },
@@ -63,7 +64,7 @@ const put = async (body: Json = BODY) => (await loadPut())(new Request("http://l
 
 beforeEach(() => {
   session = { user: { id: "g1" } };
-  user = { id: "g1", name: "dani@gmail.test", firstName: null, lastName: null, email: "dani@gmail.test", phone: null, idNumber: null, role: "CLIENT", status: "PENDING", createdAt: new Date("2026-12-07T10:05:00Z"), adultDeclaredAt: null };
+  user = { id: "g1", name: "dani@gmail.test", firstName: null, lastName: null, email: "dani@gmail.test", phone: null, idNumber: null, role: "CLIENT", status: "PENDING", createdAt: new Date("2026-12-07T10:05:00Z"), adultDeclaredAt: null, emailVerifiedAt: new Date() };
   googleLinked = true;
   kv = new Map();
   calls = [];

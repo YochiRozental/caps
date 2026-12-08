@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireActiveUser } from "@/lib/require-user";
 import { cancelBooking } from "@/lib/payments/booking-payment";
 import { errorResponse, getFlowProvider, notFound } from "@/lib/payments/flow";
 
@@ -7,15 +7,15 @@ import { errorResponse, getFlowProvider, notFound } from "@/lib/payments/flow";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const provider = getFlowProvider();
   if (!provider) return notFound();
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
+  const authed = await requireActiveUser();
+  if ("response" in authed) return authed.response;
 
   const { id } = await params;
   const body = await request.json().catch(() => null);
   try {
     const result = await cancelBooking({
       appointmentId: id,
-      requester: { id: session.user.id, role: session.user.role },
+      requester: { id: authed.user.id, role: authed.user.role },
       provider,
       // חריג מנהל נתמך רק כשהמבקש מנהל (נאכף בשירות)
       adminException: body?.adminException === true,

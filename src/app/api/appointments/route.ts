@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 import { isPaymentFlowRequiredFor } from "@/lib/payments/flow";
 import { paymentUnavailableProblem, paymentUnavailableResponse } from "@/lib/payments/unavailable";
 import { auth } from "@/auth";
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  if (session.user.emailConfirmed === false) return NextResponse.json(EMAIL_NOT_VERIFIED_BODY, { status: 403 });
   const block = bookingBlockBody(user);
   if (block) return NextResponse.json(block, { status: 422 });
   if (user.status !== "APPROVED") {

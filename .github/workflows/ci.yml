@@ -57,12 +57,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # בדיקת חולשות בתלויות הפרודקשן (כולל תלויות עקיפות): נכשל על חומרה High ומעלה. ללא --force; תיקון ידני ומאומת מול הודעות האבטחה
+      - name: Dependency vulnerability audit (production deps, high+)
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Create isolated per-suite test databases (ephemeral container only)
         run: |
           set -e
           for db in clinics_build_test clinics_payments_test clinics_savedcard_test clinics_packages_test \
                     clinics_finance_test clinics_ivrpay_test clinics_concurrency_test \
-                    clinics_pin_test clinics_shifts_test clinics_ivr_test; do
+                    clinics_pin_test clinics_shifts_test clinics_ivr_test clinics_authsec_test; do
             psql -h localhost -U ci -d postgres -c "CREATE DATABASE $db;"
           done
 
@@ -71,7 +75,7 @@ jobs:
           set -e
           for db in clinics_build_test clinics_payments_test clinics_savedcard_test clinics_packages_test \
                     clinics_finance_test clinics_ivrpay_test clinics_concurrency_test \
-                    clinics_pin_test clinics_shifts_test clinics_ivr_test; do
+                    clinics_pin_test clinics_shifts_test clinics_ivr_test clinics_authsec_test; do
             DATABASE_URL="postgresql://ci:ci_ephemeral_pw@localhost:5432/$db" npx prisma migrate deploy
           done
 
@@ -97,6 +101,7 @@ jobs:
           PIN_TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_pw@localhost:5432/clinics_pin_test
           SHIFTS_TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_pw@localhost:5432/clinics_shifts_test
           IVR_TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_pw@localhost:5432/clinics_ivr_test
+          AUTHSEC_TEST_DATABASE_URL: postgresql://ci:ci_ephemeral_pw@localhost:5432/clinics_authsec_test
         run: |
           set +e
           npm test > test-output.log 2>&1

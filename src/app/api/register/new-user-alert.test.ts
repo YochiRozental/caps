@@ -1,10 +1,19 @@
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "@/lib/prisma";
-import { POST } from "@/app/api/register/route";
+
+let codeValid = true;
+mock.module("@/lib/email-verification", {
+  namedExports: {
+    normalizeEmail: (e: string) => e.trim().toLowerCase(),
+    allowVerifyAttempt: async () => true,
+    verifyCode: async () => (codeValid ? { ok: true, userId: "u1" } : { ok: false }),
+  },
+});
+const POST = async (request: Request) => (await import("@/app/api/email-verification/verify/route")).POST(request);
 
 /**
- * הרשמה רגילה: התראת מייל למנהל נשלחת פעם אחת אחרי יצירת המשתמש, דרך תשתית השליחה האמיתית (Resend מדומה ב-fetch), ובלי
+ * הרשמה רגילה: התראת מייל למנהל נשלחת פעם אחת, רק אחרי אימות כתובת המייל (נתיב האימות), לא בעת יצירת ההרשמה, דרך תשתית השליחה האמיתית (Resend מדומה ב-fetch), ובלי
  * להכשיל את ההרשמה כשהשליחה נכשלת. המסד מוחלף בכפילים בזיכרון, כמו ב-route.test.ts.
  */
 
@@ -20,23 +29,31 @@ const realFetch = globalThis.fetch;
 const ENV_KEYS = ["NEW_USER_ALERT_EMAIL", "EMAIL_PROVIDER", "RESEND_API_KEY", "EMAIL_STAGING_ALLOWLIST", "RENDER_EXTERNAL_HOSTNAME", "PAYMENT_ALERT_EMAIL"] as const;
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 
-const VALID = {
-  firstName: "דני",
-  lastName: "לוי",
-  email: "valid@test.local",
-  password: "Capsula-Test9",
-  adultDeclaration: true,
-  termsAccepted: true,
-  phone: "0501110001",
-  idNumber: "123456782",
-};
-
 function request(body: Json) {
-  return new Request("http://local.test/api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return new Request("http://local.test/api/email-verification/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ email: "valid@test.local", code: "123456", ...body }),
+  });
 }
 
 beforeEach(() => {
-  users = [];
+  codeValid = true;
+  users = [
+    {
+      id: "u1",
+      status: "PENDING",
+      role: "CLIENT",
+      createdAt: new Date("2026-12-07T10:05:00Z"),
+      name: "דני לוי",
+      firstName: "דני",
+      lastName: "לוי",
+      email: "valid@test.local",
+      phone: "0501110001",
+      idNumber: "123456782",
+      adultDeclaredAt: new Date(),
+    },
+  ];
   kv = new Map();
   calls = [];
   resendStatus = 200;
@@ -103,40 +120,34 @@ afterEach(() => {
   }
 });
 
-test("הרשמה רגילה: נשלח מייל אחד לנמען ההתראה, עם הפרטים הנכונים וללא ת\"ז או סיסמה", async () => {
-  const res = await POST(request(VALID));
-  assert.equal(res.status, 201);
+test("אימות מוצלח: נשלח מייל אחד לנמען ההתראה, עם הפרטים הנכונים וללא ת\"ז או סיסמה", async () => {
+  const res = await POST(request({}));
+  assert.equal(res.status, 200);
   assert.equal(calls.length, 1);
   const mail = calls[0].body as { to: string[]; subject: string; text: string; html: string };
   assert.deepEqual(mail.to, ["qa-inbox@example.test"]);
   assert.equal(mail.subject, "[Staging] הקפסולה | משתמש חדש ממתין לאישור");
   for (const part of ["דני לוי", "valid@test.local", "0501110001", "12:05", "http://local.test/admin/users"]) assert.ok(mail.text.includes(part), part);
   assert.ok(!mail.text.includes("123456782") && !mail.html.includes("123456782"));
-  assert.ok(!mail.text.includes("Capsula-Test9") && !mail.html.includes("Capsula-Test9"));
   assert.equal(calls[0].key, "new-user-alert-u1");
 });
 
-test("הרשמה שנכשלה (אימייל קיים / נתונים לא תקינים): לא נשלחת התראה", async () => {
-  assert.equal((await POST(request({ ...VALID, email: "not-an-email" }))).status, 400);
-  const orig = db.user.findUnique;
-  db.user.findUnique = async () => ({ id: "x" });
-  try {
-    assert.equal((await POST(request(VALID))).status, 409);
-  } finally {
-    db.user.findUnique = orig;
-  }
+test("קוד שגוי או פורמט לא תקין: לא נשלחת התראה", async () => {
+  codeValid = false;
+  assert.equal((await POST(request({}))).status, 400);
+  codeValid = true;
+  assert.equal((await POST(request({ code: "12ab56" }))).status, 400);
   assert.equal(calls.length, 0);
 });
 
-test("כשל בשליחת המייל (Resend 500): ההרשמה מצליחה, הכשל נרשם בלוג והתראה נשארת ממתינה לניסיון חוזר", async () => {
+test("כשל בשליחת המייל (Resend 500): האימות מצליח, הכשל נרשם בלוג והתראה נשארת ממתינה לניסיון חוזר", async () => {
   resendStatus = 500;
   const errors: string[] = [];
   const orig = console.error;
   console.error = (...a: unknown[]) => void errors.push(a.join(" "));
   try {
-    const res = await POST(request(VALID));
-    assert.equal(res.status, 201);
-    assert.deepEqual(await res.json(), { id: "u1", email: "valid@test.local" });
+    const res = await POST(request({}));
+    assert.equal(res.status, 200);
   } finally {
     console.error = orig;
   }
@@ -146,12 +157,12 @@ test("כשל בשליחת המייל (Resend 500): ההרשמה מצליחה, ה
   assert.ok(!kv.has("new-user-alert:sent:u1"));
 });
 
-test("ספק מייל לא מוגדר: ההרשמה מצליחה ללא חריגה", async () => {
+test("ספק מייל לא מוגדר: האימות מצליח ללא חריגה", async () => {
   delete process.env.RESEND_API_KEY;
   const orig = console.error;
   console.error = () => {};
   try {
-    assert.equal((await POST(request(VALID))).status, 201);
+    assert.equal((await POST(request({}))).status, 200);
   } finally {
     console.error = orig;
   }
@@ -159,24 +170,24 @@ test("ספק מייל לא מוגדר: ההרשמה מצליחה ללא חריג
   assert.ok(kv.has("new-user-alert:pending:u1"));
 });
 
-test("Staging ללא כתובת מפורשת, או עם כתובת שאינה ב-EMAIL_STAGING_ALLOWLIST: לא נשלח כלום והרשמה מצליחה", async () => {
+test("Staging ללא כתובת מפורשת, או עם כתובת שאינה ב-EMAIL_STAGING_ALLOWLIST: לא נשלח כלום והאימות מצליח", async () => {
   const warn = console.warn;
   console.warn = () => {};
   try {
     delete process.env.NEW_USER_ALERT_EMAIL;
-    assert.equal((await POST(request(VALID))).status, 201);
+    assert.equal((await POST(request({}))).status, 200);
     process.env.NEW_USER_ALERT_EMAIL = "newusers@caps.co.il"; // מוגדר אך אינו ברשימה (ברשימה רק qa-inbox)
-    assert.equal((await POST(request({ ...VALID, email: "second@test.local", phone: "0501110002" }))).status, 201);
+    assert.equal((await POST(request({}))).status, 200);
   } finally {
     console.warn = warn;
   }
   assert.equal(calls.length, 0);
 });
 
-test("Staging: כתובת העסק נשלחת רק כשהיא מוגדרת ב-NEW_USER_ALERT_EMAIL וגם ב-EMAIL_STAGING_ALLOWLIST, עם [Staging] בכותרת, דרך תשתית השליחה האמיתית", async () => {
+test("Staging: כתובת העסק נשלחת רק כשהיא מוגדרת ב-NEW_USER_ALERT_EMAIL וגם ב-EMAIL_STAGING_ALLOWLIST, עם [Staging] בכותרת", async () => {
   process.env.NEW_USER_ALERT_EMAIL = "newusers@caps.co.il";
   process.env.EMAIL_STAGING_ALLOWLIST = "newusers@caps.co.il";
-  assert.equal((await POST(request(VALID))).status, 201);
+  assert.equal((await POST(request({}))).status, 200);
   assert.equal(calls.length, 1);
   const mail = calls[0].body as { to: string[]; subject: string };
   assert.deepEqual(mail.to, ["newusers@caps.co.il"]);
