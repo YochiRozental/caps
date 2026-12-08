@@ -87,9 +87,9 @@ export async function requireAdminUser(): Promise<
     };
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, role: true },
+    select: { id: true, role: true, status: true },
   });
-  if (user?.role !== "ADMIN")
+  if (user?.role !== "ADMIN" || user.status === "BLOCKED")
     return {
       response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }),
     };

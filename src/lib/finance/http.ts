@@ -19,8 +19,8 @@ type Auth = { user: { id: string }; response?: undefined } | { response: NextRes
 export async function requireAdminUser(): Promise<Auth> {
   const session = await auth();
   if (!session?.user) return { response: NextResponse.json({ error: "יש להתחבר" }, { status: 401 }) };
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true } });
-  if (user?.role !== "ADMIN") return { response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }) };
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, status: true } });
+  if (user?.role !== "ADMIN" || user.status === "BLOCKED") return { response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }) };
   return { user: { id: user.id } };
 }
 

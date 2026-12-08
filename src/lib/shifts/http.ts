@@ -20,8 +20,9 @@ type Auth<T> = ({ user: T } & { response?: undefined }) | { response: NextRespon
 export async function requireClient(): Promise<Auth<{ id: string }>> {
   const session = await auth();
   if (!session?.user) return { response: NextResponse.json({ error: "יש להתחבר" }, { status: 401 }) };
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, mustChangePassword: true } });
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, status: true, mustChangePassword: true } });
   if (!user) return { response: NextResponse.json({ error: "יש להתחבר" }, { status: 401 }) };
+  if (user.status === "BLOCKED") return { response: NextResponse.json({ error: "החשבון חסום" }, { status: 403 }) };
   if (user.role !== "CLIENT") return { response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }) };
   if (user.mustChangePassword) return { response: NextResponse.json({ error: "יש להחליף סיסמה זמנית קודם" }, { status: 403 }) };
   return { user: { id: user.id } };
@@ -30,8 +31,8 @@ export async function requireClient(): Promise<Auth<{ id: string }>> {
 export async function requireAdminUser(): Promise<Auth<{ id: string }>> {
   const session = await auth();
   if (!session?.user) return { response: NextResponse.json({ error: "יש להתחבר" }, { status: 401 }) };
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true } });
-  if (user?.role !== "ADMIN") return { response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }) };
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, status: true } });
+  if (user?.role !== "ADMIN" || user.status === "BLOCKED") return { response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }) };
   return { user: { id: user.id } };
 }
 

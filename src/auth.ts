@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
-import { isSessionRevoked } from "@/lib/session-version";
+import { checkSession } from "@/lib/session-version";
 import { recordLoginSuccess, reserveLoginAttempt } from "@/lib/login-throttle";
 import { GOOGLE_LINK_COOKIE, GOOGLE_PROVIDER, readLinkIntent, resolveGoogleLogin } from "@/lib/google-auth";
 
@@ -67,9 +67,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return token;
       }
       const refreshed = await authConfig.callbacks!.jwt!(params);
-      // התחברות חדשה (user קיים) נושאת את הגרסה העדכנית. בכל קריאה אחרת בודקים מול המסד: אחרי איפוס סיסמה הגרסה עלתה,
-      // ו-null מוחק את עוגיית ה-Session (Auth.js). לא נבדק ב-middleware (Edge, בלי מסד); הרשאות נאכפות ב-Node.
-      if (!params.user && refreshed?.id && (await isSessionRevoked(prisma, refreshed.id as string, refreshed.sv as number | undefined))) return null;
+      // התחברות חדשה (user קיים) נושאת את הגרסה והנתונים העדכניים. בכל קריאה אחרת בודקים מול המסד: אחרי החלפת/איפוס סיסמה, חסימה או שינוי תפקיד
+      // הגרסה עלתה, ו-null מוחק את עוגיית ה-Session (Auth.js). אחרת role/status/mustChangePassword מתרעננים מהמסד ולא נשארים ישנים ב-JWT.
+      // לא נבדק ב-middleware (Edge, בלי מסד); ההרשאות נאכפות ב-Node (requireAdmin ושאר השערים קוראים מהמסד).
+      if (!params.user && refreshed?.id) {
+        const check = await checkSession(prisma, refreshed.id as string, refreshed.sv as number | undefined);
+        if (check.state === "revoked") return null;
+        if (check.state === "ok") {
+          refreshed.role = check.claims.role;
+          refreshed.status = check.claims.status;
+          refreshed.mustChangePassword = check.claims.mustChangePassword;
+        }
+      }
       return refreshed;
     },
   },

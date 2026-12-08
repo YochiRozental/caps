@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireActiveUser } from "@/lib/require-user";
 import { prisma } from "@/lib/prisma";
 import { finalizePayment } from "@/lib/payments/booking-payment";
 import { errorResponse, getFlowProvider, notFound } from "@/lib/payments/flow";
@@ -12,13 +12,13 @@ import { VERIFY_UNAVAILABLE_CODE, VERIFY_UNAVAILABLE_MESSAGE, isTransientVerifyF
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const provider = getFlowProvider();
   if (!provider) return notFound();
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
+  const authed = await requireActiveUser();
+  if ("response" in authed) return authed.response;
 
   const { id } = await params;
   const payment = await prisma.payment.findUnique({ where: { id }, select: { userId: true } });
-  const isAdmin = session.user.role === "ADMIN";
-  if (!payment || (!isAdmin && payment.userId !== session.user.id)) return notFound();
+  const isAdmin = authed.user.role === "ADMIN";
+  if (!payment || (!isAdmin && payment.userId !== authed.user.id)) return notFound();
 
   try {
     const result = await finalizePayment({ paymentId: id, provider });

@@ -1,20 +1,18 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireActiveUser } from "@/lib/require-user";
 import { cancelAppointment, BookingError } from "@/lib/booking";
 
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
-  }
+  const authed = await requireActiveUser();
+  if ("response" in authed) return authed.response;
 
   const { id } = await params;
 
   try {
-    const appointment = await cancelAppointment(id, session.user);
+    const appointment = await cancelAppointment(id, authed.user);
     return NextResponse.json(appointment);
   } catch (err) {
     if (err instanceof BookingError) {

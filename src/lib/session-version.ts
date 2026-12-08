@@ -1,16 +1,40 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 
 /**
- * האם ה-Session (JWT) בוטל. הגרסה מוטמעת ב-JWT בהתחברות (token.sv) ומושווית לגרסה במסד; איפוס סיסמה מעלה אותה.
+ * מצב החשבון העדכני מהמסד, לצורך אימות Session (JWT) בכל קריאה בצד השרת (Node).
+ * הגרסה (sessionVersion) מוטמעת ב-JWT בהתחברות (token.sv) ומושווית לגרסה במסד: איפוס/החלפת סיסמה, שינוי תפקיד וחסימה מעלים אותה,
+ * ולכן כל ה-Sessions הקיימים של המשתמש מתבטלים. בנוסף, role/status/mustChangePassword מתרעננים מהמסד בכל קריאה, כך שגם בלי
+ * העלאת גרסה (למשל אישור מנהל) ה-Session משקף את המצב האמיתי ולא את המצב בזמן ההתחברות.
  * טוקנים שהונפקו לפני הוספת העמודה אינם נושאים גרסה ונחשבים 0, כמו ברירת המחדל במסד, ולכן אינם מתנתקים בפריסה.
- * משתמש שנמחק = מבוטל. תקלת מסד רגעית = לא מבוטל (לא מנתקים את כולם; כל פעולה אמיתית ממילא תיכשל בלי מסד).
+ * משתמש שנמחק = מבוטל. תקלת מסד רגעית = "unknown" (לא מנתקים את כולם; כל פעולה אמיתית ממילא תיכשל בלי מסד, והנתיבים הרגישים קוראים מהמסד בעצמם).
  */
-export async function isSessionRevoked(db: Pick<PrismaClient, "user">, userId: string, tokenVersion: number | undefined): Promise<boolean> {
+export type SessionClaims = {
+  role: "CLIENT" | "ADMIN";
+  status: "PENDING" | "APPROVED" | "BLOCKED";
+  mustChangePassword: boolean;
+};
+
+export type SessionCheck = { state: "revoked" } | { state: "unknown" } | { state: "ok"; claims: SessionClaims };
+
+export async function checkSession(
+  db: Pick<PrismaClient, "user">,
+  userId: string,
+  tokenVersion: number | undefined,
+): Promise<SessionCheck> {
   try {
-    const current = await db.user.findUnique({ where: { id: userId }, select: { sessionVersion: true } });
-    return !current || (tokenVersion ?? 0) !== current.sessionVersion;
+    const current = await db.user.findUnique({
+      where: { id: userId },
+      select: { sessionVersion: true, role: true, status: true, mustChangePassword: true },
+    });
+    if (!current || (tokenVersion ?? 0) !== current.sessionVersion) return { state: "revoked" };
+    return { state: "ok", claims: { role: current.role, status: current.status, mustChangePassword: current.mustChangePassword } };
   } catch (error) {
-    console.error("[auth] session version check failed:", error instanceof Error ? error.name : "unknown");
-    return false;
+    console.error("[auth] session check failed:", error instanceof Error ? error.name : "unknown");
+    return { state: "unknown" };
   }
+}
+
+/** האם ה-Session בוטל (תאימות לאחור לקוראים קיימים) */
+export async function isSessionRevoked(db: Pick<PrismaClient, "user">, userId: string, tokenVersion: number | undefined): Promise<boolean> {
+  return (await checkSession(db, userId, tokenVersion)).state === "revoked";
 }

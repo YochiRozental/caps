@@ -44,7 +44,7 @@ function LoginForm() {
       return;
     }
 
-    router.push(callbackUrl);
+    router.push(safeInternalPath(callbackUrl, "/booking"));
     router.refresh();
   }
 

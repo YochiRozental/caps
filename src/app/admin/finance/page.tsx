@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { assertAdminPage } from "@/lib/require-admin";
 import { PageHeader } from "@/components/ui";
 import { FinanceAdmin } from "@/components/finance/finance-admin";
 import { getFinanceProvider } from "@/lib/finance/gate";
@@ -9,6 +10,7 @@ import { listShiftWindows } from "@/lib/shifts/windows-db";
 export const dynamic = "force-dynamic";
 
 export default async function AdminFinancePage() {
+  await assertAdminPage();
   if (!getFinanceProvider()) notFound();
   const windows = await listShiftWindows();
   return (

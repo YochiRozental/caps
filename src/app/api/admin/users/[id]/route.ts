@@ -49,11 +49,18 @@ export async function PATCH(
 
   // שינוי סטטוס שנוגע בחסימה (כניסה ל-BLOCKED או יציאה ממנה) נרשם ביומן הביקורת הכספי באותה טרנזקציה, בדיוק כמו בחסימה
   // דרך הניהול הכספי. אין כתיבה כשהסטטוס לא השתנה בפועל, ולכן שליחה חוזרת של אותה בקשה לא יוצרת רשומה כפולה
+  // שינוי תפקיד או כניסה לחסימה מבטלים מיד את כל ה-Sessions הקיימים של המשתמש (sessionVersion). אישור/שינוי מגדר אינם מנתקים
+  const revokeSessions = (role !== undefined && role !== existing.role) || (status === "BLOCKED" && existing.status !== "BLOCKED");
   const blockChange = status !== undefined && status !== existing.status && (status === "BLOCKED" || existing.status === "BLOCKED");
   const user = await prisma.$transaction(async (tx) => {
     const updated = await tx.user.update({
       where: { id },
-      data: { ...(role !== undefined && { role }), ...(status !== undefined && { status }), ...(gender !== undefined && { gender }) },
+      data: {
+        ...(role !== undefined && { role }),
+        ...(status !== undefined && { status }),
+        ...(gender !== undefined && { gender }),
+        ...(revokeSessions && { sessionVersion: { increment: 1 } }),
+      },
       select: { id: true, name: true, email: true, phone: true, role: true, status: true, gender: true },
     });
     if (blockChange) {
