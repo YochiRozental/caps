@@ -19,7 +19,7 @@ import type { Filter } from "@/lib/table-filters";
 import { hashPassword } from "@/lib/password";
 import { unverifiedNewUserWhere } from "@/lib/unverified-signup";
 import { approvalGenderError } from "@/lib/profile";
-import { newPasswordSchema } from "@/lib/password-policy";
+import { newPasswordSchema, passwordPolicyError } from "@/lib/password-policy";
 import {
   findIdentityConflict,
   normalizeIdNumber,
@@ -76,6 +76,11 @@ export async function POST(request: Request) {
     role,
     status,
   } = parsed.data;
+  // סיסמה שמוגדרת למנהל חדש כפופה למדיניות המחמירה (ללקוח: המינימום המוקל שכבר נבדק בסכמה)
+  if (password && role === "ADMIN") {
+    const strict = passwordPolicyError(password, { email: email ?? null, role: "ADMIN" });
+    if (strict) return NextResponse.json({ error: strict }, { status: 400 });
+  }
   // יצירה כמאושר היא אישור: חובה לבחור מגדר (בלי ברירת מחדל)
   if (status === "APPROVED") {
     const genderError = approvalGenderError({ role, incomingGender: gender });

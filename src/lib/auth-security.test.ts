@@ -278,6 +278,37 @@ describe("אבטחת אימות מול מסד נתונים", { skip: !testUrl &&
     });
   });
 
+  describe("מדיניות סיסמה לפי תפקיד באיפוס", () => {
+    const resetFor = async (role: "CLIENT" | "ADMIN", password: string) => {
+      const email = `${role.toLowerCase()}@example.com`;
+      await prisma.user.create({ data: { name: "x", email, role, status: "APPROVED", passwordHash: await pw.hashPassword("Old-Password-123"), emailVerifiedAt: T0 } });
+      const mail = await pr.createPasswordReset(prisma, email, "http://x.test");
+      assert.ok(mail);
+      const token = new URL(mail.link).searchParams.get("token") ?? mail.link.split("token=")[1];
+      return { email, result: await pr.confirmPasswordReset(prisma, token!, password) };
+    };
+
+    test("לקוח: סיסמה בת 6 ספרות מתקבלת באיפוס, ונפוצה (123456) נדחית", async () => {
+      assert.equal((await resetFor("CLIENT", "482915")).result.ok, true);
+      await prisma.user.deleteMany({});
+      await prisma.pinThrottle.deleteMany({});
+      const bad = await resetFor("CLIENT", "123456");
+      assert.equal(bad.result.ok, false);
+    });
+
+    test("מנהל: 6 ספרות נדחית באיפוס, והסיסמה הקיימת לא משתנה", async () => {
+      const r = await resetFor("ADMIN", "482915");
+      assert.equal(r.result.ok, false);
+      const u = await prisma.user.findUniqueOrThrow({ where: { email: r.email } });
+      assert.equal(await pw.verifyPassword("Old-Password-123", u.passwordHash), true);
+    });
+
+    test("משתמש קיים עם סיסמה קצרה ישנה ממשיך להתחבר (המדיניות חלה רק על סיסמה חדשה)", async () => {
+      const u = await prisma.user.create({ data: { name: "x", email: "old@example.com", status: "APPROVED", passwordHash: await pw.hashPassword("abc12") } });
+      assert.equal(await pw.verifyPassword("abc12", u.passwordHash), true);
+    });
+  });
+
   describe("הגבלות קצב התחברות", () => {
     test("ניסיונות כושלים מאותו IP נועלים רק את הזוג (אימייל+IP), לא את בעל החשבון מ-IP אחר", async () => {
       for (let i = 0; i < lt.LOGIN_LIMITS.pair.max; i++) await lt.recordLoginFailure(prisma, "v@example.com", "6.6.6.6", at(i));

@@ -22,6 +22,25 @@ test("מדיניות סיסמאות: אורך מינימלי, חסימת סיס�
   assert.equal(passwordPolicyError("correct horse battery"), null);
 });
 
+test("מדיניות סיסמאות ללקוח: מינימום 6 (גם 6 ספרות), בלי תקרה נמוכה, ועדיין חוסמת נפוצות; מנהל נשאר מחמיר", () => {
+  const client = { role: "CLIENT" as const };
+  assert.equal(passwordPolicyError("482915", client), null, "6 ספרות");
+  assert.equal(passwordPolicyError("ab4k9z", client), null);
+  assert.equal(passwordPolicyError("x".repeat(100) + "7", client), null, "ארוכה מתקבלת");
+  assert.ok(passwordPolicyError("48291", client), "5 תווים");
+  assert.ok(passwordPolicyError("123456", client), "נפוצה");
+  assert.ok(passwordPolicyError("111111", client), "תו חוזר");
+  assert.ok(passwordPolicyError("234567", client), "רצף");
+  assert.ok(passwordPolicyError("qwerty", client), "נפוצה");
+  assert.ok(passwordPolicyError("password", client));
+  assert.ok(passwordPolicyError("x".repeat(129) + "y", client));
+  assert.ok(passwordPolicyError("dana12", { ...client, email: "dana12@example.com" }), "זהה לשם המשתמש באימייל");
+  // מנהל (או הקשר ללא תפקיד): ללא שינוי, מינימום 10
+  assert.ok(passwordPolicyError("482915", { role: "ADMIN" }));
+  assert.ok(passwordPolicyError("482915"));
+  assert.equal(passwordPolicyError("correct horse battery", { role: "ADMIN" }), null);
+});
+
 test("הצהרת 18+ בהשלמת פרטים: חובה רק כשאין הצהרה מתועדת, ואינה נדרסת", () => {
   const now = new Date("2026-11-29T10:00:00Z");
   assert.deepEqual(adultDeclarationUpdate({ adultDeclaredAt: null }, undefined, now), { ok: false, error: "יש לאשר שאני בן/בת 18 ומעלה" });

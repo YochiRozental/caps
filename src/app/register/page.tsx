@@ -182,13 +182,13 @@ function RegisterForm() {
           <PasswordInput
             id="reg-password"
             required
-            minLength={10}
+            minLength={6}
             autoComplete="new-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             className="field"
           />
-          <p className="text-xs text-stone-400 mt-1.5">לפחות 10 תווים (אפשר משפט קצר שקל לזכור)</p>
+          <p className="text-xs text-stone-400 mt-1.5">לפחות 6 תווים (סיסמה ארוכה יותר בטוחה יותר)</p>
         </div>
 
         <label className="flex items-start gap-2 text-sm text-stone-700">

@@ -50,7 +50,7 @@ export async function POST(request: Request) {
 
   const { firstName, lastName, email, phone, idNumber, password } = parsed.data;
   const normalizedEmail = normalizeEmail(email);
-  const policyError = passwordPolicyError(password, { email: normalizedEmail });
+  const policyError = passwordPolicyError(password, { email: normalizedEmail, role: "CLIENT" });
   if (policyError) return NextResponse.json({ error: policyError }, { status: 400 });
 
   // בלי ספק מייל אין דרך לשלוח קוד: כשל מפורש לפני יצירת חשבון (לא משאירים חשבון תקוע)
