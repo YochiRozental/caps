@@ -57,6 +57,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # בדיקת חולשות בתלויות הפרודקשן (כולל תלויות עקיפות): נכשל על חומרה High ומעלה. ללא --force; תיקון ידני ומאומת מול הודעות האבטחה
+      - name: Dependency vulnerability audit (production deps, high+)
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Create isolated per-suite test databases (ephemeral container only)
         run: |
           set -e
