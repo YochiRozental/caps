@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { unverifiedNewUserWhere } from "@/lib/unverified-signup";
 import { assertAdminPage } from "@/lib/require-admin";
 import { ROOM_LABELS } from "@/lib/rooms";
 import { ensureRooms } from "@/lib/rooms-db";
@@ -37,7 +38,7 @@ export default async function AdminDashboardPage() {
         include: { room: true, user: { select: { name: true, phone: true } } },
         orderBy: { startTime: "asc" },
       }),
-      prisma.user.count(),
+      prisma.user.count({ where: { NOT: unverifiedNewUserWhere } }),
       prisma.appointment.count({
         where: { status: "CONFIRMED", startTime: { gte: now } },
       }),

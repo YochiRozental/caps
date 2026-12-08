@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { sendApprovalNotification } from "@/lib/notifications";
 import { writeAudit } from "@/lib/finance/audit";
 import { approvalGenderError } from "@/lib/profile";
+import { isUnverifiedNewUser } from "@/lib/unverified-signup";
 
 export async function PATCH(
   request: Request,
@@ -37,9 +38,16 @@ export async function PATCH(
 
   const existing = await prisma.user.findUnique({
     where: { id },
-    select: { status: true, name: true, email: true, phone: true, role: true, gender: true },
+    select: { status: true, name: true, email: true, phone: true, role: true, gender: true, emailVerifiedAt: true, signupPending: true, passwordHash: true, createdAt: true, _count: { select: { oauthAccounts: true } } },
   });
   if (!existing) return NextResponse.json({ error: "משתמש לא נמצא" }, { status: 404 });
+
+  // משתמש חדש שלא אימת את כתובת המייל אינו ניתן לאישור, גם אם הבקשה הגיעה שלא דרך הממשק (עוקף-ממשק)
+  if (status === "APPROVED" && existing.status !== "APPROVED") {
+    if (isUnverifiedNewUser({ ...existing, hasGoogleAccount: (existing._count?.oauthAccounts ?? 0) > 0 })) {
+      return NextResponse.json({ error: "לא ניתן לאשר משתמש שטרם אימת את כתובת המייל" }, { status: 409 });
+    }
+  }
 
   // אישור (כולל ביטול חסימה) מחייב מגדר מוגדר, גם אם הבקשה הגיעה שלא דרך הממשק
   if (status === "APPROVED" && existing.status !== "APPROVED") {

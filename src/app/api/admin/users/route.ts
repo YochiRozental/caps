@@ -17,6 +17,7 @@ import {
 } from "@/lib/table-filters-server";
 import type { Filter } from "@/lib/table-filters";
 import { hashPassword } from "@/lib/password";
+import { unverifiedNewUserWhere } from "@/lib/unverified-signup";
 import { approvalGenderError } from "@/lib/profile";
 import { newPasswordSchema } from "@/lib/password-policy";
 import {
@@ -207,10 +208,12 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const query = parseListQuery(searchParams);
-  const where = (await buildWhere(query, {
+  const filtered = (await buildWhere(query, {
     searchPaths: USER_SEARCH_PATHS,
     fields: USER_FILTER_FIELDS,
   })) as Prisma.UserWhereInput;
+  // הרשמה שכתובת המייל שלה טרם אומתה אינה מוצגת (ואינה נספרת): היא עדיין לא ממתינה לאישור מנהל
+  const where: Prisma.UserWhereInput = { AND: [filtered, { NOT: unverifiedNewUserWhere }] };
 
   const select = {
     id: true,
