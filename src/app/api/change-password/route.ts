@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "הסיסמה הנוכחית שגויה" }, { status: 400 });
   }
   if (user.email) await recordLoginSuccess(prisma, user.email, ip);
-  const policyError = passwordPolicyError(newPassword, { email: user.email });
+  const policyError = passwordPolicyError(newPassword, { email: user.email, role: user.role });
   if (policyError) return NextResponse.json({ error: policyError }, { status: 400 });
   if (currentPassword === newPassword) {
     return NextResponse.json({ error: "הסיסמה החדשה חייבת להיות שונה מהזמנית" }, { status: 400 });

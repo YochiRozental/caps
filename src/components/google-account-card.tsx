@@ -72,7 +72,7 @@ export function GoogleAccountCard({ linked, hasPassword, googleEnabled }: { link
         <form onSubmit={setNewPassword} className="mt-4 space-y-3 border-t border-stone-100 pt-4">
           <p className="text-sm text-stone-500">אין לחשבון סיסמה. הגדרת סיסמה תאפשר גם התחברות רגילה ופעולות הדורשות אימות סיסמה.</p>
           <label htmlFor="google-set-password" className="field-label">סיסמה חדשה</label>
-          <PasswordInput id="google-set-password" required minLength={10} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="field" />
+          <PasswordInput id="google-set-password" required minLength={6} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="field" />
           <button type="submit" disabled={loading} className="btn btn-primary btn-sm">הגדרת סיסמה</button>
         </form>
       )}

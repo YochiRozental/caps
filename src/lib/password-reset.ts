@@ -113,13 +113,13 @@ export async function confirmPasswordReset(
   const invalid = { ok: false, error: "invalid_token", message: INVALID_TOKEN_MESSAGE } as const;
   const record = await db.passwordResetToken.findUnique({
     where: { tokenHash: hashResetToken(token) },
-    include: { user: { select: { id: true, name: true, email: true, status: true, emailVerifiedAt: true } } },
+    include: { user: { select: { id: true, name: true, email: true, status: true, role: true, emailVerifiedAt: true } } },
   });
   if (!record || record.usedAt || record.expiresAt.getTime() <= now.getTime()) return invalid;
   const { user } = record;
   if (!user.email || user.status === "BLOCKED") return invalid;
 
-  const policyError = passwordPolicyError(newPassword, { email: user.email });
+  const policyError = passwordPolicyError(newPassword, { email: user.email, role: user.role });
   if (policyError) return { ok: false, error: "policy", message: policyError };
 
   const passwordHash = await hashPassword(newPassword);
