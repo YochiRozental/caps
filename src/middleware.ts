@@ -13,6 +13,7 @@ const isAuthHandledPath = (pathname: string) => AUTH_HANDLED_PATHS.some((re) => 
 
 // חתימה מפורשת עם שני פרמטרים (ולא פרמטר יחיד), כדי לאלץ TypeScript לבחור את ה-overload של middleware
 // (NextAuthMiddleware) ולא את זה של Route Handler - כדי שאפשר יהיה לקרוא לפונקציה הזו עם NextFetchEvent למטה
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- הפרמטר השני נדרש לבחירת ה-overload
 const authMiddleware = auth((req: NextAuthRequest, _event: NextFetchEvent) => {
   const { pathname } = req.nextUrl;
   const isLoggedIn = !!req.auth;
