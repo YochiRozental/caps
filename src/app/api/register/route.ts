@@ -12,6 +12,7 @@ import { discardPendingRegistration, createPendingRegistration } from "@/lib/reg
 import { sendVerificationCode } from "@/lib/email-verification-flow";
 import { normalizeEmail, verifyEmailSubject, verifyIpSubject } from "@/lib/email-verification";
 import { isEmailConfigured } from "@/lib/email";
+import { isIndexableSite } from "@/lib/site";
 import { sendRegistrationAttemptNotice } from "@/lib/notifications";
 
 // כל שדות ההרשמה הם שדות חובה. פרטי אשראי אינם חלק מההרשמה — יוזנו בהשלמת פרטים להזמנה.
@@ -100,6 +101,10 @@ export async function POST(request: Request) {
     const sent = await sendVerificationCode(prisma, { userId: result.userId, email: normalizedEmail, ip });
     if (sent.outcome !== "sent") {
       await discardPendingRegistration(prisma, result.userId);
+      // בסביבות בדיקה בלבד (לא Production): הסבר מפורש כשהנמען אינו ברשימת ההיתרים. ב-Production הכשל הזה אינו אפשרי
+      if (sent.outcome === "send_failed" && sent.reason === "recipient_not_allowed" && !isIndexableSite()) {
+        return NextResponse.json({ error: "סביבת בדיקות: אפשר לשלוח מיילים רק לכתובות שברשימת ההיתרים (EMAIL_STAGING_ALLOWLIST) ול-info@caps.co.il." }, { status: 503 });
+      }
       return NextResponse.json({ error: "לא הצלחנו לשלוח את קוד האימות. נא לנסות שוב בעוד מספר דקות." }, { status: 503 });
     }
     return NextResponse.json(GENERIC_OK, { status: 201 });
