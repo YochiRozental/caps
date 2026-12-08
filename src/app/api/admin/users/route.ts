@@ -2,6 +2,7 @@ import { randomInt } from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/require-admin";
+import { writeAudit } from "@/lib/finance/audit";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -112,7 +113,8 @@ export async function POST(request: Request) {
   const passwordHash = await hashPassword(temporaryPassword);
 
   try {
-    const user = await prisma.user.create({
+    const user = await prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({
       data: {
         name: `${firstName} ${lastName}`,
         firstName,
@@ -127,6 +129,9 @@ export async function POST(request: Request) {
         status,
       },
       select: { id: true, name: true, email: true },
+    });
+    await writeAudit(tx, { action: "USER_CREATED", adminId: session.user.id, userId: created.id, entityType: "User", entityId: created.id, outcome: "ok", reason: "admin_users_screen", after: { role, status } });
+    return created;
     });
     return NextResponse.json({ ...user, temporaryPassword }, { status: 201 });
   } catch (error) {

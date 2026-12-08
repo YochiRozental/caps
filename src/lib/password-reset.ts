@@ -80,9 +80,10 @@ export async function createPasswordReset(
 
   const user = await db.user.findUnique({
     where: { email: normalized },
-    select: { id: true, name: true, email: true, status: true },
+    select: { id: true, name: true, email: true, status: true, signupPending: true },
   });
-  if (!user?.email || user.status === "BLOCKED") return null;
+  // הרשמה שטרם אומתה אינה מקבלת מייל איפוס: מי שאינו בעל הכתובת לא יכול להשתמש בה כדי להציף או למצות את התקרה הכללית (הבעלים נרשם מחדש)
+  if (!user?.email || user.status === "BLOCKED" || user.signupPending) return null;
   // התקרה הכללית נצרכת רק כשמייל באמת עומד להישלח (ראו RESET_LIMITS)
   if (!(await consumeWindowedQuota(db, { scope: "RESET_ALL", subject: "*", ...RESET_LIMITS.global, now }))) return null;
 
@@ -112,7 +113,7 @@ export async function confirmPasswordReset(
   const invalid = { ok: false, error: "invalid_token", message: INVALID_TOKEN_MESSAGE } as const;
   const record = await db.passwordResetToken.findUnique({
     where: { tokenHash: hashResetToken(token) },
-    include: { user: { select: { id: true, name: true, email: true, status: true } } },
+    include: { user: { select: { id: true, name: true, email: true, status: true, emailVerifiedAt: true } } },
   });
   if (!record || record.usedAt || record.expiresAt.getTime() <= now.getTime()) return invalid;
   const { user } = record;
@@ -129,7 +130,11 @@ export async function confirmPasswordReset(
       data: { usedAt: now },
     });
     if (claim.count !== 1) return false;
-    await tx.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } } });
+    // הצלחה = הוכחת בעלות על התיבה: מאמתת גם את הכתובת (אם טרם אומתה) ומסירה "הרשמה ממתינה" (הסיסמה שהוגדרה בהרשמה הוחלפה כעת)
+    await tx.user.update({
+      where: { id: user.id },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 }, signupPending: false, ...(user.emailVerifiedAt ? {} : { emailVerifiedAt: now }) },
+    });
     await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
     return true;
   });

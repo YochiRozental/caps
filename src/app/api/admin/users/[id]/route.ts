@@ -63,6 +63,23 @@ export async function PATCH(
       },
       select: { id: true, name: true, email: true, phone: true, role: true, status: true, gender: true },
     });
+    // פעולות ניהול רגישות נרשמות ביומן הביקורת (נוספות בלבד), באותה טרנזקציה. בלי סיסמאות, טוקנים או פרטי קשר
+    if (role !== undefined && role !== existing.role) {
+      await writeAudit(tx, {
+        action: "USER_ROLE_CHANGED",
+        adminId: session.user.id,
+        userId: id,
+        entityType: "User",
+        entityId: id,
+        outcome: "ok",
+        reason: "admin_users_screen",
+        before: { role: existing.role },
+        after: { role, sessionsRevoked: true },
+      });
+    }
+    if (status === "APPROVED" && existing.status !== "APPROVED" && existing.status !== "BLOCKED") {
+      await writeAudit(tx, { action: "USER_APPROVED", adminId: session.user.id, userId: id, entityType: "User", entityId: id, outcome: "ok", reason: "admin_users_screen", before: { status: existing.status }, after: { status } });
+    }
     if (blockChange) {
       await writeAudit(tx, {
         action: status === "BLOCKED" ? "CUSTOMER_BLOCKED" : "CUSTOMER_UNBLOCKED",
@@ -106,7 +123,11 @@ export async function DELETE(
   const existing = await prisma.user.findUnique({ where: { id }, select: { id: true } });
   if (!existing) return NextResponse.json({ error: "משתמש לא נמצא" }, { status: 404 });
 
-  await prisma.user.delete({ where: { id } });
+  const before = await prisma.user.findUnique({ where: { id }, select: { role: true, status: true } });
+  await prisma.$transaction(async (tx) => {
+    await tx.user.delete({ where: { id } });
+    await writeAudit(tx, { action: "USER_DELETED", adminId: session.user.id, userId: id, entityType: "User", entityId: id, outcome: "ok", reason: "admin_users_screen", before: before ? { role: before.role, status: before.status } : null });
+  });
 
   return NextResponse.json({ ok: true });
 }
