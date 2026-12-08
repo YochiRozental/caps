@@ -108,9 +108,11 @@ export function approvalGenderError(input: { role: string; existingGender?: stri
 /** בודק שפלאפון / ת"ז אינם שייכים למשתמש אחר. מחזיר הודעת שגיאה או null */
 export async function findIdentityConflict(
   { phone, idNumber }: { phone?: string; idNumber?: string },
-  excludeUserId?: string
+  excludeUserId?: string,
+  /** הרשמה עצמית שטרם אומתה אינה נחשבת תפוסה (היא נמחקת כשהפרטים נשמרים), כדי שאי אפשר יהיה לתפוס מראש פרטים של אדם אחר */
+  options: { ignorePending?: boolean } = {}
 ): Promise<string | null> {
-  const notSelf = excludeUserId ? { id: { not: excludeUserId } } : {};
+  const notSelf = { ...(excludeUserId ? { id: { not: excludeUserId } } : {}), ...(options.ignorePending ? { signupPending: false } : {}) };
 
   if (phone) {
     const phoneTaken = await prisma.user.findFirst({

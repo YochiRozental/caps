@@ -39,7 +39,10 @@ test("כתובת הלקוח: מעדיפים כותרות Cloudflare על פני 
   const h = (o: Record<string, string>) => new Headers(o);
   assert.equal(clientIp(h({ "cf-connecting-ip": "1.1.1.1", "x-forwarded-for": "9.9.9.9, 2.2.2.2" })), "1.1.1.1");
   assert.equal(clientIp(h({ "true-client-ip": "3.3.3.3", "x-forwarded-for": "9.9.9.9" })), "3.3.3.3");
-  assert.equal(clientIp(h({ "x-forwarded-for": "9.9.9.9, 2.2.2.2" })), "9.9.9.9");
+  // נפילה לאחור: הערך הימני (שהוסף ע"י הפרוקסי), לא השמאלי שהלקוח יכול לזייף
+  assert.equal(clientIp(h({ "x-forwarded-for": "9.9.9.9, 2.2.2.2" })), "2.2.2.2");
+  assert.equal(clientIp(h({ "cf-connecting-ip": "not-an-ip", "x-forwarded-for": "1.1.1.1" })), "1.1.1.1");
+  assert.equal(clientIp(h({ "cf-connecting-ip": "evil\"; DROP", "x-forwarded-for": "garbage" })), "unknown");
   assert.equal(clientIp(h({})), "unknown");
 });
 

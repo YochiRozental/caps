@@ -87,6 +87,11 @@ model User {
   mustChangePassword Boolean   @default(false)
   /// גרסת ה-Session: נבדקת בכל קריאת Session ומוטמעת ב-JWT בהתחברות. העלאתה (למשל באיפוס סיסמה) מבטלת את כל ה-Sessions הקיימים
   sessionVersion Int           @default(0)
+  /// מועד הוכחת בעלות על כתובת המייל (קוד אימות, או Google מהימן). null = לא הוכח. נפרד לחלוטין מאישור המנהל (status)
+  emailVerifiedAt DateTime?
+  /// הרשמה עצמית שטרם אומתה (נוצרה בהרשמה רגילה). רק רשומות כאלה ניתנות לדריסה/מחיקה בהרשמה חוזרת לאותה כתובת. משתמש ותיק (ללא אימות) אינו כזה
+  signupPending Boolean        @default(false)
+  emailVerifications EmailVerification[]
   role        Role          @default(CLIENT)
   status       UserStatus    @default(PENDING)
   appointments Appointment[]
@@ -989,6 +994,24 @@ model OAuthAccount {
 
   @@unique([provider, providerAccountId])
   @@unique([userId, provider])
+}
+
+/// אתגר אימות כתובת מייל: קוד בן 6 ספרות. נשמר רק HMAC (עם סוד שרת) של הקוד, מקושר ל-id ולכתובת. תוקף קצר, מספר ניסיונות מוגבל, חד-פעמי.
+/// קוד חדש מבטל את הקודמים (invalidatedAt). email = הכתובת שאומתת (בהרשמה: כתובת המשתמש; בשינוי כתובת: הכתובת החדשה)
+model EmailVerification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email     String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  invalidatedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([email])
 }
 
 /// טוקן לאיפוס סיסמה ("שכחתי סיסמה"). נשמר רק hash (SHA-256) של הטוקן; הטוקן עצמו נשלח במייל ואינו נשמר.

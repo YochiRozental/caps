@@ -5,6 +5,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
+import { EmailVerificationStep } from "@/components/email-verification-step";
 import { Alert, AuthShell } from "@/components/ui";
 import { GoogleButton } from "@/components/google-button";
 import { googleErrorMessage } from "@/lib/google-errors";
@@ -23,6 +24,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -38,6 +40,17 @@ function LoginForm() {
       redirectTo: safeInternalPath(callbackUrl, "/booking"),
     });
 
+    // סיסמה נכונה אבל המייל טרם אומת: נשלח קוד, ועוברים למסך האימות באותו דף
+    if (result?.code === "email_not_verified") {
+      setVerifyEmail(email.trim());
+      setLoading(false);
+      return;
+    }
+    if (result?.code === "too_many_attempts") {
+      setError("בוצעו ניסיונות רבים מדי. נא להמתין מספר דקות ולנסות שוב, או לאפס את הסיסמה.");
+      setLoading(false);
+      return;
+    }
     if (result?.error) {
       setError("אימייל או סיסמה שגויים");
       setLoading(false);
@@ -46,6 +59,32 @@ function LoginForm() {
 
     router.push(safeInternalPath(callbackUrl, "/booking"));
     router.refresh();
+  }
+
+  if (verifyEmail) {
+    return (
+      <AuthShell title="אימות כתובת המייל" subtitle="לפני הכניסה יש לאמת את כתובת המייל (פעם אחת בלבד).">
+        <EmailVerificationStep
+          email={verifyEmail}
+          password={password}
+          intro="לחשבון שלך טרם אומתה כתובת המייל."
+          onEmailChanged={(next) => {
+            setVerifyEmail(next);
+          }}
+          onVerified={async () => {
+            // אחרי שינוי כתובת הכתובת החדשה היא זו שמתחברים איתה
+            const r = await signIn("credentials", { email: verifyEmail, password, redirect: false, redirectTo: safeInternalPath(callbackUrl, "/booking") });
+            if (r?.error) {
+              setVerifyEmail(null);
+              setError("האימות הושלם. יש להתחבר שוב.");
+              return;
+            }
+            router.push(safeInternalPath(callbackUrl, "/booking"));
+            router.refresh();
+          }}
+        />
+      </AuthShell>
+    );
   }
 
   return (

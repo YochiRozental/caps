@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import type { PaymentProvider } from "@/lib/payments/provider";
@@ -23,6 +24,7 @@ export async function requireClient(): Promise<Auth<{ id: string }>> {
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, status: true, mustChangePassword: true } });
   if (!user) return { response: NextResponse.json({ error: "יש להתחבר" }, { status: 401 }) };
   if (user.status === "BLOCKED") return { response: NextResponse.json({ error: "החשבון חסום" }, { status: 403 }) };
+  if (session.user.emailConfirmed === false) return { response: NextResponse.json(EMAIL_NOT_VERIFIED_BODY, { status: 403 }) };
   if (user.role !== "CLIENT") return { response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }) };
   if (user.mustChangePassword) return { response: NextResponse.json({ error: "יש להחליף סיסמה זמנית קודם" }, { status: 403 }) };
   return { user: { id: user.id } };

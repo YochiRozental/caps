@@ -25,3 +25,19 @@ export async function consumeWindowedQuota(
     return true;
   });
 }
+
+/** קריאה בלבד: האם התקרה בחלון הנוכחי כבר מוצתה (בלי לצרוך). לשימוש כשסופרים רק כשלונות */
+export async function isWindowedQuotaExhausted(
+  db: PrismaClient,
+  params: { scope: string; subject: string; max: number; windowMs: number; now?: Date },
+): Promise<boolean> {
+  const { scope, subject, max, windowMs, now = new Date() } = params;
+  const row = await db.pinThrottle.findUnique({ where: { scope_subject: { scope, subject } } });
+  if (!row?.windowStart) return false;
+  return now.getTime() - row.windowStart.getTime() < windowMs && row.failedCount >= max;
+}
+
+/** איפוס מונה (למשל אחרי התחברות מוצלחת) */
+export async function resetWindowedQuota(db: PrismaClient, scope: string, subject: string) {
+  await db.pinThrottle.deleteMany({ where: { scope, subject } });
+}

@@ -18,6 +18,7 @@ export const authConfig: NextAuthConfig = {
         token.status = (user as { status: "PENDING" | "APPROVED" | "BLOCKED" }).status;
         token.mustChangePassword = (user as { mustChangePassword?: boolean }).mustChangePassword ?? false;
         token.sv = (user as { sessionVersion?: number }).sessionVersion ?? 0;
+        token.ev = (user as { emailConfirmed?: boolean }).emailConfirmed ?? true;
       }
       return token;
     },
@@ -27,6 +28,7 @@ export const authConfig: NextAuthConfig = {
         session.user.role = token.role as "CLIENT" | "ADMIN";
         session.user.status = token.status as "PENDING" | "APPROVED" | "BLOCKED";
         session.user.mustChangePassword = !!token.mustChangePassword;
+        session.user.emailConfirmed = token.ev !== false;
       }
       return session;
     },

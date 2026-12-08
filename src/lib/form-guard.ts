@@ -5,6 +5,8 @@
  * 3. הגבלת קצב לכל כתובת IP ולכל טופס, בחלון זמן נע (בזיכרון התהליך; מתאפס בהפעלה מחדש).
  */
 
+import { clientIp } from "@/lib/client-ip";
+
 export const FORM_MIN_FILL_MS = 3000;
 export const FORM_RATE_LIMIT = { max: 5, windowMs: 10 * 60_000 };
 
@@ -16,9 +18,6 @@ export type FormGuardResult =
 
 const hits = new Map<string, number[]>();
 
-function clientIp(request: Request): string {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
-}
 
 export function checkPublicForm(
   request: Request,
@@ -32,7 +31,7 @@ export function checkPublicForm(
     return { ok: false, bot: false, status: 429, error: "השליחה מהירה מדי. נא להמתין מספר שניות ולנסות שוב." };
   }
 
-  const key = `${input.form}:${clientIp(request)}`;
+  const key = `${input.form}:${clientIp(request.headers)}`;
   const recent = (hits.get(key) ?? []).filter((t) => now - t < FORM_RATE_LIMIT.windowMs);
   if (recent.length >= FORM_RATE_LIMIT.max) {
     hits.set(key, recent);
