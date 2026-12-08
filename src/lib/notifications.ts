@@ -223,7 +223,7 @@ export async function sendVerificationCodeEmail(to: string, name: string, code: 
       codeHtml +
       textToParagraphs("הקוד תקף למשך 10 דקות ולשימוש חד-פעמי. יש להזין אותו במסך האימות באתר.\n\nאם לא ביקשת קוד זה, ניתן להתעלם מהמייל. אל תמסור את הקוד לאיש."),
   });
-  await sendEmail({ to, subject: `${nonProductionSubjectTag()}${subject}`, text, html, idempotencyKey: `evcode-${challengeId}` });
+  return sendEmail({ to, subject: `${nonProductionSubjectTag()}${subject}`, text, html, idempotencyKey: `evcode-${challengeId}` });
 }
 
 /**

@@ -2,7 +2,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { discardChallenge, issueCode } from "@/lib/email-verification";
 import { sendVerificationCodeEmail } from "@/lib/notifications";
 
-export type SendOutcome = { outcome: "sent" | "limited" | "skipped" | "send_failed" } | { outcome: "cooldown"; retryAfterSeconds: number };
+export type SendOutcome = { outcome: "sent" | "limited" | "skipped" } | { outcome: "send_failed"; reason: string } | { outcome: "cooldown"; retryAfterSeconds: number };
 
 const errorCode = (err: unknown) => (err instanceof Error && /^[a-z0-9_]{1,60}$/.test(err.message) ? err.message : err instanceof Error ? err.name : "error");
 
@@ -18,11 +18,13 @@ export async function sendVerificationCode(
   if (issued.status === "cooldown") return { outcome: "cooldown", retryAfterSeconds: issued.retryAfterSeconds };
   if (issued.status !== "sent") return { outcome: issued.status };
   try {
-    await sendVerificationCodeEmail(issued.to, issued.name, issued.code, issued.challengeId);
+    const result = await sendVerificationCodeEmail(issued.to, issued.name, issued.code, issued.challengeId);
+    // מזהה ההודעה אצל הספק בלבד (לא כתובת/קוד): מאפשר לאתר את המייל בלוח הבקרה של הספק כשמשתמש מדווח שלא הגיע
+    console.info(`[email-verification] sent messageId=${result?.messageId ?? "none"} toDomain=${issued.to.split("@")[1] ?? "?"}`);
     return { outcome: "sent" };
   } catch (err) {
     console.error(`[email-verification] send failed: ${errorCode(err)}`);
     await discardChallenge(db, issued.challengeId).catch(() => undefined);
-    return { outcome: "send_failed" };
+    return { outcome: "send_failed", reason: errorCode(err) };
   }
 }
