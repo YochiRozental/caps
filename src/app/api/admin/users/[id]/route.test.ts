@@ -11,7 +11,7 @@ let updates: Record<string, unknown>[];
 mock.module("@/auth", { namedExports: { auth: async () => session } });
 const prismaStub = {
   user: {
-    findUnique: async () => row,
+    findUnique: async ({ where }: { where: { id: string } }) => (where.id === "admin1" ? { role: "ADMIN", status: "APPROVED" } : row),
     update: async ({ data }: { data: Record<string, unknown> }) => {
       updates.push(data);
       return { id: "t1", name: "x", email: null, phone: null, role: row.role, status: data.status ?? row.status, gender: data.gender ?? row.gender };
