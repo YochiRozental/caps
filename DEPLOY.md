@@ -301,3 +301,28 @@ tier ל-Cron). אין ליצור אותם בלי אישור.
 **סגירה (3.12.2026):** הענף `feat/gallery-direct-cloudinary-upload` מוזג ל-`main` (fast-forward ל-`3260697`) ונמחק (מקומי ובשרת). ענף שירות `caps-staging` ב-Render הוחזר ל-`main`; כל שירותי האתר, ה-IVR והקרונים על `main`.
 אחרי הפריסה לא נרשמו שגיאות חדשות בלוגי `caps` (נשארה רק אזהרת SSL של `pg`), הזיכרון יציב סביב 327MB, והקרונים `caps-payment-recovery` ו-`caps-production-payment-recovery` נפרסו מחדש אוטומטית על הקומיט החדש (הבנייה הצליחה) ובריצה הראשונה אחרי הפריסה (14:01) הושלמו בלי שגיאות ("התאוששות הושלמה ... שגיאות 0").
 תמונות בדיקה שמועלות ב-Staging נשמרות רק ב-`clinics-gallery-staging`.
+
+## אימות מייל, הגנות התחברות ותשתית מייל (סבב אבטחה)
+
+### אימות כתובת מייל
+- הרשמה בסיסמה יוצרת חשבון `signupPending` ללא כניסה עד הזנת קוד בן 6 ספרות (תוקף 10 דקות, 5 ניסיונות, שליחה חוזרת אחרי 60 שניות). הקוד נשמר כ-HMAC עם מפתח שנגזר מ-`AUTH_SECRET`; **אסור לשנות `AUTH_SECRET` בזמן שיש קודים פעילים** (הם יפקעו, ללא נזק).
+- התראת מנהל על משתמש חדש נשלחת רק אחרי אימות המייל.
+- לקוחות ותיקים לא סומנו בגורף: יאומתו פעם אחת בהתחברות הבאה. מנהלים פטורים. מתג חירום: `EMAIL_VERIFICATION_ENFORCED=false` מבטל את החובה ללקוחות ותיקים בלבד (לא את חסימת הרשמה שלא אומתה). ברירת מחדל: פעיל.
+- Google נחשב הוכחת בעלות רק ל-gmail.com/googlemail.com או לחשבון Workspace עם `hd` זהה לדומיין הכתובת; אחרת נדרש קוד ב-`/verify-email`.
+- המיגרציה `20261208100000_email_verification` מוסיפה בלבד (עמודות/טבלה), תואמת לקוד הישן.
+
+### זיהוי IP והגבלות קצב
+- הגבלות ההתחברות/הרשמה/אימות/איפוס שמורות ב-DB (`PinThrottle`). ה-IP נלקח מ-`cf-connecting-ip` (Cloudflare מול Render), ואחריו `true-client-ip`/`x-real-ip`, ולבסוף הערך **הימני** ב-`x-forwarded-for`. **לאמת ב-Staging** שהכותרת מגיעה כצפוי לפני Production.
+
+### כותרות אבטחה ו-CSP
+- HSTS (שנה, בלי includeSubDomains), nosniff, Referrer-Policy, X-Frame-Options, Permissions-Policy פעילים. CSP במצב **Report-Only** עם דיווח ל-`/api/csp-report`; מעבר ל-enforce רק אחרי ניטור הדיווחים ב-Staging (Google OAuth, Grow, Cloudinary, גלריה).
+
+### תוכנית DNS ל-DMARC (להצגה בלבד, לא בוצעה; דורשת אישור נפרד)
+1. מצב נוכחי: `_dmarc.caps.co.il` = `v=DMARC1; p=none` ללא `rua`. ה-SPF של השורש כולל רק Google; Resend שולח מ-`mail.caps.co.il` (DKIM ב-`resend._domainkey.mail`, SPF/MX ב-`send.mail`), ולכן מיושר ל-DMARC (relaxed) דרך DKIM של תת-הדומיין.
+2. שלב 1 (ניטור): `v=DMARC1; p=none; rua=mailto:<תיבה ייעודית>; fo=1` למשך 2-4 שבועות; לבדוק שכל המקורות הלגיטימיים (Google Workspace, Resend, Make/אחרים) עוברים SPF או DKIM מיושר.
+3. שלב 2: `p=quarantine; pct=10` ואז 50, 100 לאורך שבועות.
+4. שלב 3: `p=reject` רק אחרי תקופה נקייה. להוסיף `sp=` לפי הצורך.
+5. אין התנגשות בין Workspace ל-Resend: הראשון חותם ב-DKIM של השורש, השני בתת-דומיין נפרד.
+
+### תוכנית MFA למנהלים (לא הופעלה)
+- TOTP (RFC 6238) כגורם שני למשתמשי ADMIN בלבד, עם קודי שחזור חד-פעמיים (מאוחסנים כ-HMAC), סוד TOTP מוצפן במסד (מפתח נפרד מ-`AUTH_SECRET`), נעילה אחרי כשלונות והוספת `mfaVerifiedAt` ל-JWT; פעולות רגישות (שינוי תפקיד/מחיקה/אישור) דורשות MFA טרי. הפעלה הדרגתית: אופציונלי → חובה אחרי חלון הרשמה.
