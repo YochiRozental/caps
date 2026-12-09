@@ -87,7 +87,7 @@ export default function BookingPage() {
   // בחירת קליניקה אוטומטית: sig = התאריך והשעות שעבורם אומתה הבחירה; שינוי בהם מבטל את תוקפה
   const [autoPick, setAutoPick] = useState<{ roomKey: RoomKey; sig: string; stale?: boolean } | null>(null);
   const [autoSearching, setAutoSearching] = useState(false);
-  const [autoError, setAutoError] = useState<string | null>(null);
+  const [autoError, setAutoError] = useState<{ text: string; sig: string } | null>(null);
   const autoRequestRef = useRef(0);
 
   function setStartTime(value: string) {
@@ -213,19 +213,26 @@ export default function BookingPage() {
 
   const autoReady =
     !dateDraftInvalid && !rangeError && selectedReason === null && !autoSearching;
-  const autoDisabledReason = dateDraftInvalid
+  // חיפוש אוטומטי שנכשל תקף רק לאותם תאריך ושעות שבהם בוצע
+  const autoErrorText = autoError && autoError.sig === autoSig ? autoError.text : null;
+  // כל הודעות מניעת ההזמנה מוצגות במקום אחד: הסרגל התחתון (ומקושרות אליו ב-aria-describedby). כשיש כמה סיבות מוצגת
+  // הרלוונטית ביותר, לפי הסדר: תאריך, שעות ויום סגור, שעת התחלה, בחירה אוטומטית, תפוסה, ואחרונה תשובת השרת על ניסיון
+  // ההזמנה (היא מופיעה רק כשהקלט תקין בצד הלקוח, ולכן אינה מסתירה סיבה מקומית)
+  const submitBlockReason: string | null = dateDraftInvalid
     ? renderMessage("SELECT_VALID_DATE")
-    : (rangeError ?? selectedReason);
-  // הסיבה היחידה שמוצגת צמוד לכפתור ההזמנה כשהוא מושבת (ומקושרת אליו ב-aria-describedby)
-  const submitBlockReason: string | null = conflict
-    ? renderMessage("ROOM_TAKEN")
-    : dateDraftInvalid
-      ? renderMessage("SELECT_VALID_DATE")
+    : selectedReason !== null
+      ? selectedReason
       : rangeError
         ? rangeError
         : autoStale
           ? renderMessage("AUTO_PICK_STALE")
-          : selectedReason;
+          : autoErrorText
+            ? autoErrorText
+            : conflict
+              ? renderMessage("ROOM_TAKEN")
+              : profileIncomplete
+                ? renderMessage("ACCOUNT_SETUP_PENDING")
+                : error;
 
   function handleManualDate(value: string) {
     setDateDraft(value);
@@ -271,14 +278,14 @@ export default function BookingPage() {
           router.push("/verify-email");
           return;
         }
-        setAutoError(data.error ?? renderMessage("GENERIC_ERROR"));
+        setAutoError({ text: data.error ?? renderMessage("GENERIC_ERROR"), sig });
         return;
       }
       setRoomKeyState(data.roomKey);
       setAutoPick({ roomKey: data.roomKey, sig });
     } catch {
       if (requestId === autoRequestRef.current)
-        setAutoError(renderMessage("GENERIC_ERROR"));
+        setAutoError({ text: renderMessage("GENERIC_ERROR"), sig });
     } finally {
       if (requestId === autoRequestRef.current) setAutoSearching(false);
     }
@@ -424,7 +431,7 @@ export default function BookingPage() {
                 onClick={handleAutoPick}
                 disabled={!autoReady}
                 aria-busy={autoSearching}
-                aria-describedby={autoHintId}
+                aria-describedby={!autoReady && submitBlockReason ? "booking-block-reason" : autoHintId}
                 data-testid="auto-clinic-button"
                 className="btn btn-secondary justify-center"
               >
@@ -449,25 +456,11 @@ export default function BookingPage() {
                 <p role="status" className="text-stone-500">
                   בודקים אילו קליניקות פנויות...
                 </p>
-              ) : autoError ? (
-                <div data-testid="auto-clinic-error">
-                  <Alert variant="soft" tone="error">
-                    {autoError}
-                  </Alert>
-                </div>
-              ) : autoStale ? (
-                <div data-testid="auto-clinic-stale">
-                  <Alert variant="soft" tone="warning">
-                    {renderMessage("AUTO_PICK_STALE")}
-                  </Alert>
-                </div>
-              ) : autoPick ? (
+              ) : autoPick && !autoStale ? (
                 <p role="status" className="text-emerald-700 font-semibold" data-testid="auto-clinic-success">
                   נמצאה קליניקה פנויה: {ROOM_LABELS[autoPick.roomKey]}. הבחירה סומנה
                   למטה, ואפשר לשנות אותה ידנית. טרם נקבעה הזמנה.
                 </p>
-              ) : !autoReady && autoDisabledReason ? (
-                <p className="text-stone-500">{autoDisabledReason}</p>
               ) : (
                 <p className="text-stone-500">
                   הבחירה אינה שומרת את החדר; ההזמנה נקבעת רק בלחיצה על הכפתור
@@ -548,14 +541,9 @@ export default function BookingPage() {
                 onChange={(e) => handleManualDate(e.target.value)}
                 onBlur={() => setDateDraft(null)}
                 aria-invalid={dateDraftInvalid || undefined}
-                aria-describedby={dateDraftInvalid ? "booking-date-error" : undefined}
+                aria-describedby={dateDraftInvalid ? "booking-block-reason" : undefined}
                 className="field"
               />
-              {dateDraftInvalid && (
-                <p id="booking-date-error" role="alert" className="text-xs text-red-600 mt-1.5">
-                  {renderMessage("SELECT_VALID_DATE")}
-                </p>
-              )}
             </div>
             <div className="rounded-2xl bg-cream-50 ring-1 ring-cream-200 p-4 sm:p-5">
               <MonthCalendar
@@ -589,14 +577,14 @@ export default function BookingPage() {
                 className="mb-5 text-sm rounded-xl bg-cream-50 ring-1 ring-cream-200 px-3.5 py-3 space-y-2"
                 aria-live="polite"
               >
-                <p className="font-semibold text-stone-600">
-                  שעות פעילות ביום זה:
-                </p>
+                {(!dayHours || availableWindows.length > 0) && (
+                  <p className="font-semibold text-stone-600">
+                    שעות פעילות ביום זה:
+                  </p>
+                )}
                 {!dayHours ? (
                   <p className="text-stone-500">טוען...</p>
-                ) : availableWindows.length === 0 ? (
-                  <p className="text-red-600">אין מועדים פנויים ביום זה</p>
-                ) : (
+                ) : availableWindows.length === 0 ? null : (
                   <ul className="space-y-1.5">
                     {availableWindows.map((w, i) => (
                       <li
@@ -647,16 +635,6 @@ export default function BookingPage() {
 
         <LegalPolicyNotice kind="booking" />
 
-        {profileIncomplete && (
-          <Alert variant="soft" tone="error">
-            {renderMessage("ACCOUNT_SETUP_PENDING")}
-          </Alert>
-        )}
-        {error && (
-          <Alert variant="soft" tone="error">
-            {error}
-          </Alert>
-        )}
         {success && (
           <Alert tone="success">
             ההזמנה נקבעה בהצלחה! מעביר אותך להזמנות שלי...

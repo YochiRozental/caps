@@ -338,3 +338,20 @@ test("DAY_CLOSED: ההערה שמוצגת היא 'הערה לציבור' שהמ�
 test("NOT_APPROVED אינו טוען שהחשבון ממתין לאישור (הקוד משמש גם חשבון חסום במסלולי הרכישה)", () => {
   assert.doesNotMatch(renderMessage("NOT_APPROVED"), /ממתין|ממתינ|בבדיקה|ימתין/);
 });
+
+test("עמוד ההזמנות: כל הודעות החסימה מוצגות במקום אחד בלבד (הסרגל התחתון), בלי כפילות באזורי הבחירה", () => {
+  const page = read("app/booking/page.tsx");
+  assert.doesNotMatch(page, /אין מועדים פנויים ביום זה/);
+  assert.doesNotMatch(page, /booking-date-error/);
+  assert.doesNotMatch(page, /auto-clinic-error|auto-clinic-stale/);
+  assert.doesNotMatch(page, /autoDisabledReason/);
+  // Alert של חסימה מופיע רק פעם אחת, בסרגל התחתון
+  assert.equal((page.match(/\{submitBlockReason\}/g) ?? []).length, 1);
+  assert.equal((page.match(/<Alert variant="soft" tone="(?:error|warning)"/g) ?? []).length, 1);
+  // כל מקור חסימה מזין את הסרגל: תאריך, שעות/יום סגור, טווח, בחירה אוטומטית (ישנה ושגיאה), תפוסה, פרופיל, שגיאת שרת
+  const block = page.slice(page.indexOf("const submitBlockReason"), page.indexOf("function handleManualDate"));
+  for (const part of ["dateDraftInvalid", "selectedReason", "rangeError", "autoStale", "autoErrorText", "conflict", "profileIncomplete", "error"]) assert.match(block, new RegExp(part));
+  // מידע שאינו חסימה נשמר: שעות פעילות וסימון שעות שאינן זמינות
+  assert.match(page, /שעות פעילות ביום זה/);
+  assert.match(page, /unavailable=\{\(m\) => unavailableReason\(m\) !== null\}/);
+});
