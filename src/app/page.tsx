@@ -65,8 +65,8 @@ export default async function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }}
       />
       <section className="relative -mx-4 sm:-mx-6 lg:-mx-8 -mt-6 sm:-mt-10 bg-cream-50">
-        <div className="grid lg:grid-cols-2 lg:min-h-[32rem]">
-          <div className="relative z-10 order-2 lg:order-1 px-6 sm:px-10 lg:ps-14 lg:pe-6 pt-4 pb-14 lg:py-16 flex flex-col justify-center">
+        <div className="grid lg:grid-cols-[5fr_7fr] lg:min-h-[40rem] xl:min-h-[44rem]">
+          <div className="relative z-10 order-2 lg:order-1 px-6 sm:px-10 lg:ps-10 lg:pe-6 pt-4 pb-14 lg:py-20 flex flex-col justify-center">
             <h1 className="font-display text-6xl sm:text-7xl font-bold leading-none text-brand-800 mb-5">
               הקפסולה
             </h1>
@@ -100,7 +100,7 @@ export default async function Home() {
             </div>
           </div>
 
-          <div className="relative order-1 lg:order-2 h-64 sm:h-80 lg:h-auto">
+          <div className="relative order-1 lg:order-2 h-72 sm:h-96 lg:h-auto">
             <Image
               src="/brand/hero-clinic.webp"
               alt="פינת ישיבה בקליניקה בהקפסולה: שלוש כורסאות וליד שולחן קפה מעץ"
@@ -113,7 +113,7 @@ export default async function Home() {
               aria-hidden="true"
               viewBox="0 0 200 800"
               preserveAspectRatio="none"
-              className="hidden lg:block absolute inset-y-0 start-[-1px] h-full w-28 text-cream-50"
+              className="hidden lg:block absolute inset-y-0 start-[-1px] h-full w-16 text-cream-50"
             >
               <path d="M200 0H0C70 150 20 290 60 420 100 560 40 680 0 800H200Z" fill="currentColor" />
             </svg>
