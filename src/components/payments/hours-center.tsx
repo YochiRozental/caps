@@ -20,7 +20,7 @@ import { SecureCheckoutModal, type CheckoutPhase } from "@/components/payments/s
 import { PurchaseReturnPanel } from "@/components/payments/purchase-return-panel";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
 import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
-import { renderMessage } from "@/lib/booking-messages";
+import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import {
   canReopenCheckout,
   checkoutPhaseFor,
@@ -653,7 +653,7 @@ function BuyTab({
     if (!res.ok) {
       // ניסיון חוזר לאותה חבילה ישתמש באותו מפתח (אותה רכישה בשרת), גם אחרי סגירת החלונית
       retryKeyRef.current = { hours, workshop, key };
-      const text = res.data.error ?? renderMessage("PAYMENT_START_FAILED");
+      const text = paymentAttemptError(res);
       if (stillOpen) {
         setPhase("summary");
         setError(text);
@@ -732,11 +732,11 @@ function BuyTab({
       setRestartOpen(false);
       if (res.status === 503 && res.data.code === VERIFY_UNAVAILABLE_CODE) {
         setVerifyUnavailable(res.data.error ?? null);
-        setMessage({ tone: "warn", text: "לא ניתן להתחיל מחדש כרגע: עדיין לא ידוע אם הרכישה הקודמת שולמה. כדי למנוע חיוב כפול, הרכישה נשארת פתוחה. נסו שוב מאוחר יותר." });
+        setMessage({ tone: "warn", text: renderMessage("RESTART_BLOCKED_PAYMENT_UNKNOWN") });
         return;
       }
       if (!res.ok) {
-        setMessage({ tone: "error", text: res.data.error ?? "לא ניתן להתחיל מחדש כרגע" });
+        setMessage({ tone: "error", text: paymentAttemptError(res) });
         return;
       }
       const resolution = resolvePurchaseOutcome(res.data.outcome);
@@ -764,9 +764,9 @@ function BuyTab({
   return (
     <div className="space-y-6">
       {canPurchase && locked && (
-        <p role="status" className="rounded-xl px-4 py-3 text-sm border bg-bronze-50 text-bronze-700 border-bronze-200">
-          הרכישה הקודמת עדיין בבדיקה. אין לבצע תשלום נוסף עד לקבלת אישור.
-        </p>
+        <Alert variant="soft" tone="warning">
+          {renderMessage("PURCHASE_UNDER_REVIEW")}
+        </Alert>
       )}
       {!canPurchase && (
         <Alert variant="soft" tone="error">
@@ -774,18 +774,9 @@ function BuyTab({
         </Alert>
       )}
       {message && (
-        <p
-          role={message.tone === "error" ? "alert" : "status"}
-          className={`rounded-xl px-4 py-3 text-sm border ${
-            message.tone === "success"
-              ? "bg-brand-50 text-brand-700 border-brand-100"
-              : message.tone === "error"
-                ? "bg-red-50 text-red-700 border-red-100"
-                : "bg-bronze-50 text-bronze-700 border-bronze-200"
-          }`}
-        >
+        <Alert variant="soft" tone={message.tone === "warn" ? "warning" : message.tone}>
           {message.text}
-        </p>
+        </Alert>
       )}
 
       {purchase && !offer && (

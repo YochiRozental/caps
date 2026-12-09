@@ -6,7 +6,7 @@ import { Alert, SectionTitle } from "@/components/ui";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { RETURN_DEGRADED_POLL_MS, RETURN_POLL_MS, resolvePurchaseOutcome, returnPanelState, type ReturnPanelState } from "@/lib/payments/embedded-checkout";
 import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
-import { renderMessage } from "@/lib/booking-messages";
+import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { todayIsoDate } from "@/lib/slots";
 import { dateLabel } from "@/lib/shifts/labels";
@@ -230,11 +230,11 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
       // אותו מפתח לאותה בחירה: ניסיון חוזר מחזיר את אותה רכישה (בלי קישור ועסקה נוספים)
       if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newClientKey() };
       const res = await api<{ checkoutUrl?: string; status?: string }>("/api/shifts/purchase", { body: { roomKey, windowId, startDate, clientKey: keyRef.current.key } });
-      if (!res.ok) return setError(res.data.error ?? renderMessage("PAYMENT_START_FAILED"));
+      if (!res.ok) return setError(paymentAttemptError(res));
       if (res.data.checkoutUrl) {
         setRedirecting(true);
         window.location.assign(res.data.checkoutUrl);
-      } else setError(renderMessage("PAYMENT_START_FAILED"));
+      } else setError(renderMessage("PAYMENT_ERROR_UNKNOWN"));
     });
   }
 
@@ -267,9 +267,14 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
             <input id="np-date" type="date" className="field" value={startDate} min={todayIsoDate()} max={maxStartDate(todayIsoDate())} onChange={(e) => { setStartDate(e.target.value); setQuote(null); }} />
           </div>
         </div>
-        <button type="button" className="btn btn-secondary" disabled={busy || !ready} onClick={calc}>
+        <button type="button" className="btn btn-secondary" disabled={busy || !ready} aria-describedby={!ready ? "np-ready-hint" : undefined} onClick={calc}>
           {busy && !quote ? "מחשב..." : "חישוב מחיר ובדיקת זמינות"}
         </button>
+        {!ready && (
+          <p id="np-ready-hint" className="text-sm text-stone-500">
+            {renderMessage("SESSION_SELECT_SLOT")}
+          </p>
+        )}
         {error && <Alert variant="soft" tone="error">{error}</Alert>}
         {quote && (
           <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 p-4 space-y-2 text-sm" data-testid="shift-quote">

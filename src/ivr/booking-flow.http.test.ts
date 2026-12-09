@@ -347,7 +347,7 @@ describe(
           PHONES.male,
           bookingAnswers(saturdayLocal, "1200"),
         );
-        assert.match(sat.at(-1)!, /סגור בשבת/, `${method} שבת`);
+        assert.match(sat.at(-1)!, /סגורה בשבת/, `${method} שבת`);
         const night = await drive(
           method,
           "booking",

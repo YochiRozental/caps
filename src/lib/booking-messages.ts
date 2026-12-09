@@ -61,8 +61,9 @@ export const BOOKING_MESSAGES = {
   DURATION_ONE_HOUR: def("availability", "ההזמנה היא לשעה אחת בכל פעם."),
   DURATION_STEP: def("availability", (p) => `משך ההזמנה חייב להיות מכפלה של ${num(p.step) ?? ""} דקות.`),
   PAST_TIME: def("availability", "השעה שנבחרה כבר עברה. יש לבחור שעה מאוחרת יותר."),
-  SHABBAT_CLOSED: def("availability", "המכון סגור בשבת. יש לבחור יום אחר."),
-  DAY_CLOSED: def("availability", (p) => `המכון סגור בתאריך זה${p.note ? ` (${p.note})` : ""}. יש לבחור תאריך אחר.`),
+  SHABBAT_CLOSED: def("availability", "הקפסולה סגורה בשבת. יש לבחור יום אחר."),
+  DAY_CLOSED: def("availability", (p) => `הקפסולה סגורה בתאריך זה${p.note ? ` (${p.note})` : ""}. יש לבחור תאריך אחר.`),
+  HOURS_LOADING: def("availability", "טוען שעות פעילות..."),
   NO_ACTIVITY_DAY: def("availability", "אין פעילות ביום זה. יש לבחור תאריך אחר."),
   OUTSIDE_HOURS: def(
     "availability",
@@ -114,6 +115,15 @@ export const BOOKING_MESSAGES = {
   BOOKING_NOT_PENDING: def("payments", "ההזמנה כבר אינה ממתינה לתשלום. אפשר לבדוק את מצבה בהזמנות שלי."),
   PAYMENT_IN_PROGRESS: def("payments", "יש תשלום בתהליך להזמנה זו. יש להמתין לסיומו ולבדוק את מצב ההזמנה לפני ניסיון נוסף."),
   PRICE_CHANGED: def("payments", "המחיר השתנה מאז שהוצג. יש לבדוק את הסכום ולנסות שוב."),
+  PAYMENT_ERROR_UNKNOWN: def(
+    "payments",
+    "אירעה תקלה ולא ברור אם התשלום הושלם. אין לבצע תשלום נוסף לפני בדיקת מצב ההזמנה או הרכישה.",
+  ),
+  PURCHASE_UNDER_REVIEW: def("payments", "הרכישה הקודמת עדיין בבדיקה. אין לבצע תשלום נוסף עד לקבלת אישור."),
+  RESTART_BLOCKED_PAYMENT_UNKNOWN: def(
+    "payments",
+    "לא ניתן להתחיל מחדש כרגע, כי עדיין לא ידוע אם הרכישה הקודמת שולמה. כדי למנוע חיוב כפול אין לבצע תשלום נוסף.",
+  ),
   PAYMENT_STATE_UNKNOWN: def("payments", "לא ניתן לאמת כרגע את מצב התשלום. אין לבצע תשלום נוסף עד שהמצב יתברר."),
   PAYMENT_VERIFY_FAILED: def("payments", "לא ניתן לאמת את התשלום כרגע. אין לבצע תשלום נוסף."),
   PAYMENT_START_FAILED: def("payments", "לא ניתן לפתוח תשלום כרגע. יש לנסות שוב בעוד רגע."),
@@ -129,6 +139,7 @@ export const BOOKING_MESSAGES = {
   DEBT_CONFIRM_REQUIRED: def("payments", "יש לאשר במפורש את יצירת ההזמנה והחוב."),
 
   // ───────────── ססיות וחידושים ─────────────
+  SESSION_SELECT_SLOT: def("sessions", "יש לבחור משבצת שעות ותאריך התחלה כדי לחשב מחיר."),
   SESSION_CONFLICTS: def("sessions", "יש התנגשויות במועדים שנבחרו. יש לבחור קליניקה, משבצת או תאריך התחלה אחרים."),
   SESSION_ROOM_TAKEN: def("sessions", "הקליניקה תפוסה במפגש אחד או יותר. יש לבחור קליניקה, משבצת או תאריך התחלה אחרים."),
   SESSION_LIMIT: def("sessions", (p) => {
@@ -154,6 +165,7 @@ export const BOOKING_MESSAGES = {
   GENERIC_ERROR: def("general", "אירעה תקלה והפעולה לא הושלמה. יש לנסות שוב, ואם הבעיה חוזרת, לפנות להנהלה."),
   BAD_REQUEST: def("general", "הבקשה לא התקבלה כראוי. יש לרענן את העמוד ולנסות שוב."),
   REQUEST_ALREADY_USED: def("general", "הבקשה כבר שימשה לרכישה אחרת. יש לרענן את העמוד ולנסות שוב."),
+  NETWORK_ERROR: def("general", "לא ניתן להתחבר כרגע. יש לבדוק את החיבור לאינטרנט ולנסות שוב."),
   NOT_FOUND: def("general", "לא נמצא."),
   USER_NOT_FOUND: def("general", "החשבון לא נמצא."),
 } as const satisfies Record<string, Def>;
@@ -217,4 +229,13 @@ export function messageBody(ref: MessageRef | MessageCode, params?: MessageParam
 /** גוף תגובה לשגיאת הזמנה (BookingError): הטקסט, ו-code יציב כשההודעה באה מהקטלוג */
 export function bookingErrorBody(err: { message: string; code?: string }): { error: string; code?: string } {
   return err.code ? { error: err.message, code: err.code } : { error: err.message };
+}
+
+/**
+ * הודעה אחרי ניסיון תשלום שנכשל בלי תשובה ברורה מהשרת (רשת, תשובה ריקה): מצב התשלום אינו ידוע, ולכן לעולם לא מוצגת
+ * הודעה כללית שמעודדת "לנסות שוב". תשובת שרת ברורה (למשל HOLD_EXPIRED) מוצגת כפי שהיא.
+ */
+export function paymentAttemptError(res: { status: number; data: { error?: string } }): string {
+  if (res.status === 0 || !res.data.error) return renderMessage("PAYMENT_ERROR_UNKNOWN");
+  return res.data.error;
 }

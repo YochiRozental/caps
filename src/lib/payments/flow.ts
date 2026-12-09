@@ -124,7 +124,11 @@ export async function requireAdminAppointment(
   return { userId: appointment.userId, adminId: admin.user.id };
 }
 
-export function errorResponse(err: unknown) {
+/**
+ * מיפוי שגיאות למסלולי התשלום. opts.paymentAttempt: הנתיב מבצע או מאמת ניסיון תשלום; כשל לא צפוי בו משאיר את מצב
+ * התשלום לא ידוע, ולכן מוחזרת הודעה שאינה מעודדת תשלום חוזר (ולא GENERIC_ERROR).
+ */
+export function errorResponse(err: unknown, opts: { paymentAttempt?: boolean } = {}) {
   if (err instanceof PaymentFlowError) {
     const status = {
       NOT_FOUND: 404,
@@ -153,5 +157,5 @@ export function errorResponse(err: unknown) {
     "[payments] unexpected error",
     err instanceof PaymentError ? `PaymentError: ${err.message.slice(0, 200)}` : err instanceof Error ? err.name : "unknown",
   );
-  return NextResponse.json(messageBody("GENERIC_ERROR"), { status: 500 });
+  return NextResponse.json(messageBody(opts.paymentAttempt ? "PAYMENT_ERROR_UNKNOWN" : "GENERIC_ERROR"), { status: 500 });
 }

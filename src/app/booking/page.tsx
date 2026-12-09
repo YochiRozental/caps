@@ -160,7 +160,7 @@ export default function BookingPage() {
   const track = userTrack; // מסלול המשתמש המחובר (לפי המגדר שלו); בלעדיו מוצגים כל החלונות
   const isToday = date === todayIsoDate();
   const unavailableReason = (startMinutes: number): string | null => {
-    if (!dayHours) return "טוען שעות פעילות...";
+    if (!dayHours) return renderMessage("HOURS_LOADING");
     if (isToday) {
       const now = new Date();
       if (startMinutes < now.getHours() * 60 + now.getMinutes())
@@ -553,7 +553,7 @@ export default function BookingPage() {
               />
               {dateDraftInvalid && (
                 <p id="booking-date-error" role="alert" className="text-xs text-red-600 mt-1.5">
-                  הזינו תאריך תקין מהיום ואילך
+                  {renderMessage("SELECT_VALID_DATE")}
                 </p>
               )}
             </div>

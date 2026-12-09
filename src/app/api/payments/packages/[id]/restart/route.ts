@@ -23,6 +23,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       console.error(verifyFailureLogLine(err, id));
       return NextResponse.json({ error: VERIFY_UNAVAILABLE_MESSAGE, code: VERIFY_UNAVAILABLE_CODE }, { status: 503 });
     }
-    return errorResponse(err);
+    return errorResponse(err, { paymentAttempt: true });
   }
 }

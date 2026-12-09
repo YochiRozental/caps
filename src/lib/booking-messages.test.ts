@@ -10,9 +10,11 @@ import {
   messageBody,
   messagesByCategory,
   msg,
+  paymentAttemptError,
   renderMessage,
   type MessageCode,
 } from "@/lib/booking-messages";
+import { renderMessagesDoc } from "@/lib/booking-messages-doc";
 import { BookingError } from "@/lib/booking-error";
 import { PaymentFlowError } from "@/lib/payments/shared";
 import { ShiftError } from "@/lib/shifts/errors";
@@ -238,6 +240,7 @@ test("בקבצי ההזמנה והרכישה אין הודעות חסימה בע
 test("מסך ההזמנה: אין ניסוח חסימה ידני, וכפתור מושבת מקבל הסבר צמוד", () => {
   const page = read("app/booking/page.tsx");
   assert.doesNotMatch(page, /"המועד אינו זמין להזמנה"/);
+  assert.doesNotMatch(page, /הזינו תאריך תקין/);
   assert.doesNotMatch(page, /"השעה כבר עברה"/);
   assert.doesNotMatch(page, /השעה מתנגשת עם הזמנה קיימת/);
   assert.match(page, /aria-describedby=\{submitBlockReason \? "booking-block-reason"/);
@@ -247,4 +250,66 @@ test("מסך ההזמנה: אין ניסוח חסימה ידני, וכפתור �
   // Alert בעיצוב soft במסלול ההזמנה, בלי שינוי ברירת המחדל של הרכיב
   assert.match(page, /<Alert variant="soft"/);
   assert.match(read("components/ui.tsx"), /variant = "legacy"/);
+});
+
+test('התיעוד docs/booking-messages.md נגזר מהקטלוג ואינו מקור נוסף (מסונכרן, ומצהיר שנוצר אוטומטית)', () => {
+  const file = readFileSync(path.join(process.cwd(), "docs", "booking-messages.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(file, renderMessagesDoc(), "הריצו: npm run docs:messages");
+  assert.match(file, /נוצר אוטומטית/);
+  for (const code of MESSAGE_CODES) assert.ok(file.includes(`\`${code}\``), code);
+});
+
+test("הקפסולה: המונח 'המכון' אינו מופיע בהודעות ללקוח", () => {
+  for (const code of MESSAGE_CODES) for (const a of ["client", "ivr"] as const) assert.doesNotMatch(renderMessage(code, a, SAMPLE_PARAMS), /המכון|מכון/, code);
+  assert.match(renderMessage("SHABBAT_CLOSED"), /הקפסולה סגורה בשבת/);
+});
+
+test("טלפון: הודעות שמגיעות ל-IVR אינן מפנות למסכים, לכפתורים או לאתר, וה-IVR משתמש בניסוח הטלפוני", () => {
+  const reachable: MessageCode[] = [
+    "INVALID_DATETIME", "END_BEFORE_START", "START_NOT_ON_HOUR", "DURATION_TOO_SHORT", "DURATION_TOO_LONG", "PAST_TIME",
+    "SHABBAT_CLOSED", "DAY_CLOSED", "OUTSIDE_HOURS", "ACCOUNT_SETUP_PENDING", "ROOM_UNAVAILABLE", "ROOM_TAKEN", "HOLD_LIMIT",
+  ];
+  for (const code of reachable) {
+    const text = renderMessage(code, "ivr", SAMPLE_PARAMS);
+    assert.doesNotMatch(text, /מסך|כפתור|לחצו|ללחוץ|עמוד|באתר|קישור|הזמנות שלי|אימות המייל|״/, `${code}: ${text}`);
+  }
+  for (const rel of ["ivr/booking-flow.ts", "ivr/payment-flow.ts"]) {
+    const src = read(rel);
+    assert.match(src, /ivrMessage\(\)/, rel);
+    assert.doesNotMatch(src, /instanceof BookingError\s*\?\s*err\.message/, rel);
+  }
+});
+
+test("GENERIC_ERROR אינו מוצג אחרי ניסיון תשלום: מצב התשלום אינו ידוע ולכן אין עידוד לנסות שוב", () => {
+  assert.doesNotMatch(renderMessage("PAYMENT_ERROR_UNKNOWN"), /נסו|נסה|לנסות|שוב/);
+  assert.match(renderMessage("PAYMENT_ERROR_UNKNOWN"), /אין לבצע תשלום נוסף/);
+  assert.equal(paymentAttemptError({ status: 0, data: { error: renderMessage("NETWORK_ERROR") } }), renderMessage("PAYMENT_ERROR_UNKNOWN"));
+  assert.equal(paymentAttemptError({ status: 500, data: {} }), renderMessage("PAYMENT_ERROR_UNKNOWN"));
+  assert.equal(paymentAttemptError({ status: 410, data: { error: "טקסט שרת" } }), "טקסט שרת");
+  // הודעות שמעודדות ניסיון חוזר מוגבלות לקודים שבהם לא נפתח תשלום
+  const retryCodes = MESSAGE_CODES.filter((c) => /לנסות שוב|נסו שוב/.test(renderMessage(c, "client", SAMPLE_PARAMS)));
+  for (const c of retryCodes) assert.ok(!["PAYMENT_STATE_UNKNOWN", "PAYMENT_VERIFY_FAILED", "PAYMENT_ERROR_UNKNOWN", "PAYMENT_IN_PROGRESS", "PURCHASE_UNDER_REVIEW", "RESTART_BLOCKED_PAYMENT_UNKNOWN"].includes(c), c);
+  // נתיבי הפעלת תשלום מחזירים את ההודעה הזהירה במקום GENERIC_ERROR
+  for (const rel of [
+    "app/api/payments/holds/[id]/pay/route.ts",
+    "app/api/admin/payments/holds/[id]/pay/route.ts",
+    "app/api/payments/packages/purchase/route.ts",
+    "app/api/payments/packages/[id]/restart/route.ts",
+    "app/api/payments/[id]/route.ts",
+  ]) assert.match(read(rel), /paymentAttempt: true/, rel);
+  assert.match(read("lib/shifts/http.ts"), /paymentErrorResponse\(err, opts\)/);
+  // נקודות הלקוח שמפעילות תשלום משתמשות ב-paymentAttemptError
+  for (const rel of ["components/payments/checkout.tsx", "components/payments/admin-checkout.tsx", "components/payments/hours-center.tsx", "components/shifts/purchase-panel.tsx", "components/shifts/shifts-center.tsx"]) {
+    assert.match(read(rel), /paymentAttemptError\(res\)/, rel);
+  }
+});
+
+test("הודעות לפני שליחת בקשה (לקוח) מגיעות מהקטלוג", () => {
+  const page = read("app/booking/page.tsx");
+  assert.doesNotMatch(page, /הזינו תאריך תקין/);
+  assert.doesNotMatch(page, /"טוען שעות פעילות/);
+  assert.match(page, /renderMessage\("HOURS_LOADING"\)/);
+  assert.match(read("components/shifts/purchase-panel.tsx"), /renderMessage\("SESSION_SELECT_SLOT"\)/);
+  assert.match(read("components/payments/hours-center.tsx"), /renderMessage\("PURCHASE_UNDER_REVIEW"\)/);
+  assert.doesNotMatch(read("lib/payments/client.ts"), /error: "[^"]*[א-ת]/);
 });

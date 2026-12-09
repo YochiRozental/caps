@@ -18,7 +18,7 @@ import {
   useSingleFlight,
 } from "@/lib/payments/client";
 import type { HoldDetails } from "@/lib/payments/views";
-import { renderMessage } from "@/lib/booking-messages";
+import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import type { RoomKey } from "@/generated/prisma/client";
 import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
@@ -240,7 +240,7 @@ export function AdminCheckout({
     void (async () => {
       const res = await api<{ checkoutUrl?: string }>(`/api/admin/payments/holds/${appointmentId}/pay`, { body: resumeBody(pending) });
       if (res.ok && isHttps(res.data.checkoutUrl)) setCheckoutUrl(res.data.checkoutUrl);
-      else if (!res.ok) setNotice({ tone: "error", text: res.data.error ?? renderMessage("PAYMENT_START_FAILED") });
+      else if (!res.ok) setNotice({ tone: "error", text: paymentAttemptError(res) });
     })();
   }, [pending, checkoutUrl, appointmentId]);
 
@@ -278,7 +278,7 @@ export function AdminCheckout({
       if (!res.ok)
         setNotice({
           tone: "error",
-          text: res.data.error ?? renderMessage("PAYMENT_START_FAILED"),
+          text: paymentAttemptError(res),
         });
       else if (isHttps(res.data.checkoutUrl)) {
         // כמו בתהליך הלקוח (checkout.tsx): מעבר לדף התשלום של Grow באותה לשונית. החזרה אינה אישור: ההזמנה מאושרת רק אחרי אימות בשרת
