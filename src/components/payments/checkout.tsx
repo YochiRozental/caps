@@ -27,6 +27,8 @@ import {
   useSingleFlight,
 } from "@/lib/payments/client";
 import type { HoldDetails } from "@/lib/payments/views";
+import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
+import { isWorkshopRoom } from "@/lib/payments/pricing";
 import type { RoomKey } from "@/generated/prisma/client";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
 
@@ -78,7 +80,11 @@ function noticeForOutcome(outcome: string): Notice | null {
 
 function NoticeBox({ notice }: { notice: Notice }) {
   if (notice.tone !== "warn")
-    return <Alert tone={notice.tone}>{notice.text}</Alert>;
+    return (
+      <Alert variant="soft" tone={notice.tone}>
+        {notice.text}
+      </Alert>
+    );
   return (
     <p
       role="status"
@@ -122,7 +128,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
     if (!res.ok) {
       setNotice({
         tone: "error",
-        text: res.data.error ?? "שגיאה בטעינת ההזמנה",
+        text: res.data.error ?? renderMessage("GENERIC_ERROR"),
       });
       return null;
     }
@@ -145,7 +151,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
         } else if (!res.ok) {
           setNotice({
             tone: "error",
-            text: res.data.error ?? "לא ניתן לאמת את התשלום כעת",
+            text: res.data.error ?? renderMessage("PAYMENT_VERIFY_FAILED"),
           });
         }
         await load();
@@ -221,7 +227,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
       if (!res.ok)
         setNotice({
           tone: "error",
-          text: res.data.error ?? "לא ניתן לפתוח תשלום",
+          text: paymentAttemptError(res),
         });
       // ספק אמיתי (Grow דרך Make): מעבר אוטומטי לדף התשלום האישי. הכתובת נבדקה בשרת מול דומיין מאושר, ובכל זאת
       // מעבירים רק HTTPS. החזרה מהדף אינה אישור: ההזמנה מאושרת רק אחרי אימות בשרת (האימות התקופתי למטה)
@@ -245,12 +251,15 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
       else if (res.data.code === "INSUFFICIENT_BALANCE") {
         setNotice({
           tone: "error",
-          text: "היתרה השתנתה ואינה מספיקה להזמנה זו. לא נוכו דקות. אפשר לשלם בכסף.",
+          text: renderMessage("INSUFFICIENT_BALANCE", "client", {
+            workshop: isWorkshopRoom(details?.room.key ?? ""),
+            canPayCash: !!details?.cashOnlyPlan,
+          }),
         });
       } else
         setNotice({
           tone: "error",
-          text: res.data.error ?? "לא ניתן לאשר מהיתרה",
+          text: res.data.error ?? renderMessage("GENERIC_ERROR"),
         });
       await load();
     });
@@ -262,7 +271,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
         body: {},
       });
       if (res.ok) router.push("/booking");
-      else setNotice({ tone: "error", text: res.data.error ?? "לא ניתן לבטל" });
+      else setNotice({ tone: "error", text: res.data.error ?? renderMessage("GENERIC_ERROR") });
     });
   }
 

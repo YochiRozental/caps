@@ -20,6 +20,7 @@ import { SecureCheckoutModal, type CheckoutPhase } from "@/components/payments/s
 import { PurchaseReturnPanel } from "@/components/payments/purchase-return-panel";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
 import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
+import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import {
   canReopenCheckout,
   checkoutPhaseFor,
@@ -347,7 +348,7 @@ function CancelRequestDialog({ pkg, onClose, onSent }: { pkg: PackageView; onClo
           </label>
           <textarea id="cancel-reason" className="field" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </div>
-        {error && <Alert tone="error">{error}</Alert>}
+        {error && <Alert variant="soft" tone="error">{error}</Alert>}
         <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
             חזרה
@@ -483,7 +484,7 @@ function BuyTab({
           return;
         }
         if (!res.ok) {
-          setMessage({ tone: "error", text: res.data.error ?? "לא ניתן לאמת את התשלום כעת" });
+          setMessage({ tone: "error", text: res.data.error ?? renderMessage("PAYMENT_VERIFY_FAILED") });
           return;
         }
         setVerifyUnavailable(null);
@@ -645,14 +646,14 @@ function BuyTab({
     if (!res.ok && (res.data.code === "PURCHASE_OPEN" || res.data.code === "LINK_UNKNOWN")) {
       // ללקוח כבר יש רכישה פתוחה (אולי ממכשיר אחר): מציגים אותה במקום ליצור חדשה
       closeModal();
-      setMessage({ tone: "warn", text: res.data.error ?? "יש לך רכישה פתוחה." });
+      setMessage({ tone: "warn", text: res.data.error ?? renderMessage("PACKAGE_PURCHASE_OPEN") });
       void loadOpen();
       return;
     }
     if (!res.ok) {
       // ניסיון חוזר לאותה חבילה ישתמש באותו מפתח (אותה רכישה בשרת), גם אחרי סגירת החלונית
       retryKeyRef.current = { hours, workshop, key };
-      const text = res.data.error ?? "לא ניתן ליצור את דף התשלום כעת. לא בוצע חיוב, אפשר לנסות שוב.";
+      const text = paymentAttemptError(res);
       if (stillOpen) {
         setPhase("summary");
         setError(text);
@@ -731,11 +732,11 @@ function BuyTab({
       setRestartOpen(false);
       if (res.status === 503 && res.data.code === VERIFY_UNAVAILABLE_CODE) {
         setVerifyUnavailable(res.data.error ?? null);
-        setMessage({ tone: "warn", text: "לא ניתן להתחיל מחדש כרגע: עדיין לא ידוע אם הרכישה הקודמת שולמה. כדי למנוע חיוב כפול, הרכישה נשארת פתוחה. נסו שוב מאוחר יותר." });
+        setMessage({ tone: "warn", text: renderMessage("RESTART_BLOCKED_PAYMENT_UNKNOWN") });
         return;
       }
       if (!res.ok) {
-        setMessage({ tone: "error", text: res.data.error ?? "לא ניתן להתחיל מחדש כרגע" });
+        setMessage({ tone: "error", text: paymentAttemptError(res) });
         return;
       }
       const resolution = resolvePurchaseOutcome(res.data.outcome);
@@ -763,26 +764,19 @@ function BuyTab({
   return (
     <div className="space-y-6">
       {canPurchase && locked && (
-        <p role="status" className="rounded-xl px-4 py-3 text-sm border bg-bronze-50 text-bronze-700 border-bronze-200">
-          הרכישה הקודמת עדיין בבדיקה. אין לבצע תשלום נוסף עד לקבלת אישור.
-        </p>
+        <Alert variant="soft" tone="warning">
+          {renderMessage("PURCHASE_UNDER_REVIEW")}
+        </Alert>
       )}
       {!canPurchase && (
-        <Alert tone="error">רכישת חבילות זמינה ללקוחות מאושרים בלבד. אחרי אישור החשבון תוכלו לרכוש חבילה.</Alert>
+        <Alert variant="soft" tone="error">
+          {renderMessage("NOT_APPROVED")}
+        </Alert>
       )}
       {message && (
-        <p
-          role={message.tone === "error" ? "alert" : "status"}
-          className={`rounded-xl px-4 py-3 text-sm border ${
-            message.tone === "success"
-              ? "bg-brand-50 text-brand-700 border-brand-100"
-              : message.tone === "error"
-                ? "bg-red-50 text-red-700 border-red-100"
-                : "bg-bronze-50 text-bronze-700 border-bronze-200"
-          }`}
-        >
+        <Alert variant="soft" tone={message.tone === "warn" ? "warning" : message.tone}>
           {message.text}
-        </p>
+        </Alert>
       )}
 
       {purchase && !offer && (

@@ -1,3 +1,4 @@
+import { msg } from "@/lib/booking-messages";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import { PaymentFlowError } from "@/lib/payments/shared";
 
@@ -23,7 +24,10 @@ export function isOnlinePackageAllowed(provider: Pick<PaymentProvider, "name">, 
 
 export function assertOnlinePackageAllowed(provider: Pick<PaymentProvider, "name">, hours: number, workshop: boolean) {
   if (!isOnlinePackageAllowed(provider, hours, workshop)) {
-    throw new PaymentFlowError("בשלב זה ניתן לרכוש באתר כרטיסייה רגילה של 5, 10 או 20 שעות בלבד", "INVALID");
+    throw new PaymentFlowError(
+      msg("PACKAGE_NOT_AVAILABLE_ONLINE", { hours: ONLINE_PACKAGE_SCOPE.filter((s) => !s.workshop).map((s) => s.hours).join(", ") }),
+      "INVALID",
+    );
   }
 }
 
@@ -40,7 +44,7 @@ export function isOnlineBookingPaymentEnabled(env: Record<string, string | undef
  */
 export function assertOnlineBookingPaymentAllowed(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env) {
   if (isScopedProvider(provider) && !isOnlineBookingPaymentEnabled(env)) {
-    throw new PaymentFlowError("בשלב זה תשלום מקוון זמין רק לרכישת כרטיסייה. ניתן להזמין מיתרת הכרטיסייה", "INVALID");
+    throw new PaymentFlowError(msg("CASH_BOOKING_NOT_AVAILABLE"), "INVALID");
   }
 }
 
@@ -57,7 +61,7 @@ export function isOnlineAdminBookingPaymentEnabled(env: Record<string, string | 
 
 export function assertAdminBookingPaymentAllowed(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env) {
   if (isScopedProvider(provider) && !isOnlineAdminBookingPaymentEnabled(env)) {
-    throw new PaymentFlowError("תשלום באשראי בהזמנה ידנית אינו פעיל בסביבה זו", "INVALID");
+    throw new PaymentFlowError(msg("ADMIN_CARD_PAYMENT_OFF"), "INVALID");
   }
 }
 
@@ -79,7 +83,7 @@ export function isOnlineShiftPaymentEnabled(env: Record<string, string | undefin
 
 export function assertOnlineShiftPaymentAllowed(provider: Pick<PaymentProvider, "name">, env: Record<string, string | undefined> = process.env) {
   if (isScopedProvider(provider) && !isOnlineShiftPaymentEnabled(env)) {
-    throw new PaymentFlowError("רכישת ססיה באתר אינה זמינה כרגע. ניתן לפנות להנהלה", "INVALID");
+    throw new PaymentFlowError(msg("SESSION_PURCHASE_OFFLINE"), "INVALID");
   }
 }
 

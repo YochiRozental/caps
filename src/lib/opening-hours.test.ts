@@ -272,7 +272,7 @@ test("createAppointment: מנהל (ADMIN) נדחה בשבת עוד לפני גי
         endTime: end,
         source,
       }),
-      /המכון סגור בשבת/,
+      /הקפסולה סגורה בשבת/,
     );
   }
 });

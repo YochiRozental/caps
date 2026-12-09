@@ -9,6 +9,7 @@ import {
   requireAdminUser,
 } from "@/lib/payments/flow";
 import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
+import { messageBody } from "@/lib/booking-messages";
 
 /**
  * מנהל יוצר החזקה זמנית (10 דקות) לחדר, עבור לקוח קיים שנבחר — כצעד ראשון הזמנת קליניקה ידנית שממשיכה
@@ -32,10 +33,7 @@ export async function POST(request: Request) {
     Number.isNaN(start.getTime()) ||
     Number.isNaN(end.getTime())
   ) {
-    return NextResponse.json(
-      { error: "חסרים פרטים להזמנת קליניקה" },
-      { status: 400 },
-    );
+    return NextResponse.json(messageBody("MISSING_DETAILS"), { status: 400 });
   }
 
   const customer = await prisma.user.findUnique({
@@ -43,7 +41,7 @@ export async function POST(request: Request) {
     select: { id: true },
   });
   if (!customer)
-    return NextResponse.json({ error: "הלקוח לא נמצא" }, { status: 404 });
+    return NextResponse.json(messageBody("CUSTOMER_NOT_FOUND"), { status: 404 });
 
   try {
     const notes =

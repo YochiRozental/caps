@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bookingErrorBody, messageBody } from "@/lib/booking-messages";
 import { requireAdmin } from "@/lib/require-admin";
 import { prisma } from "@/lib/prisma";
 import { createAppointment, BookingError } from "@/lib/booking";
@@ -48,7 +49,7 @@ const APPOINTMENT_SEARCH_PATHS = [
 export async function GET(request: Request) {
   const session = await requireAdmin();
   if (!session)
-    return NextResponse.json({ error: "אין הרשאה" }, { status: 403 });
+    return NextResponse.json(messageBody("FORBIDDEN"), { status: 403 });
 
   const { searchParams } = new URL(request.url);
 
@@ -127,7 +128,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await requireAdmin();
   if (!session)
-    return NextResponse.json({ error: "אין הרשאה" }, { status: 403 });
+    return NextResponse.json(messageBody("FORBIDDEN"), { status: 403 });
 
   const body = await request.json().catch(() => null);
   const userId = body?.userId as string | undefined;
@@ -138,7 +139,7 @@ export async function POST(request: Request) {
 
   if (!userId || !roomKey || !startTime || !endTime) {
     return NextResponse.json(
-      { error: "חסרים פרטים להזמנת הקליניקה" },
+      messageBody("MISSING_DETAILS"),
       { status: 400 },
     );
   }
@@ -155,11 +156,11 @@ export async function POST(request: Request) {
     return NextResponse.json(appointment, { status: 201 });
   } catch (err) {
     if (err instanceof BookingError) {
-      return NextResponse.json({ error: err.message }, { status: 409 });
+      return NextResponse.json(bookingErrorBody(err), { status: 409 });
     }
     console.error(err);
     return NextResponse.json(
-      { error: "שגיאה בהזמנת הקליניקה" },
+      messageBody("GENERIC_ERROR"),
       { status: 500 },
     );
   }

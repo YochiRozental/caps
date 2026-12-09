@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge, jerusalemTime } from "@/components/shifts/bits";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
+import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { todayIsoDate } from "@/lib/slots";
 import { ShiftPriceTable } from "@/components/shifts/price-table";
@@ -114,9 +115,9 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
       setRenewError(null);
       if (!renewKey.current) renewKey.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
       const res = await api<{ checkoutUrl?: string }>(`/api/shifts/${shift.id}/renew`, { body: { confirm: true, clientKey: renewKey.current } });
-      if (!res.ok) return setRenewError(res.data.error ?? "לא ניתן לחדש כרגע");
+      if (!res.ok) return setRenewError(paymentAttemptError(res));
       if (res.data.checkoutUrl) window.location.assign(res.data.checkoutUrl);
-      else setRenewError("קישור התשלום אינו זמין כרגע. נסו שוב בעוד רגע.");
+      else setRenewError(renderMessage("PAYMENT_ERROR_UNKNOWN"));
     });
   }
   const st = SHIFT_STATUS_TEXT[shift.status] ?? { label: shift.status, tone: "neutral" as const };
@@ -271,7 +272,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
         </p>
       )}
 
-      {renewError && <Alert tone="error">{renewError}</Alert>}
+      {renewError && <Alert variant="soft" tone="error">{renewError}</Alert>}
       {canRenew && (
         <div>
           <button type="button" className="btn btn-primary btn-sm" disabled={renewing} onClick={renew} data-testid="renew-shift">

@@ -7,6 +7,7 @@ import {
   MAX_DURATION_MINUTES,
 } from "@/lib/business-rules";
 import { BookingError } from "@/lib/booking-error";
+import { msg } from "@/lib/booking-messages";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { getRegularPricing } from "@/lib/payments/pricing-db";
 import { createLateCancellationDebt, fullBookingPriceAgorot } from "@/lib/finance/policy-debts";
@@ -29,30 +30,26 @@ export function validateTimeRange(
   source: BookingSource,
 ) {
   if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
-    throw new BookingError("תאריך/שעה לא תקינים");
+    throw new BookingError(msg("INVALID_DATETIME"));
   }
   if (endTime <= startTime) {
-    throw new BookingError("שעת הסיום חייבת להיות אחרי שעת ההתחלה");
+    throw new BookingError(msg("END_BEFORE_START"));
   }
   // שעות עגולות בלבד נאכפות רק באתר הלקוחות (WEB): שם המשתמש בוחר שעת התחלה בלבד, תמיד לשעה אחת עגולה (ר' /api/appointments
   // ו-/api/payments/holds, שמוודאים כבר היום משך של בדיוק WEB_BOOKING_DURATION_MINUTES — כך שעת הסיום עגולה ממילא).
   // ניהול, IVR ושעה חלופית למשמרת (source ADMIN/IVR) ממשיכים לתמוך בכל דקה ובכל משך, כפי שהיה.
   if (source === "WEB" && !isOnTheHour(startTime)) {
-    throw new BookingError("שעת ההתחלה חייבת להיות שעה עגולה (בלי דקות)");
+    throw new BookingError(msg("START_NOT_ON_HOUR"));
   }
   const durationMinutes = (endTime.getTime() - startTime.getTime()) / 60000;
   if (durationMinutes < MIN_DURATION_MINUTES) {
-    throw new BookingError(
-      `משך ההזמנה המינימלי הוא ${MIN_DURATION_MINUTES} דקות`,
-    );
+    throw new BookingError(msg("DURATION_TOO_SHORT", { min: MIN_DURATION_MINUTES }));
   }
   if (durationMinutes > MAX_DURATION_MINUTES) {
-    throw new BookingError(
-      `משך ההזמנה המקסימלי הוא ${MAX_DURATION_MINUTES} דקות`,
-    );
+    throw new BookingError(msg("DURATION_TOO_LONG", { max: MAX_DURATION_MINUTES }));
   }
   if (startTime.getTime() < Date.now()) {
-    throw new BookingError("לא ניתן לקבוע הזמנה בזמן שכבר עבר");
+    throw new BookingError(msg("PAST_TIME"));
   }
 }
 
@@ -130,7 +127,7 @@ export async function createAppointment(params: {
   await ensureRooms();
   const room = await prisma.room.findUnique({ where: { key: roomKey } });
   if (!room || !room.active) {
-    throw new BookingError("החדר המבוקש אינו זמין");
+    throw new BookingError(msg("ROOM_UNAVAILABLE"));
   }
 
   const snapshot = await agreedPriceSnapshot(roomKey, startTime, endTime);
@@ -148,7 +145,7 @@ export async function createAppointment(params: {
     });
 
     if (conflicts.length > 0) {
-      throw new BookingError("החדר תפוס בטווח הזמן שנבחר, אנא בחר שעה אחרת");
+      throw new BookingError(msg("ROOM_TAKEN"));
     }
 
     return tx.appointment.create({
@@ -250,7 +247,7 @@ export async function createBookingHold(params: {
   await ensureRooms();
   const room = await prisma.room.findUnique({ where: { key: roomKey } });
   if (!room || !room.active) {
-    throw new BookingError("החדר המבוקש אינו זמין");
+    throw new BookingError(msg("ROOM_UNAVAILABLE"));
   }
 
   const snapshot = await agreedPriceSnapshot(roomKey, startTime, endTime);
@@ -278,7 +275,7 @@ export async function createBookingHold(params: {
         existing.startTime.getTime() === startTime.getTime() &&
         existing.endTime.getTime() === endTime.getTime();
       if (isMyHold) return existing;
-      throw new BookingError("החדר תפוס בטווח הזמן שנבחר, אנא בחר שעה אחרת");
+      throw new BookingError(msg("ROOM_TAKEN"));
     }
 
     if (source !== "ADMIN") {
@@ -292,9 +289,7 @@ export async function createBookingHold(params: {
         },
       });
       if (active >= MAX_ACTIVE_HOLDS_PER_USER) {
-        throw new BookingError(
-          "יש לך כבר מספר החזקות פעילות; השלם תשלום או המתן לפקיעתן",
-        );
+        throw new BookingError(msg("HOLD_LIMIT", { max: MAX_ACTIVE_HOLDS_PER_USER, minutes: HOLD_DURATION_MINUTES }));
       }
     }
 

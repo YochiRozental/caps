@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { messageBody } from "@/lib/booking-messages";
 import { auth } from "@/auth";
 import { requestPackageCancellation } from "@/lib/payments/packages";
 import { errorResponse, getFlowProvider, notFound } from "@/lib/payments/flow";
@@ -10,7 +11,7 @@ import { errorResponse, getFlowProvider, notFound } from "@/lib/payments/flow";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!getFlowProvider()) return notFound();
   const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
+  if (!session?.user) return NextResponse.json(messageBody("AUTH_REQUIRED"), { status: 401 });
 
   const { id } = await params;
   const body = await request.json().catch(() => null);

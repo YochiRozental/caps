@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { messageBody } from "@/lib/booking-messages";
 import { prisma } from "@/lib/prisma";
 import { last9Digits } from "@/ivr/phone";
 import { isValidIsraeliId, isValidIsraeliPhone } from "@/lib/validators";
@@ -83,8 +84,8 @@ export function splitMissingForClient(missing: MissingField[]): { clientMissing:
 /** תגובת חסימה אחידה להזמנה: null כשהכול תקין. אינה מכילה את שם השדה הפנימי */
 export function bookingBlockBody(user: BookingDetails): { error: string; code: string; missing?: string[] } | null {
   const { clientMissing, internalPending } = splitMissingForClient(getMissingBookingDetails(user));
-  if (clientMissing.length > 0) return { error: "יש להשלים את פרטי החשבון לפני הזמנת קליניקה", code: "PROFILE_INCOMPLETE", missing: clientMissing };
-  if (internalPending) return { error: "החשבון שלך עדיין בהגדרה. יש לפנות להנהלה להשלמת ההגדרה לפני הזמנה", code: ACCOUNT_SETUP_PENDING };
+  if (clientMissing.length > 0) return { ...messageBody("PROFILE_INCOMPLETE"), missing: clientMissing };
+  if (internalPending) return messageBody("ACCOUNT_SETUP_PENDING");
   return null;
 }
 

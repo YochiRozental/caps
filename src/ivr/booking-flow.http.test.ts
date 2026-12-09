@@ -347,7 +347,7 @@ describe(
           PHONES.male,
           bookingAnswers(saturdayLocal, "1200"),
         );
-        assert.match(sat.at(-1)!, /אינו זמין/, `${method} שבת`);
+        assert.match(sat.at(-1)!, /סגורה בשבת/, `${method} שבת`);
         const night = await drive(
           method,
           "booking",
@@ -355,7 +355,7 @@ describe(
           PHONES.male,
           bookingAnswers(mondayLocal, "0300"),
         );
-        assert.match(night.at(-1)!, /אינו זמין/, `${method} לילה`);
+        assert.match(night.at(-1)!, /אינה זמינה/, `${method} לילה`);
       }
       assert.equal((await ivrAppointments()).length, 0);
     });

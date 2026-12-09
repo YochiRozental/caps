@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { messageBody } from "@/lib/booking-messages";
 import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
       const session = await timing.step("auth", () => auth());
       if (!session?.user) {
         outcome = "unauthenticated";
-        return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
+        return NextResponse.json(messageBody("AUTH_REQUIRED"), { status: 401 });
       }
 
       if (session.user.emailConfirmed === false) {
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
       const clientKey = typeof body?.clientKey === "string" ? body.clientKey : "";
       if (!Number.isInteger(hours)) {
         outcome = "invalid";
-        return NextResponse.json({ error: "חבילה לא תקינה" }, { status: 400 });
+        return NextResponse.json(messageBody("PACKAGE_UNKNOWN"), { status: 400 });
       }
 
       try {
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
         );
       } catch (err) {
         outcome = "failed";
-        return errorResponse(err);
+        return errorResponse(err, { paymentAttempt: true });
       }
     });
   } finally {

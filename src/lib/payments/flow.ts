@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 import { auth } from "@/auth";
 import { BookingError } from "@/lib/booking";
+import { bookingErrorBody, messageBody } from "@/lib/booking-messages";
 import { prisma } from "@/lib/prisma";
 import { bookingBlockBody } from "@/lib/profile";
 import { getRuntimeProvider } from "@/lib/payments/runtime";
@@ -29,7 +30,7 @@ export function isPaymentFlowRequiredFor(): boolean {
 }
 
 export function notFound() {
-  return NextResponse.json({ error: "לא נמצא" }, { status: 404 });
+  return NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
 }
 
 /**
@@ -52,7 +53,7 @@ export async function requireBookingUser(): Promise<
   if (!session?.user)
     return {
       response: NextResponse.json(
-        { error: "יש להתחבר", code: "AUTH_REQUIRED" },
+        messageBody("AUTH_REQUIRED"),
         { status: 401 },
       ),
     };
@@ -60,7 +61,7 @@ export async function requireBookingUser(): Promise<
   if (!user)
     return {
       response: NextResponse.json(
-        { error: "יש להתחבר", code: "AUTH_REQUIRED" },
+        messageBody("AUTH_REQUIRED"),
         { status: 401 },
       ),
     };
@@ -71,7 +72,7 @@ export async function requireBookingUser(): Promise<
   if (user.status !== "APPROVED") {
     return {
       response: NextResponse.json(
-        { error: "החשבון טרם אושר", code: "NOT_APPROVED" },
+        messageBody("NOT_APPROVED"),
         { status: 403 },
       ),
     };
@@ -86,7 +87,7 @@ export async function requireAdminUser(): Promise<
   const session = await auth();
   if (!session?.user)
     return {
-      response: NextResponse.json({ error: "יש להתחבר" }, { status: 401 }),
+      response: NextResponse.json(messageBody("AUTH_REQUIRED"), { status: 401 }),
     };
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
@@ -94,7 +95,7 @@ export async function requireAdminUser(): Promise<
   });
   if (user?.role !== "ADMIN" || user.status === "BLOCKED")
     return {
-      response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }),
+      response: NextResponse.json(messageBody("FORBIDDEN"), { status: 403 }),
     };
   return { user };
 }
@@ -115,7 +116,7 @@ export async function requireAdminAppointment(
   if (!appointment || appointment.source !== "ADMIN") {
     return {
       response: NextResponse.json(
-        { error: "ההזמנה לא נמצאה" },
+        messageBody("BOOKING_NOT_FOUND"),
         { status: 404 },
       ),
     };
@@ -123,7 +124,11 @@ export async function requireAdminAppointment(
   return { userId: appointment.userId, adminId: admin.user.id };
 }
 
-export function errorResponse(err: unknown) {
+/**
+ * מיפוי שגיאות למסלולי התשלום. opts.paymentAttempt: הנתיב מבצע או מאמת ניסיון תשלום; כשל לא צפוי בו משאיר את מצב
+ * התשלום לא ידוע, ולכן מוחזרת הודעה שאינה מעודדת תשלום חוזר (ולא GENERIC_ERROR).
+ */
+export function errorResponse(err: unknown, opts: { paymentAttempt?: boolean } = {}) {
   if (err instanceof PaymentFlowError) {
     const status = {
       NOT_FOUND: 404,
@@ -138,19 +143,19 @@ export function errorResponse(err: unknown) {
       LINK_UNKNOWN: 409,
     }[err.code];
     return NextResponse.json(
-      { error: err.message, code: err.code },
+      { error: err.message, code: err.code, ...(err.reason ? { reason: err.reason } : {}) },
       { status },
     );
   }
   if (err instanceof BookingError)
-    return NextResponse.json({ error: err.message }, { status: 409 });
+    return NextResponse.json(bookingErrorBody(err), { status: 409 });
   if (err instanceof WebhookVerificationError)
-    return NextResponse.json({ error: "חתימה לא תקינה" }, { status: 401 });
+    return NextResponse.json(messageBody("BAD_REQUEST"), { status: 401 });
   // לא מחזירים פרטי שגיאה פנימיים ללקוח
   // שם המחלקה מכווץ בבילד (למשל "t") ולכן חסר ערך; הודעות PaymentError נכתבות אצלנו בלי סודות, ולכן נרשמות
   console.error(
     "[payments] unexpected error",
     err instanceof PaymentError ? `PaymentError: ${err.message.slice(0, 200)}` : err instanceof Error ? err.name : "unknown",
   );
-  return NextResponse.json({ error: "שגיאה בעיבוד הבקשה" }, { status: 500 });
+  return NextResponse.json(messageBody(opts.paymentAttempt ? "PAYMENT_ERROR_UNKNOWN" : "GENERIC_ERROR"), { status: 500 });
 }

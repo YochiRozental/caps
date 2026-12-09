@@ -106,7 +106,7 @@ export async function runPaidBooking(
     try {
       hold = await createBookingHold({ userId: user.id, ...details, source: "IVR" });
     } catch (err) {
-      return end(err instanceof BookingError ? err.message : MSG.genericFailure, { release: false });
+      return end(err instanceof BookingError ? err.ivrMessage() : MSG.genericFailure, { release: false });
     }
     state.holdId = hold.id;
 

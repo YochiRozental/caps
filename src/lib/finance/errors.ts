@@ -1,13 +1,18 @@
+import { renderMessage, type MessageCode, type MessageRef } from "@/lib/booking-messages";
+
 export type FinanceErrorCode = "NOT_FOUND" | "FORBIDDEN" | "INVALID" | "CONFLICT" | "PROVIDER_UNKNOWN";
 
 export class FinanceError extends Error {
+  /** קוד ההודעה היציב בקטלוג המרכזי (booking-messages), כשההודעה באה ממנו */
+  readonly reason?: MessageCode;
   constructor(
-    message: string,
+    message: string | MessageRef,
     readonly code: FinanceErrorCode,
     readonly details?: Record<string, unknown>
   ) {
-    super(message);
+    super(typeof message === "string" ? message : renderMessage(message));
     this.name = "FinanceError";
+    if (typeof message !== "string") this.reason = message.code;
   }
 }
 

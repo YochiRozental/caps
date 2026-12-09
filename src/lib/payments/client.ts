@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { renderMessage } from "@/lib/booking-messages";
 
 /**
  * עזרי צד לקוח לממשק התשלומים. הדפדפן אינו מחשב כאן יתרות, מחירים או פקיעה עסקית: הוא רק מציג את מה שהשרת החזיר
@@ -69,7 +70,7 @@ export async function api<T = Record<string, unknown>>(url: string, init?: { met
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, data };
   } catch {
-    return { ok: false, status: 0, data: { error: "שגיאת רשת, נסו שוב" } as ApiResult<T>["data"] };
+    return { ok: false, status: 0, data: { error: renderMessage("NETWORK_ERROR"), code: "NETWORK_ERROR" } as ApiResult<T>["data"] };
   }
 }
 

@@ -1,3 +1,4 @@
+import { msg } from "@/lib/booking-messages";
 import { prisma } from "@/lib/prisma";
 import { allocatePackageMinutes, type PackageBalance } from "@/lib/payments/pricing";
 import { creditExpiry } from "@/lib/payments/policy";
@@ -62,14 +63,14 @@ export async function consumeBalance(
         where: { id, userId, minutesRemaining: { gte: a.minutes } },
         data: { minutesRemaining: { decrement: a.minutes } },
       });
-      if (count !== 1) throw new PaymentFlowError("היתרה השתנתה, נסו שוב", "CONFLICT");
+      if (count !== 1) throw new PaymentFlowError(msg("BALANCE_CHANGED"), "CONFLICT");
       await tx.packageUsage.create({ data: { packageId: id, kind: "CONSUME", minutes: a.minutes, appointmentId } });
     } else {
       const { count } = await tx.credit.updateMany({
         where: { id, userId, minutesRemaining: { gte: a.minutes } },
         data: { minutesRemaining: { decrement: a.minutes } },
       });
-      if (count !== 1) throw new PaymentFlowError("היתרה השתנתה, נסו שוב", "CONFLICT");
+      if (count !== 1) throw new PaymentFlowError(msg("BALANCE_CHANGED"), "CONFLICT");
       await tx.creditUsage.create({ data: { creditId: id, kind: "CONSUME", minutes: a.minutes, appointmentId } });
     }
   }

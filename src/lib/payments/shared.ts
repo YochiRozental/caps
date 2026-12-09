@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PaymentProvider } from "@/lib/payments/provider";
+import { renderMessage, type MessageCode, type MessageRef } from "@/lib/booking-messages";
 
 /** עזרים משותפים לשירותי התשלום (הזמנות, חבילות, יתרות) */
 
@@ -23,12 +24,15 @@ export type FlowErrorCode =
   | "LINK_UNKNOWN";
 
 export class PaymentFlowError extends Error {
+  /** קוד ההודעה היציב בקטלוג המרכזי (booking-messages), כשההודעה באה ממנו */
+  readonly reason?: MessageCode;
   constructor(
-    message: string,
+    message: string | MessageRef,
     readonly code: FlowErrorCode
   ) {
-    super(message);
+    super(typeof message === "string" ? message : renderMessage(message));
     this.name = "PaymentFlowError";
+    if (typeof message !== "string") this.reason = message.code;
   }
 }
 

@@ -7,6 +7,8 @@
  * - חשבון בלי כתובת מייל (הוקם בטלפון/IVR): אין מה לאמת.
  * - מתג חירום: EMAIL_VERIFICATION_ENFORCED=false מבטל את החובה ללקוחות ותיקים בלבד (לא את חסימת הרשמה שטרם אומתה).
  */
+import { messageBody } from "@/lib/booking-messages";
+
 export type VerificationSubject = {
   role: string;
   email: string | null;
@@ -40,4 +42,4 @@ export function isGoogleEmailTrusted(input: { email: string | null | undefined; 
 }
 
 /** תגובת חסימה אחידה לפעולה עסקית של משתמש מחובר שכתובתו טרם אומתה (Google שאינו מהימן). נבדק מול ה-Session המרוענן מהמסד */
-export const EMAIL_NOT_VERIFIED_BODY = { error: "יש לאמת את כתובת המייל לפני ביצוע הפעולה", code: "EMAIL_NOT_VERIFIED" } as const;
+export const EMAIL_NOT_VERIFIED_BODY = messageBody("EMAIL_NOT_VERIFIED");

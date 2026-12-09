@@ -40,6 +40,7 @@ import {
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import { usePaymentsGate } from "@/lib/payments/client";
 import { AdminCheckout } from "@/components/payments/admin-checkout";
+import { renderMessage } from "@/lib/booking-messages";
 
 type Appointment = {
   id: string;
@@ -233,13 +234,11 @@ export default function AdminAppointmentsPage() {
     setFormError(null);
     setCreateSuccess(null);
     if (!selectedUserId) {
-      setFormError("יש לבחור לקוח קיים (חיפוש לפי אימייל או שם)");
+      setFormError(renderMessage("SELECT_CUSTOMER"));
       return;
     }
     if (paymentsBlocked) {
-      setFormError(
-        "הזמנת קליניקה ידנית דורשת הפעלת מנגנון תשלום. לא ניתן לאשר הזמנה בלי תשלום או ניצול יתרה.",
-      );
+      setFormError(renderMessage("MANUAL_BOOKING_PAYMENTS_OFF"));
       return;
     }
     setFormSubmitting(true);
@@ -264,8 +263,8 @@ export default function AdminAppointmentsPage() {
       if (!res.ok) {
         setFormError(
           res.status === 404
-            ? "הזמנת קליניקה ידנית דורשת הפעלת מנגנון תשלום. לא ניתן לאשר הזמנה בלי תשלום או ניצול יתרה."
-            : (data.error ?? "שגיאה ביצירת ההחזקה"),
+            ? renderMessage("MANUAL_BOOKING_PAYMENTS_OFF")
+            : (data.error ?? renderMessage("GENERIC_ERROR")),
         );
         return;
       }
@@ -508,13 +507,15 @@ export default function AdminAppointmentsPage() {
               </div>
 
               {paymentsBlocked && (
-                <Alert tone="error">
-                  הזמנת קליניקה ידנית דורשת הפעלת מנגנון תשלום (כסף או ניצול
-                  יתרה). כרגע מנגנון התשלום אינו פעיל בסביבה זו, ולכן לא ניתן
-                  לאשר הזמנה חדשה במסך זה.
+                <Alert variant="soft" tone="error">
+                  {renderMessage("MANUAL_BOOKING_PAYMENTS_OFF")}
                 </Alert>
               )}
-              {formError && <Alert tone="error">{formError}</Alert>}
+              {formError && (
+                <Alert variant="soft" tone="error">
+                  {formError}
+                </Alert>
+              )}
 
               <button
                 type="submit"
