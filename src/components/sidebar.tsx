@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
@@ -209,7 +209,6 @@ export function Sidebar({
 }) {
   const { data: session, status } = useSession();
   const pathname = usePathname();
-  const [contactActive, setContactActive] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -221,25 +220,6 @@ export function Sidebar({
   const [prevIsAdminPath, setPrevIsAdminPath] = useState(
     pathname?.startsWith("/admin") ?? false,
   );
-
-  useEffect(() => {
-    const section = document.getElementById("contact");
-    if (!section) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setContactActive(entry.isIntersecting);
-      },
-      {
-        rootMargin: "-80px 0px -40% 0px",
-        threshold: 0,
-      },
-    );
-
-    observer.observe(section);
-
-    return () => observer.disconnect();
-  }, [pathname]);
 
   const isAdmin = session?.user?.role === "ADMIN";
   const isAuthenticated = status === "authenticated";
@@ -324,25 +304,25 @@ export function Sidebar({
         href: "/",
         label: "דף הבית",
         icon: "home",
-        active: pathname === "/" && !contactActive,
+        active: pathname === "/",
       },
       {
         href: "/gallery",
         label: "גלריה",
         icon: "image",
-        active: pathname === "/gallery" && !contactActive,
+        active: pathname === "/gallery",
       },
       {
         href: "/pricing",
         label: "מחירון",
         icon: "card",
-        active: pathname === "/pricing" && !contactActive,
+        active: pathname === "/pricing",
       },
       {
         href: "/booking",
         label: "הזמנת קליניקה",
         icon: "calendar",
-        active: pathname === "/booking" && !contactActive,
+        active: pathname === "/booking",
       },
     );
 
@@ -352,13 +332,13 @@ export function Sidebar({
           href: "/booking/my",
           label: "לוחות הזמנים שלי",
           icon: "calendarCheck",
-          active: pathname === "/booking/my" && !contactActive,
+          active: pathname === "/booking/my",
         },
         {
           href: "/profile",
           label: "הכרטיס שלי",
           icon: "user",
-          active: pathname === "/profile" && !contactActive,
+          active: pathname === "/profile",
         },
       );
     }
@@ -367,7 +347,7 @@ export function Sidebar({
       href: "#contact",
       label: "צור קשר",
       icon: "phone",
-      active: contactActive,
+      active: false, // הפריט הפעיל נקבע לפי העמוד בלבד, לא לפי גלילה
     });
   }
 
