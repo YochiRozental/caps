@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRealProviderConfigProblem } from "@/lib/payments/config";
 import { isStagingGateActive } from "@/lib/staging-gate/config";
+import { messageBody } from "@/lib/booking-messages";
 
 /**
  * ספק אמיתי (make/grow) מוגדר אך התצורה שגויה: מחזירים 503 במקום 404/דילוג על התשלום. ההודעה המפורטת (שמות משתנים
@@ -15,8 +16,7 @@ export function paymentUnavailableProblem(): string | null {
 export function paymentUnavailableResponse(problem: string) {
   return NextResponse.json(
     {
-      error: "התשלום אינו זמין כרגע, ההזמנה לא בוצעה",
-      code: "PAYMENT_UNAVAILABLE",
+      ...messageBody("PAYMENT_UNAVAILABLE"),
       ...(isStagingGateActive("") ? { detail: problem } : {}),
     },
     { status: 503 },

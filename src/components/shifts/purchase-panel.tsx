@@ -6,6 +6,7 @@ import { Alert, SectionTitle } from "@/components/ui";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { RETURN_DEGRADED_POLL_MS, RETURN_POLL_MS, resolvePurchaseOutcome, returnPanelState, type ReturnPanelState } from "@/lib/payments/embedded-checkout";
 import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
+import { renderMessage } from "@/lib/booking-messages";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { todayIsoDate } from "@/lib/slots";
 import { dateLabel } from "@/lib/shifts/labels";
@@ -184,7 +185,7 @@ export function OpenShiftPurchase({ onChanged }: { onChanged: () => void }) {
       <p className="text-sm text-stone-600">
         {open.room.name} · {dateLabel(open.startDate)} עד {dateLabel(open.endDate)} · <strong>{shekel(open.totalAgorot)}</strong> ל-12 מפגשים ({installmentsText(open.maxPayments)}). המפגשים שמורים עד {new Date(open.holdExpiresAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}.
       </p>
-      {error && <Alert tone="error">{error}</Alert>}
+      {error && <Alert variant="soft" tone="error">{error}</Alert>}
       {info && <Alert tone="success">{info}</Alert>}
       <div className="flex flex-wrap gap-2">
         {open.checkoutUrl && (
@@ -219,7 +220,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
       setQuote(null);
       const res = await api<Quote>("/api/shifts/purchase/quote", { body: { roomKey, windowId, startDate } });
       if (res.ok) setQuote(res.data as Quote);
-      else setError(res.data.error ?? "לא ניתן לחשב מחיר");
+      else setError(res.data.error ?? renderMessage("GENERIC_ERROR"));
     });
   }
 
@@ -229,11 +230,11 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
       // אותו מפתח לאותה בחירה: ניסיון חוזר מחזיר את אותה רכישה (בלי קישור ועסקה נוספים)
       if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newClientKey() };
       const res = await api<{ checkoutUrl?: string; status?: string }>("/api/shifts/purchase", { body: { roomKey, windowId, startDate, clientKey: keyRef.current.key } });
-      if (!res.ok) return setError(res.data.error ?? "לא ניתן להתחיל את הרכישה");
+      if (!res.ok) return setError(res.data.error ?? renderMessage("PAYMENT_START_FAILED"));
       if (res.data.checkoutUrl) {
         setRedirecting(true);
         window.location.assign(res.data.checkoutUrl);
-      } else setError("קישור התשלום אינו זמין כרגע. נסו שוב בעוד רגע.");
+      } else setError(renderMessage("PAYMENT_START_FAILED"));
     });
   }
 
@@ -269,7 +270,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
         <button type="button" className="btn btn-secondary" disabled={busy || !ready} onClick={calc}>
           {busy && !quote ? "מחשב..." : "חישוב מחיר ובדיקת זמינות"}
         </button>
-        {error && <Alert tone="error">{error}</Alert>}
+        {error && <Alert variant="soft" tone="error">{error}</Alert>}
         {quote && (
           <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 p-4 space-y-2 text-sm" data-testid="shift-quote">
             <p className="text-stone-800">
@@ -280,8 +281,8 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
             </p>
             {quote.postponed.length > 0 && <p className="text-stone-500">מועדים שנדחו (חג או סגירה): {quote.postponed.map((p) => dateLabel(p.date)).join(", ")}. הססיה מתארכת בהתאם.</p>}
             {quote.conflicts.length > 0 ? (
-              <Alert tone="error">
-                המשבצת אינה פנויה בכל המועדים: {quote.conflicts.map((c) => `${dateLabel(c.date)} (${c.reason})`).join(", ")}. אפשר לבחור חדר, שעה או תאריך אחרים.
+              <Alert variant="soft" tone="error">
+                {renderMessage("SESSION_CONFLICTS")} {quote.conflicts.map((c) => `${dateLabel(c.date)} (${c.reason})`).join(", ")}.
               </Alert>
             ) : (
               <button type="button" className="btn btn-primary" disabled={busy || redirecting} onClick={buy}>

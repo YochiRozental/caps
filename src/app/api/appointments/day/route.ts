@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { messageBody } from "@/lib/booking-messages";
 import { prisma } from "@/lib/prisma";
 import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
 import { blockingAppointmentWhere } from "@/lib/booking";
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
   const roomKey = searchParams.get("roomKey") as RoomKey | null;
 
   if (!date || !roomKey || !CONFLICTING_ROOM_KEYS[roomKey]) {
-    return NextResponse.json({ error: "פרמטרים חסרים" }, { status: 400 });
+    return NextResponse.json(messageBody("BAD_REQUEST"), { status: 400 });
   }
 
   const dayStart = new Date(`${date}T00:00:00`);

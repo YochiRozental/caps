@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { messageBody } from "@/lib/booking-messages";
 import { auth } from "@/auth";
 import { getBalanceView } from "@/lib/payments/views";
 import { errorResponse, getFlowProvider, notFound } from "@/lib/payments/flow";
@@ -7,7 +8,7 @@ import { errorResponse, getFlowProvider, notFound } from "@/lib/payments/flow";
 export async function GET() {
   if (!getFlowProvider()) return notFound();
   const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "יש להתחבר" }, { status: 401 });
+  if (!session?.user) return NextResponse.json(messageBody("AUTH_REQUIRED"), { status: 401 });
   try {
     return NextResponse.json(await getBalanceView(session.user.id));
   } catch (err) {

@@ -4,6 +4,7 @@ import { blockingAppointmentWhere } from "@/lib/booking";
 import { CONFLICTING_ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { assertBookable } from "@/lib/opening-hours-db";
 import { BookingError } from "@/lib/booking-error";
+import { msg } from "@/lib/booking-messages";
 import { jerusalemWallInstant } from "@/lib/jerusalem-time";
 import { regularPriceAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
@@ -28,12 +29,12 @@ export interface DebtBookingInput {
 }
 
 function parse(input: DebtBookingInput) {
-  if (!CONFLICTING_ROOM_KEYS[input.roomKey]) throw new FinanceError("חדר לא תקין", "INVALID");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new FinanceError("תאריך לא תקין", "INVALID");
+  if (!CONFLICTING_ROOM_KEYS[input.roomKey]) throw new FinanceError(msg("ROOM_INVALID"), "INVALID");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new FinanceError(msg("INVALID_DATETIME"), "INVALID");
   const m = /^(\d{2}):(\d{2})$/.exec(input.start);
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new FinanceError("שעה לא תקינה", "INVALID");
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new FinanceError(msg("INVALID_DATETIME"), "INVALID");
   if (!Number.isInteger(input.durationMinutes) || input.durationMinutes <= 0 || input.durationMinutes % 15 !== 0) {
-    throw new FinanceError("משך ההזמנה חייב להיות מכפלה של 15 דקות", "INVALID");
+    throw new FinanceError(msg("DURATION_STEP", { step: 15 }), "INVALID");
   }
   const startTime = jerusalemWallInstant(input.date, Number(m[1]) * 60 + Number(m[2]));
   const endTime = new Date(startTime.getTime() + input.durationMinutes * 60_000);
@@ -43,8 +44,8 @@ function parse(input: DebtBookingInput) {
 export async function quoteDebtBooking(input: DebtBookingInput, now: Date = new Date()) {
   const { startTime, endTime } = parse(input);
   const customer = await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true, name: true, role: true, status: true } });
-  if (!customer || customer.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
-  if (customer.status !== "APPROVED") throw new FinanceError("לא ניתן לאשר הזמנה ללקוח שאינו מאושר או שנחסם", "CONFLICT");
+  if (!customer || customer.role !== "CLIENT") throw new FinanceError(msg("CUSTOMER_NOT_FOUND"), "NOT_FOUND");
+  if (customer.status !== "APPROVED") throw new FinanceError(msg("CUSTOMER_NOT_APPROVED"), "CONFLICT");
   const conflicts = await prisma.appointment.count({
     where: {
       ...blockingAppointmentWhere(now),
@@ -77,10 +78,10 @@ export async function quoteDebtBooking(input: DebtBookingInput, now: Date = new 
 }
 
 export async function approveBookingWithDebt(input: DebtBookingInput & { adminId: string; reason?: string; confirm: unknown; expectedDebtAgorot: unknown }) {
-  if (input.confirm !== true) throw new FinanceError("יש לאשר במפורש את יצירת ההזמנה והחוב", "INVALID");
+  if (input.confirm !== true) throw new FinanceError(msg("DEBT_CONFIRM_REQUIRED"), "INVALID");
   const quote = await quoteDebtBooking(input);
   if (typeof input.expectedDebtAgorot !== "number" || input.expectedDebtAgorot !== quote.debtAgorot) {
-    throw new FinanceError("סכום החוב השתנה מאז שהוצג. יש לבדוק שוב", "CONFLICT", { debtAgorot: quote.debtAgorot });
+    throw new FinanceError(msg("DEBT_AMOUNT_CHANGED"), "CONFLICT", { debtAgorot: quote.debtAgorot });
   }
   const { startTime, endTime } = parse(input);
   const reason = input.reason?.trim().slice(0, 300) || "הזמנת מנהל ללא תשלום";

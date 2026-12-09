@@ -8,25 +8,26 @@ import { FinanceError } from "@/lib/finance/errors";
 import { getFinanceProvider } from "@/lib/finance/gate";
 import { BookingError } from "@/lib/booking-error";
 import { ShiftError } from "@/lib/shifts/errors";
+import { messageBody } from "@/lib/booking-messages";
 
 /** עזרי נתיבי HTTP של הניהול הכספי: שער, הרשאת מנהל (מול המסד, לא מול ה-JWT), CSRF ומיפוי שגיאות ללא חשיפת פרטים פנימיים */
 
-export const notFound = () => NextResponse.json({ error: "לא נמצא" }, { status: 404 });
+export const notFound = () => NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
 export const gateProvider = (): PaymentProvider | null => getFinanceProvider();
 
 type Auth = { user: { id: string }; response?: undefined } | { response: NextResponse; user?: undefined };
 
 export async function requireAdminUser(): Promise<Auth> {
   const session = await auth();
-  if (!session?.user) return { response: NextResponse.json({ error: "יש להתחבר" }, { status: 401 }) };
+  if (!session?.user) return { response: NextResponse.json(messageBody("AUTH_REQUIRED"), { status: 401 }) };
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, status: true } });
-  if (user?.role !== "ADMIN" || user.status === "BLOCKED") return { response: NextResponse.json({ error: "אין הרשאה" }, { status: 403 }) };
+  if (user?.role !== "ADMIN" || user.status === "BLOCKED") return { response: NextResponse.json(messageBody("FORBIDDEN"), { status: 403 }) };
   return { user: { id: user.id } };
 }
 
 export function mutationGuard(request: Request): NextResponse | null {
-  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "בקשה לא מורשית" }, { status: 403 });
-  if (!isJsonRequest(request)) return NextResponse.json({ error: "פורמט בקשה לא נתמך" }, { status: 415 });
+  if (!isSameOriginRequest(request)) return NextResponse.json(messageBody("BAD_REQUEST"), { status: 403 });
+  if (!isJsonRequest(request)) return NextResponse.json(messageBody("BAD_REQUEST"), { status: 415 });
   return null;
 }
 
@@ -44,17 +45,17 @@ const FLOW_STATUS = {
 export function financeErrorResponse(err: unknown) {
   if (err instanceof FinanceError) {
     const status = { NOT_FOUND: 404, FORBIDDEN: 403, INVALID: 400, CONFLICT: 409, PROVIDER_UNKNOWN: 202 }[err.code];
-    return NextResponse.json({ error: err.message, code: err.code, ...(err.details ?? {}) }, { status });
+    return NextResponse.json({ error: err.message, code: err.code, ...(err.reason ? { reason: err.reason } : {}), ...(err.details ?? {}) }, { status });
   }
   if (err instanceof ShiftError) {
     const status = ({ NOT_FOUND: 404, FORBIDDEN: 403, INVALID: 400, CONFLICT: 409 } as Record<string, number>)[err.code] ?? 400;
-    return NextResponse.json({ error: err.message, code: err.code }, { status });
+    return NextResponse.json({ error: err.message, code: err.code, ...(err.reason ? { reason: err.reason } : {}) }, { status });
   }
-  if (err instanceof PaymentFlowError) return NextResponse.json({ error: err.message, code: err.code }, { status: FLOW_STATUS[err.code] });
-  if (err instanceof BookingError) return NextResponse.json({ error: err.message, code: "BOOKING" }, { status: 409 });
+  if (err instanceof PaymentFlowError) return NextResponse.json({ error: err.message, code: err.code, ...(err.reason ? { reason: err.reason } : {}) }, { status: FLOW_STATUS[err.code] });
+  if (err instanceof BookingError) return NextResponse.json({ error: err.message, code: "BOOKING", ...(err.code ? { reason: err.code } : {}) }, { status: 409 });
   // לא מחזירים פרטים פנימיים: הודעת שגיאה עלולה להכיל נתוני בקשה
   console.error("[finance] unexpected error", err instanceof Error ? err.name : "unknown");
-  return NextResponse.json({ error: "שגיאה בעיבוד הבקשה" }, { status: 500 });
+  return NextResponse.json(messageBody("GENERIC_ERROR"), { status: 500 });
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {

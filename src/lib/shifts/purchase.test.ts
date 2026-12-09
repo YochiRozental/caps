@@ -345,8 +345,8 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
   });
 
   test("זכאות: כל לקוח מאושר רשאי; ממתין, חסום, או שלא הצהיר 18+, נחסם", async () => {
-    await assert.rejects(start({ userId: ids.pending }), /לקוח מאושר/);
-    await assert.rejects(start({ userId: ids.blocked }), /לקוח מאושר/);
+    await assert.rejects(start({ userId: ids.pending }), { reason: "NOT_APPROVED" });
+    await assert.rejects(start({ userId: ids.blocked }), { reason: "NOT_APPROVED" });
     await prisma.user.update({ where: { id: ids.a }, data: { adultDeclaredAt: null } });
     await assert.rejects(start(), /18/);
   });

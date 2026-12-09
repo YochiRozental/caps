@@ -1,4 +1,5 @@
 /** לוגיקה טהורה (ללא גישה למסד) של שעות הפעילות — משותפת לשרת ולדפדפן. לוח אחד לכל החדרים */
+import { msg, type MessageRef } from "@/lib/booking-messages";
 
 /** מסלולי פעילות: לוח שעות משותף אחד לכל החדרים, וכל חלון שייך לאחד המסלולים */
 export const ACTIVITY_TYPES = ["BOYS", "GIRLS"] as const;
@@ -309,7 +310,10 @@ function formatWindows(windows: DayInterval[]): string {
   return windows.map(formatWindow).join(" · ");
 }
 
-/** הסבר בעברית מדוע טווח אינו זמין (למסלול הנבחר), או null אם הוא זמין */
+/**
+ * הסבר פנימי מדוע טווח אינו זמין (כולל שם המסלול). אינו מוצג למשתמש ואינו נשלח ב-API: משמש כהכרעה בלבד.
+ * ההודעה שמוצגת היא OUTSIDE_HOURS בקטלוג המרכזי.
+ */
 export function explainUnavailable(
   day: ResolvedDay,
   startMinutes: number,
@@ -361,13 +365,13 @@ export function bookingViolation(
  * יום סגור קבוע (שבת, 00:00–24:00 בשעון ירושלים): נחסם לכל התפקידים, כולל מנהל.
  * בודק את תחילת ההזמנה ואת הרגע האחרון שלה (הסיום עצמו אינו נכלל).
  */
-export function closedDayViolation(start: Date, end: Date): string | null {
+export function closedDayViolation(start: Date, end: Date): MessageRef | null {
   const last = new Date(Math.max(start.getTime(), end.getTime() - 1));
   if (
     isClosedWeekday(jerusalemParts(start).weekday) ||
     isClosedWeekday(jerusalemParts(last).weekday)
   ) {
-    return "המכון סגור בשבת — לא ניתן לקבוע קליניקה ביום שבת";
+    return msg("SHABBAT_CLOSED");
   }
   return null;
 }
@@ -377,24 +381,22 @@ function closedDayRejection(
   all: HoursWindow[],
   start: Date,
   end: Date,
-): string | null {
+): MessageRef | null {
   for (const date of new Set([
     jerusalemParts(start).date,
     jerusalemParts(end).date,
   ])) {
     const day = resolveDay(all, date);
-    if (day.closed) return `סגור בתאריך זה${day.note ? ` (${day.note})` : ""}`;
+    if (day.closed) return msg("DAY_CLOSED", { note: day.note ?? undefined });
   }
   return null;
 }
 
-/** הודעת חסימה כללית ללקוח (אתר/IVR/משמרות): כשהדחייה נובעת מהמסלול (בנים/בנות) אין לחשוף את סוג המסלול או את סיבת הדחייה המדויקת */
-const PUBLIC_UNAVAILABLE_MESSAGE = "המועד אינו זמין להזמנה";
-
 /**
  * יום סגור חוסם את כולם (גם מנהל); שעות הפעילות והמסלול נאכפים על כולם מלבד מנהל (source ADMIN),
  * שרשאי לחרוג מהן בימי פעילות. שבת נבדקת בנפרד ותמיד קודם (closedDayViolation).
- * ללקוח (לא ADMIN) הודעת דחייה לפי שעות/מסלול היא כללית בלבד — ראו PUBLIC_UNAVAILABLE_MESSAGE.
+ * ללקוח (לא ADMIN) הודעת הדחייה לפי שעות/מסלול היא כללית בלבד (OUTSIDE_HOURS): אין לחשוף את סוג המסלול (בנים/בנות)
+ * או את סיבת הדחייה המדויקת.
  */
 export function hoursRejection(
   all: HoursWindow[],
@@ -402,13 +404,11 @@ export function hoursRejection(
   end: Date,
   source: string,
   track?: BookingTrack,
-): string | null {
+): MessageRef | null {
   const closed = closedDayRejection(all, start, end);
   if (closed) return closed;
   if (source === "ADMIN") return null;
-  return bookingViolation(all, start, end, track)
-    ? PUBLIC_UNAVAILABLE_MESSAGE
-    : null;
+  return bookingViolation(all, start, end, track) ? msg("OUTSIDE_HOURS") : null;
 }
 
 /** טווח ברירת המחדל של יומן ביום ללא חלונות פתוחים ובלי הזמנות (8:00–20:00). אינו שעות פעילות — רק תצוגה */

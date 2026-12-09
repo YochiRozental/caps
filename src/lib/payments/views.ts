@@ -1,3 +1,4 @@
+import { msg } from "@/lib/booking-messages";
 import { prisma } from "@/lib/prisma";
 import { quoteHold } from "@/lib/payments/booking-payment";
 import { loadUsableBalances } from "@/lib/payments/balances";
@@ -149,7 +150,7 @@ export interface HoldDetails {
 export async function getHoldDetails(appointmentId: string, userId: string, now: Date = new Date()): Promise<HoldDetails> {
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
   // מסתירים קיום הזמנה של אחרים
-  if (!appt || appt.userId !== userId) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
+  if (!appt || appt.userId !== userId) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
 
   const durationMinutes = (appt.endTime.getTime() - appt.startTime.getTime()) / 60_000;
   const holdActive = appt.status === "PENDING_PAYMENT" && !!appt.holdExpiresAt && appt.holdExpiresAt.getTime() > now.getTime();

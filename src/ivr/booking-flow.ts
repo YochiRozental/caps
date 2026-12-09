@@ -284,7 +284,7 @@ async function runBookingDialog(
   } catch (err) {
     const message =
       err instanceof BookingError
-        ? err.message
+        ? err.ivrMessage()
         : "אירעה שגיאה בהזמנת הקליניקה, נסו שוב מאוחר יותר";
     return call.id_list_message([text(message)]);
   }
