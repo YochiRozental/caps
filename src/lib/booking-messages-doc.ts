@@ -20,10 +20,10 @@ const NUMERIC = { min: 70001, max: 70002, minutes: 70003, step: 70004 } as const
 
 function variants(code: MessageCode, audience: "client" | "ivr"): string[] {
   const out: string[] = [];
-  for (const workshop of [false, true]) {
+  for (const context of ["booking", "package", "session"]) for (const workshop of [false, true]) {
     for (const canPayCash of [false, true]) {
       for (const withNote of [false, true]) {
-        const params: MessageParams = { ...NUMERIC, hours: "{hours}", note: withNote ? "{note}" : undefined, workshop, canPayCash };
+        const params: MessageParams = { ...NUMERIC, hours: "{hours}", note: withNote ? "{note}" : undefined, workshop, canPayCash, context };
         let text = renderMessage(code, audience, params);
         for (const [name, value] of Object.entries(NUMERIC)) text = text.split(String(value)).join(`{${name}}`);
         if (!out.includes(text)) out.push(text);
