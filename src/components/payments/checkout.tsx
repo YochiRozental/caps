@@ -27,7 +27,7 @@ import {
   useSingleFlight,
 } from "@/lib/payments/client";
 import type { HoldDetails } from "@/lib/payments/views";
-import { renderMessage } from "@/lib/booking-messages";
+import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import type { RoomKey } from "@/generated/prisma/client";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
@@ -227,7 +227,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
       if (!res.ok)
         setNotice({
           tone: "error",
-          text: res.data.error ?? renderMessage("PAYMENT_START_FAILED"),
+          text: paymentAttemptError(res),
         });
       // ספק אמיתי (Grow דרך Make): מעבר אוטומטי לדף התשלום האישי. הכתובת נבדקה בשרת מול דומיין מאושר, ובכל זאת
       // מעבירים רק HTTPS. החזרה מהדף אינה אישור: ההזמנה מאושרת רק אחרי אימות בשרת (האימות התקופתי למטה)

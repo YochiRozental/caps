@@ -16,7 +16,7 @@ export async function GET() {
   try {
     return NextResponse.json({ open: await getOpenShiftPurchase(authed.user.id, provider) });
   } catch (err) {
-    return purchaseErrorResponse(err);
+    return purchaseErrorResponse(err, { paymentAttempt: false });
   }
 }
 

@@ -80,6 +80,6 @@ export function purchaseGateProvider(): PaymentProvider | null {
 }
 
 /** שגיאות של שירות הרכישה: ShiftError (התנגשויות, זכאות) או PaymentFlowError (רכישה פתוחה, ספק) */
-export function purchaseErrorResponse(err: unknown) {
-  return err instanceof ShiftError ? shiftErrorResponse(err) : paymentErrorResponse(err);
+export function purchaseErrorResponse(err: unknown, opts: { paymentAttempt?: boolean } = { paymentAttempt: true }) {
+  return err instanceof ShiftError ? shiftErrorResponse(err) : paymentErrorResponse(err, opts);
 }

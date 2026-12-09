@@ -93,7 +93,7 @@ export async function POST(request: Request) {
         );
       } catch (err) {
         outcome = "failed";
-        return errorResponse(err);
+        return errorResponse(err, { paymentAttempt: true });
       }
     });
   } finally {

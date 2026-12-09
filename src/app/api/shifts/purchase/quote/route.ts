@@ -16,6 +16,6 @@ export async function POST(request: Request) {
       await quoteShiftPurchase({ userId: authed.user.id, roomKey: (str(body?.roomKey) ?? "") as RoomKey, windowId: str(body?.windowId) ?? "", startDate: str(body?.startDate) ?? "" })
     );
   } catch (err) {
-    return purchaseErrorResponse(err);
+    return purchaseErrorResponse(err, { paymentAttempt: false });
   }
 }

@@ -21,6 +21,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
     return NextResponse.json(withoutProviderInternals(started));
   } catch (err) {
-    return errorResponse(err);
+    return errorResponse(err, { paymentAttempt: true });
   }
 }
