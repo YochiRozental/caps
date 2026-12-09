@@ -5,19 +5,22 @@ import { auth } from "@/auth";
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
 import { Icon, type IconName } from "@/components/ui";
 
-const FEATURES: { icon: IconName; title: string; text: string }[] = [
+const FEATURES: { icon: IconName; title: string; text: string; href: string }[] = [
   {
     icon: "door",
+    href: "/gallery",
     title: "מגוון חדרים",
     text: "",
   },
   {
     icon: "calendar",
+    href: "/booking",
     title: "הליך הזמנת קליניקה בקלות",
     text: "בוחרים חדר, תאריך ושעה - ויש לכם קליניקה מאובזרת ונעימה .",
   },
   {
     icon: "calendarCheck",
+    href: "/booking/my",
     title: "ההזמנות שלך במקום אחד",
     text: "צפייה בהזמנות הקרובות וביטול בלחיצה.",
   },
@@ -127,15 +130,19 @@ export default async function Home() {
 
       <section className="grid sm:grid-cols-3 gap-4">
         {FEATURES.map((f) => (
-          <div key={f.title} className="card card-hover p-7">
+          <Link
+            key={f.title}
+            href={f.href}
+            className="group card card-hover block cursor-pointer p-7 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-400"
+          >
             <span className="w-12 h-12 rounded-2xl bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-600 ring-1 ring-bronze-200 shadow-sm flex items-center justify-center mb-5">
               <Icon name={f.icon} className="w-6 h-6" />
             </span>
-            <h2 className="font-display text-lg font-bold text-stone-900 mb-1.5">
+            <h2 className="font-display text-lg font-bold text-stone-900 mb-1.5 transition-colors group-hover:text-brand-700">
               {f.title}
             </h2>
             <p className="text-sm text-stone-500 leading-relaxed">{f.text}</p>
-          </div>
+          </Link>
         ))}
       </section>
     </div>
