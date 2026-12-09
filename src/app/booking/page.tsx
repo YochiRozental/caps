@@ -573,37 +573,37 @@ export default function BookingPage() {
               >
                 שעת התחלה
               </SectionTitle>
-              <div
-                className="mb-5 text-sm rounded-xl bg-cream-50 ring-1 ring-cream-200 px-3.5 py-3 space-y-2"
-                aria-live="polite"
-              >
-                {(!dayHours || availableWindows.length > 0) && (
+              {(!dayHours || availableWindows.length > 0) && (
+                <div
+                  className="mb-5 text-sm rounded-xl bg-cream-50 ring-1 ring-cream-200 px-3.5 py-3 space-y-2"
+                  aria-live="polite"
+                >
                   <p className="font-semibold text-stone-600">
                     שעות פעילות ביום זה:
                   </p>
-                )}
-                {!dayHours ? (
-                  <p className="text-stone-500">טוען...</p>
-                ) : availableWindows.length === 0 ? null : (
-                  <ul className="space-y-1.5">
-                    {availableWindows.map((w, i) => (
-                      <li
-                        key={i}
-                        className="flex flex-wrap items-baseline justify-between gap-x-3 text-stone-800"
-                      >
-                        <span className="tabular-nums font-semibold" dir="ltr">
-                          {formatWindow(w)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="text-xs text-stone-500">
-                  {userTrack === null
-                    ? "התחברו כדי להזמין — יוצגו לך השעות הפנויות עבורך."
-                    : "שעות שעברו אינן זמינות לבחירה."}
-                </p>
-              </div>
+                  {!dayHours ? (
+                    <p className="text-stone-500">טוען...</p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {availableWindows.map((w, i) => (
+                        <li
+                          key={i}
+                          className="flex flex-wrap items-baseline justify-between gap-x-3 text-stone-800"
+                        >
+                          <span className="tabular-nums font-semibold" dir="ltr">
+                            {formatWindow(w)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {userTrack === null && (
+                    <p className="text-xs text-stone-500">
+                      התחברו כדי להזמין — יוצגו לך השעות הפנויות עבורך.
+                    </p>
+                  )}
+                </div>
+              )}
               <ClockTimePicker
                 id="booking-time"
                 inline
