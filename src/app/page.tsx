@@ -1,24 +1,27 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
-import { Icon, Logo, LogoMark, type IconName } from "@/components/ui";
+import { Icon, type IconName } from "@/components/ui";
+import { prisma } from "@/lib/prisma";
+import { cloudinaryLoader } from "@/lib/gallery/cloudinary-loader";
 
-const FEATURES: { icon: IconName; title: string; text: string }[] = [
-  {
-    icon: "door",
-    title: "מגוון חדרים",
-    text: "",
-  },
-  {
-    icon: "calendar",
-    title: "הליך הזמנת קליניקה בקלות",
-    text: "בוחרים חדר, תאריך ושעה - ויש לכם קליניקה מאובזרת ונעימה .",
-  },
-  {
-    icon: "calendarCheck",
-    title: "ההזמנות שלך במקום אחד",
-    text: "צפייה בהזמנות הקרובות וביטול בלחיצה.",
-  },
+// התמונה בחלק "אודות" נלקחת מהגלריה הקיימת, ולכן הדף נטען בכל בקשה (כמו דף הגלריה)
+export const dynamic = "force-dynamic";
+
+const HIGHLIGHTS: { icon: IconName; title: string }[] = [
+  { icon: "armchair", title: "4 חדרי קליניקה" },
+  { icon: "clock", title: "השכרה לפי שעה" },
+  { icon: "users", title: "חדר סדנאות" },
+  { icon: "coffee", title: "מטבחון מאובזר" },
+  { icon: "pin", title: "במודיעין עילית" },
+];
+
+const BENEFITS: { icon: IconName; title: string }[] = [
+  { icon: "shield", title: "מרחב דיסקרטי ושקט" },
+  { icon: "armchair", title: "נוחות מלאה לך וללקוחותיך" },
+  { icon: "gem", title: "עיצוב מוקפד ומקצועי" },
+  { icon: "heart", title: "אווירה נעימה ומזמינה" },
 ];
 
 export const metadata: Metadata = {
@@ -52,82 +55,191 @@ const JSON_LD = {
   ],
 };
 
-export default function Home() {
+/** עלה קווי בהשראת סמל הלוגו — אלמנט עיטורי בלבד */
+function LeafOutline({ className }: { className?: string }) {
   return (
-    <div className="space-y-8">
+    <svg viewBox="0 0 120 140" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M60 6C26 38 14 78 60 134 106 78 94 38 60 6Z"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path d="M60 30v104" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+async function getAboutImage() {
+  try {
+    return await prisma.galleryImage.findFirst({
+      orderBy: { sortOrder: "asc" },
+      select: { url: true, title: true },
+    });
+  } catch {
+    // אם אין גישה לנתונים, החלק מוצג ללא תמונה (לא מייצרים תמונה חלופית)
+    return null;
+  }
+}
+
+export default async function Home() {
+  const aboutImage = await getAboutImage();
+
+  return (
+    <div className="home-page overflow-x-clip">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }}
       />
-      <section className="panel-brand rounded-[2rem]">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 opacity-60 -z-10"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 15% 20%, rgba(213,167,111,0.26), transparent 40%), radial-gradient(circle at 85% 90%, rgba(10,52,82,0.55), transparent 45%)",
-          }}
-        />
-        <div className="relative grid md:grid-cols-2 gap-10 items-center px-6 py-12 sm:px-12 sm:py-16">
-          <div>
-            <div className="mb-8 rounded-2xl bg-linear-to-b from-white to-cream-100 shadow-lg ring-1 ring-bronze-300/40 p-4 w-fit">
-              <Logo size="lg" />
-            </div>
-            <h1 className="font-display text-4xl sm:text-6xl font-bold leading-[1.1] mb-6">
-              מקום מקצועי
-              <br />
-              לפגישות שלך
+
+      {/* ---------- Hero ---------- */}
+      <section className="relative bg-cream-50">
+        <div className="grid lg:grid-cols-2 lg:min-h-[34rem]">
+          <div className="relative z-10 order-2 lg:order-1 px-6 sm:px-10 lg:ps-[max(3rem,calc((100vw-80rem)/2+2rem))] lg:pe-8 pt-4 pb-24 lg:py-20 flex flex-col justify-center">
+            <h1 className="font-display text-6xl sm:text-7xl font-bold leading-none text-brand-800 mb-5">
+              הקפסולה
             </h1>
-            <p className="font-display text-xl sm:text-2xl text-bronze-300 mb-5">
-              הקפסולה – קליניקות מעוצבות להשכרה לפי שעה במודיעין עילית
+            <p className="font-display text-2xl sm:text-3xl font-bold leading-snug text-bronze-700 max-w-md">
+              קליניקות מעוצבות להשכרה לפי שעה במודיעין עילית
             </p>
-            <p className="text-white/80 text-lg leading-relaxed mb-8 max-w-md">
-              קליניקות יפיפיות ומאובזרות, במודל השכרה גמיש אנו מספקים פתרון
-              אולטמטיבי למטפלים, יועצים, מאמנים ולכל מי שזקוק למרחב נעים ומזמין
-              לפגישות שקטות. מעוניינים בשעה קבועה או בכרטיסיה? החל מ 25 ש”ח לשעה
-              במסלולים הקבועים, ומ 57 לשעה בכרטיסיות הרשמו כאן וניצור איתכם קשר
+            <div aria-hidden="true" className="my-6 h-0.5 w-20 rounded-full bg-bronze-400" />
+            <p className="text-lg leading-relaxed text-stone-700 max-w-md mb-8">
+              מרחב מקצועי, נעים ומעורר השראה לטיפולים, ייעוץ, אימון, סדנאות ופגישות עסקיות.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/booking"
-                className="btn btn-bronze px-7! py-3! text-base!"
-              >
-                להזמנת קליניקה
-                <Icon name="arrowLeft" className="w-4 h-4" />
+              <Link href="/booking" className="btn btn-primary px-7! py-3! text-base!">
+                <Icon name="calendar" className="w-5 h-5" />
+                הזמנת חדר עכשיו
               </Link>
               <Link
-                href="/register"
-                className="btn px-7! py-3! text-base! border border-white/30 text-white hover:bg-white/10"
+                href="/gallery"
+                className="btn px-7! py-3! text-base! border-2 border-brand-700 text-brand-800 bg-white/60 hover:bg-white"
               >
-                הרשמה
+                צפייה בחדרים
+                <Icon name="chevronLeft" className="w-4 h-4" />
               </Link>
             </div>
           </div>
 
-          <div className="hidden md:flex justify-center">
-            <div className="relative w-72 h-72 lg:w-80 lg:h-80 rounded-full bg-white/5 border border-white/15 flex items-center justify-center backdrop-blur-sm">
-              <div className="absolute inset-6 rounded-full border border-bronze-300/25" />
-              <div className="absolute -inset-6 rounded-full border border-white/5" />
-              <span className="rounded-full p-4 bg-linear-to-b from-white to-cream-200 shadow-2xl ring-1 ring-bronze-300/40">
-                <LogoMark className="w-40 h-40 lg:w-44 lg:h-44" />
-              </span>
-            </div>
+          <div className="relative order-1 lg:order-2 h-64 sm:h-80 lg:h-auto">
+            <Image
+              src="/images/hero-clinic.webp"
+              alt="פינת ישיבה בקליניקה בהקפסולה: שלוש כורסאות וליד שולחן קפה מעץ"
+              fill
+              priority
+              sizes="(min-width: 1280px) 640px, (min-width: 1024px) 50vw, 100vw"
+              className="hero-photo object-cover object-[50%_62%]"
+            />
+            {/* מעבר אורגני רך בין התמונה לרקע הטקסט */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 200 800"
+              preserveAspectRatio="none"
+              className="hidden lg:block absolute inset-y-0 start-[-1px] h-full w-28 text-cream-50"
+            >
+              <path d="M200 0H0C70 150 20 290 60 420 100 560 40 680 0 800H200Z" fill="currentColor" />
+            </svg>
+            <div
+              aria-hidden="true"
+              className="lg:hidden absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-cream-50 to-transparent"
+            />
           </div>
         </div>
       </section>
 
-      <section className="grid sm:grid-cols-3 gap-4">
-        {FEATURES.map((f) => (
-          <div key={f.title} className="card card-hover p-7">
-            <span className="w-12 h-12 rounded-2xl bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-600 ring-1 ring-bronze-200 shadow-sm flex items-center justify-center mb-5">
-              <Icon name={f.icon} className="w-6 h-6" />
-            </span>
-            <h2 className="font-display text-lg font-bold text-stone-900 mb-1.5">
-              {f.title}
+      {/* ---------- רצועת יתרונות ---------- */}
+      <section aria-label="יתרונות הקפסולה" className="relative z-10 -mt-12 px-4 sm:px-8">
+        <ul className="mx-auto grid max-w-6xl grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-6 rounded-3xl border border-bronze-200/60 bg-white px-4 py-7 shadow-deep">
+          {HIGHLIGHTS.map((h, i) => (
+            <li
+              key={h.title}
+              className={`flex flex-col items-center gap-3 px-3 text-center ${
+                i > 0 ? "lg:border-s lg:border-bronze-200" : ""
+              }`}
+            >
+              <Icon name={h.icon} className="w-9 h-9 text-bronze-500" strokeWidth={1.4} />
+              <span className="font-semibold text-stone-800">{h.title}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* ---------- אודות ---------- */}
+      <section className="mx-auto max-w-6xl px-4 sm:px-8 py-20 sm:py-24">
+        <div className={`grid items-center gap-12 ${aboutImage ? "lg:grid-cols-2" : ""}`}>
+          <div className="relative">
+            <LeafOutline className="absolute -top-10 -start-6 h-24 w-20 text-bronze-300/60 hidden sm:block" />
+            <h2 className="font-display text-3xl sm:text-4xl font-bold leading-tight text-brand-800 mb-5">
+              מרחב עבודה מקצועי, בדיוק בשבילך
             </h2>
-            <p className="text-sm text-stone-500 leading-relaxed">{f.text}</p>
+            <div aria-hidden="true" className="mb-6 h-0.5 w-16 rounded-full bg-bronze-400" />
+            <p className="text-lg leading-loose text-stone-700 max-w-xl">
+              הקפסולה מציעה קליניקות מעוצבות, מאובזרות ונוחות, המותאמות למטפלים, מאמנים, יועצים, מדריכים
+              ומנחים. המקום מאפשר להעניק ללקוחות חוויה מקצועית ואיכותית – בגמישות ובהתאם לצורך.
+            </p>
           </div>
-        ))}
+
+          {aboutImage && (
+            <div className="relative aspect-[4/3] overflow-hidden rounded-s-[5rem] rounded-e-3xl rounded-tl-[5rem] rounded-br-[5rem] shadow-deep ring-1 ring-bronze-200/60">
+              <Image
+                loader={cloudinaryLoader}
+                src={aboutImage.url}
+                alt={aboutImage.title ?? "אחד מחדרי הקליניקה בהקפסולה"}
+                fill
+                sizes="(min-width: 1024px) 560px, 100vw"
+                className="object-cover"
+                loading="lazy"
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ---------- רצועת קריאה לפעולה ---------- */}
+      <section className="px-4 sm:px-8 pb-20 sm:pb-24">
+        <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2.5rem] bg-linear-to-l from-bronze-100 via-cream-100 to-bronze-50 border border-bronze-200/60 px-6 py-10 sm:px-12 sm:py-12">
+          <LeafOutline className="absolute -bottom-6 start-6 h-40 w-32 text-bronze-300/40" />
+          <div className="relative flex flex-col items-center gap-6 text-center md:flex-row md:text-start md:gap-8">
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-bronze-600 shadow-soft ring-1 ring-bronze-200">
+              <Icon name="calendarCheck" className="w-8 h-8" />
+            </span>
+            <div className="flex-1">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-brand-800 mb-2">
+                צמיחה לעסק שלך מתחילה במקום הנכון
+              </h2>
+              <p className="text-stone-700">הזמנה פשוטה, גמישה ונוחה – אונליין.</p>
+            </div>
+            <Link href="/booking" className="btn btn-primary px-8! py-3! text-base!">
+              הזמנת חדר אונליין
+              <Icon name="arrowLeft" className="w-4 h-4" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------- יתרונות המתחם ---------- */}
+      <section aria-label="יתרונות המתחם" className="relative bg-brand-800 text-white">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1440 70"
+          preserveAspectRatio="none"
+          className="absolute inset-x-0 top-0 h-10 sm:h-16 w-full text-background -translate-y-px"
+        >
+          <path d="M0 0H1440V20C1180 80 880 0 600 32 340 62 140 56 0 12Z" fill="currentColor" />
+        </svg>
+        <ul className="mx-auto grid max-w-6xl grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-10 px-4 sm:px-8 pt-24 pb-16 sm:pt-32 sm:pb-20">
+          {BENEFITS.map((b, i) => (
+            <li
+              key={b.title}
+              className={`flex flex-col items-center gap-4 px-2 text-center ${
+                i > 0 ? "lg:border-s lg:border-white/15" : ""
+              }`}
+            >
+              <Icon name={b.icon} className="w-10 h-10 text-bronze-300" strokeWidth={1.4} />
+              <span className="text-lg font-semibold leading-snug">{b.title}</span>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );
