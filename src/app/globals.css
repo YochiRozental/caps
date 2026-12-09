@@ -366,3 +366,19 @@ body {
   max-width: none;
   width: 100%;
 }
+
+/* דף הבית בלבד: אזורי התוכן שלו תופסים את כל הרוחב ומנהלים בעצמם את הריווח */
+#main-content:has(> .home-page) {
+  max-width: none;
+  padding: 0;
+}
+
+/* תמונת ה-hero: דהייה הדרגתית לכיוון רקע הטקסט (ימין בשולחן עבודה, למטה במובייל) */
+.hero-photo {
+  mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+}
+@media (min-width: 1024px) {
+  .hero-photo {
+    mask-image: linear-gradient(to right, #000 55%, transparent 100%);
+  }
+}

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { Icon, Logo, LogoMark, type IconName } from "@/components/ui";
 import { useDialogFocus } from "@/components/a11y/use-dialog-focus";
+import { HomeTopNav } from "@/components/home/home-top-nav";
 
 type NavItem = {
   href: string;
@@ -372,6 +373,8 @@ export function Sidebar({
   }
 
   const homeHref = isAdmin ? "/admin" : "/";
+  // בדף הבית (ללקוחות) בשולחן עבודה מוצג סרגל עליון במקום התפריט הצדי. שאר העמודים ללא שינוי.
+  const isHomeLayout = pathname === "/" && !isAdmin;
 
   return (
     <>
@@ -471,6 +474,7 @@ export function Sidebar({
 
       {/* פריסת שולחן עבודה: תפריט צדדי + תוכן */}
       <div className="lg:flex lg:min-h-screen">
+        {!isHomeLayout && (
         <aside
           data-a11y-sidebar=""
           data-a11y-collapsed={collapsed ? "" : undefined}
@@ -532,8 +536,19 @@ export function Sidebar({
             <AuthSection collapsed={collapsed} />
           </div>
         </aside>
+        )}
 
-        <div className="flex-1 min-w-0 flex flex-col">{children}</div>
+        <div className="flex-1 min-w-0 flex flex-col">
+          {isHomeLayout && (
+            <HomeTopNav
+              bookingHref="/booking"
+              links={links
+                .filter((l) => l.href !== "/booking")
+                .map(({ href, label, active }) => ({ href, label, active }))}
+            />
+          )}
+          {children}
+        </div>
       </div>
     </>
   );
