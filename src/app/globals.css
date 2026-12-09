@@ -366,3 +366,13 @@ body {
   max-width: none;
   width: 100%;
 }
+
+/* דף הבית — תמונת ה-hero: דהייה הדרגתית לכיוון רקע הטקסט (ימין בשולחן עבודה, למטה במובייל) */
+.hero-photo {
+  mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+}
+@media (min-width: 1024px) {
+  .hero-photo {
+    mask-image: linear-gradient(to right, #000 82%, transparent 100%);
+  }
+}
