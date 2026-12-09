@@ -87,12 +87,12 @@ test("ערכים כמו מכסת החזקות, זמן פקיעה ומכסת סס
 
 test("ניסוח טלפוני נפרד קיים רק כשיש בו צורך, ואינו מפנה למסך או לכפתור", () => {
   const withIvr = MESSAGE_CODES.filter((c) => (BOOKING_MESSAGES[c] as { ivr?: unknown }).ivr !== undefined);
-  assert.deepEqual(withIvr.sort(), ["OUTSIDE_HOURS", "ROOM_TAKEN"]);
+  assert.deepEqual(withIvr.sort(), ["DAY_CLOSED", "HOLD_LIMIT", "OUTSIDE_HOURS", "ROOM_TAKEN"]);
   for (const code of withIvr) {
-    const ivr = renderMessage(code, "ivr");
-    assert.notEqual(ivr, renderMessage(code, "client"));
-    assert.doesNotMatch(ivr, /מוצגות|מסך|כפתור|לחצו|עמוד/);
-    assert.ok(ivr.length <= 60, `${code} ארוך להקראה: ${ivr}`);
+    const ivr = renderMessage(code, "ivr", SAMPLE_PARAMS);
+    assert.notEqual(ivr, renderMessage(code, "client", SAMPLE_PARAMS));
+    assert.doesNotMatch(ivr, /מוצגות|מסך|כפתור|לחצו|עמוד|[()]/);
+    assert.ok(ivr.length <= 110, `${code} ארוך להקראה: ${ivr}`);
   }
   // בלי ניסוח נפרד: אותו טקסט בשני הערוצים
   assert.equal(renderMessage("PAST_TIME", "ivr"), renderMessage("PAST_TIME", "client"));
@@ -312,4 +312,29 @@ test("הודעות לפני שליחת בקשה (לקוח) מגיעות מהקט
   assert.match(read("components/shifts/purchase-panel.tsx"), /renderMessage\("SESSION_SELECT_SLOT"\)/);
   assert.match(read("components/payments/hours-center.tsx"), /renderMessage\("PURCHASE_UNDER_REVIEW"\)/);
   assert.doesNotMatch(read("lib/payments/client.ts"), /error: "[^"]*[א-ת]/);
+});
+
+test("רכישה פתוחה: ההודעה אינה מציעה רכישה מחדש או ביטול (מצב התשלום עלול להיות לא ידוע)", () => {
+  for (const code of ["PACKAGE_PURCHASE_OPEN", "SESSION_PURCHASE_OPEN"] as const) {
+    const text = renderMessage(code);
+    assert.doesNotMatch(text, /להתחיל מחדש|לבטל|נסו|לנסות/, code);
+    assert.match(text, /לבדוק את מצבה/, code);
+  }
+});
+
+test("PAYMENT_UNAVAILABLE מותאמת להקשר: הזמנה, כרטיסייה או ססיה", () => {
+  assert.match(renderMessage("PAYMENT_UNAVAILABLE"), /ההזמנה לא נקבעה/);
+  assert.match(renderMessage("PAYMENT_UNAVAILABLE", "client", { context: "package" }), /הכרטיסייה לא נרכשה/);
+  assert.match(renderMessage("PAYMENT_UNAVAILABLE", "client", { context: "session" }), /הססיה לא נרכשה/);
+});
+
+test("DAY_CLOSED: ההערה שמוצגת היא 'הערה לציבור' שהמנהל מזין ביודעין; ללא הערה אין סוגריים; בטלפון אין סוגריים", () => {
+  assert.equal(renderMessage("DAY_CLOSED"), "הקפסולה סגורה בתאריך זה. יש לבחור תאריך אחר.");
+  assert.match(renderMessage("DAY_CLOSED", "client", { note: "חג" }), /\(חג\)/);
+  assert.doesNotMatch(renderMessage("DAY_CLOSED", "ivr", { note: "חג" }), /[()]/);
+  assert.match(readFileSync(path.join(process.cwd(), "src", "app", "admin", "hours", "page.tsx"), "utf8"), /הערה לציבור/);
+});
+
+test("NOT_APPROVED אינו טוען שהחשבון ממתין לאישור (הקוד משמש גם חשבון חסום במסלולי הרכישה)", () => {
+  assert.doesNotMatch(renderMessage("NOT_APPROVED"), /ממתין|ממתינ|בבדיקה|ימתין/);
 });

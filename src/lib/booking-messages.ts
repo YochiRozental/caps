@@ -38,9 +38,9 @@ const num = (v: MessageParams[string]) => (typeof v === "number" ? v : undefined
 export const BOOKING_MESSAGES = {
   // ───────────── חשבון והרשאות ─────────────
   AUTH_REQUIRED: def("account", "יש להתחבר כדי להמשיך."),
-  EMAIL_NOT_VERIFIED: def("account", "יש לאמת את כתובת המייל כדי להמשיך. האימות מתבצע במסך אימות המייל."),
+  EMAIL_NOT_VERIFIED: def("account", "כדי להמשיך, יש לאמת את כתובת המייל."),
   PROFILE_INCOMPLETE: def("account", "יש להשלים את פרטי החשבון לפני ההזמנה."),
-  ACCOUNT_SETUP_PENDING: def("account", "החשבון עדיין בהגדרה. יש לפנות להנהלה להשלמת ההגדרה לפני הזמנה."),
+  ACCOUNT_SETUP_PENDING: def("account", "טרם הושלמה הגדרת החשבון. להשלמת התהליך יש לפנות להנהלת הקפסולה."),
   NOT_APPROVED: def("account", "הפעולה אפשרית רק לחשבון מאושר. מצב החשבון מופיע במסך מצב החשבון."),
   ACCOUNT_BLOCKED: def("account", "החשבון אינו פעיל להזמנות. לפרטים יש לפנות להנהלה."),
   ADULT_DECLARATION_REQUIRED: def("account", "לפני רכישה יש לאשר שאתם בני 18 ומעלה."),
@@ -58,13 +58,17 @@ export const BOOKING_MESSAGES = {
   START_NOT_ON_HOUR: def("availability", "שעת ההתחלה חייבת להיות שעה עגולה."),
   DURATION_TOO_SHORT: def("availability", (p) => `משך ההזמנה המינימלי הוא ${num(p.min) ?? ""} דקות.`),
   DURATION_TOO_LONG: def("availability", (p) => `משך ההזמנה המקסימלי הוא ${num(p.max) ?? ""} דקות.`),
-  DURATION_ONE_HOUR: def("availability", "ההזמנה היא לשעה אחת בכל פעם."),
+  DURATION_ONE_HOUR: def("availability", "ניתן להזמין קליניקה לשעה אחת בכל הזמנה."),
   DURATION_STEP: def("availability", (p) => `משך ההזמנה חייב להיות מכפלה של ${num(p.step) ?? ""} דקות.`),
   PAST_TIME: def("availability", "השעה שנבחרה כבר עברה. יש לבחור שעה מאוחרת יותר."),
   SHABBAT_CLOSED: def("availability", "הקפסולה סגורה בשבת. יש לבחור יום אחר."),
-  DAY_CLOSED: def("availability", (p) => `הקפסולה סגורה בתאריך זה${p.note ? ` (${p.note})` : ""}. יש לבחור תאריך אחר.`),
-  HOURS_LOADING: def("availability", "טוען שעות פעילות..."),
-  NO_ACTIVITY_DAY: def("availability", "אין פעילות ביום זה. יש לבחור תאריך אחר."),
+  DAY_CLOSED: def(
+    "availability",
+    (p) => `הקפסולה סגורה בתאריך זה${p.note ? ` (${p.note})` : ""}. יש לבחור תאריך אחר.`,
+    (p) => `הקפסולה סגורה בתאריך זה${p.note ? `, ${p.note}` : ""}. יש לבחור תאריך אחר.`,
+  ),
+  HOURS_LOADING: def("availability", "שעות הפעילות נטענות..."),
+  NO_ACTIVITY_DAY: def("availability", "לא ניתן לבצע הזמנה בתאריך זה. יש לבחור תאריך אחר."),
   OUTSIDE_HOURS: def(
     "availability",
     "השעה שנבחרה אינה זמינה להזמנה. יש לבחור שעה אחרת מהשעות הפנויות.",
@@ -82,16 +86,21 @@ export const BOOKING_MESSAGES = {
     "הקליניקה כבר תפוסה בשעה זו. יש לבחור שעה אחרת או קליניקה אחרת.",
     "הקליניקה תפוסה בשעה זו. יש לבחור שעה אחרת.",
   ),
-  NO_CLINIC_AVAILABLE: def("rooms", "אין קליניקה פנויה בתאריך ובשעות שנבחרו. יש לנסות שעה אחרת."),
-  AUTO_PICK_STALE: def(
+  NO_CLINIC_AVAILABLE: def("rooms", "אין קליניקה פנויה במועד שנבחר. יש לבחור מועד אחר."),
+  AUTO_PICK_STALE: def("rooms", "המועד השתנה. יש לבצע בחירת קליניקה מחדש."),
+  HOLD_LIMIT: def(
     "rooms",
-    "התאריך או השעות השתנו, ולכן הבחירה האוטומטית אינה תקפה. יש ללחוץ שוב על ״בחרו עבורי קליניקה פנויה״ או לבחור קליניקה ידנית.",
+    (p) => {
+      const max = num(p.max);
+      const minutes = num(p.minutes);
+      return `הגעת למכסת ההזמנות הממתינות לתשלום${max !== undefined ? ` (${max})` : ""}. יש להשלים תשלום באחת מהן או להמתין לפקיעת תוקפן${minutes !== undefined ? ` (עד ${minutes} דקות)` : ""}.`;
+    },
+    (p) => {
+      const max = num(p.max);
+      const minutes = num(p.minutes);
+      return `הגעת למכסת ההזמנות הממתינות לתשלום${max !== undefined ? `, שהיא ${max}` : ""}. יש להשלים תשלום באחת מהן או להמתין לפקיעת תוקפן${minutes !== undefined ? `, עד ${minutes} דקות` : ""}.`;
+    },
   ),
-  HOLD_LIMIT: def("rooms", (p) => {
-    const max = num(p.max);
-    const minutes = num(p.minutes);
-    return `יש כבר ${max !== undefined ? `${max} ` : ""}הזמנות הממתינות לתשלום. יש להשלים תשלום באחת מהן, או להמתין לפקיעתה${minutes !== undefined ? ` (עד ${minutes} דקות)` : ""} ולנסות שוב.`;
-  }),
 
   // ───────────── כרטיסיות ויתרות ─────────────
   INSUFFICIENT_BALANCE: def("packages", (p) => {
@@ -102,14 +111,14 @@ export const BOOKING_MESSAGES = {
   BALANCE_COVERS_ORDER: def("packages", "היתרה מכסה את ההזמנה במלואה. יש לאשר את ההזמנה מהיתרה, ללא תשלום."),
   PACKAGE_UNKNOWN: def("packages", "הכרטיסייה שנבחרה אינה קיימת. יש לבחור מחדש."),
   PACKAGE_NOT_AVAILABLE_ONLINE: def("packages", (p) => `בשלב זה אפשר לרכוש באתר כרטיסייה רגילה של ${p.hours ?? ""} שעות בלבד.`),
-  PACKAGE_PURCHASE_OPEN: def("packages", "יש רכישת כרטיסייה פתוחה. אפשר להמשיך אותה או להתחיל רכישה מחדש."),
+  PACKAGE_PURCHASE_OPEN: def("packages", "יש רכישת כרטיסייה פתוחה. יש להמשיך אותה או לבדוק את מצבה לפני רכישה חדשה."),
   CASH_BOOKING_NOT_AVAILABLE: def(
     "packages",
     "בשלב זה אפשר להזמין קליניקה רק מיתרת כרטיסייה. תשלום בכסף זמין לרכישת כרטיסייה בלבד.",
   ),
 
   // ───────────── תשלומים והחזקות ─────────────
-  PAYMENT_UNAVAILABLE: def("payments", "לא ניתן להשלים תשלום כרגע, ולכן ההזמנה לא נקבעה. יש לנסות שוב מאוחר יותר."),
+  PAYMENT_UNAVAILABLE: def("payments", (p) => `לא ניתן להשלים תשלום כרגע, ולכן ${p.context === "package" ? "הכרטיסייה לא נרכשה" : p.context === "session" ? "הססיה לא נרכשה" : "ההזמנה לא נקבעה"}. יש לנסות שוב מאוחר יותר.`),
   PAYMENT_REQUIRED: def("payments", "ההזמנה מושלמת במסך התשלום. יש להתחיל מחדש מעמוד ההזמנה."),
   HOLD_EXPIRED: def("payments", "הזמן להשלמת ההזמנה הסתיים והקליניקה שוחררה. יש לבחור שעה מחדש."),
   BOOKING_NOT_PENDING: def("payments", "ההזמנה כבר אינה ממתינה לתשלום. אפשר לבדוק את מצבה בהזמנות שלי."),
@@ -139,22 +148,22 @@ export const BOOKING_MESSAGES = {
   DEBT_CONFIRM_REQUIRED: def("payments", "יש לאשר במפורש את יצירת ההזמנה והחוב."),
 
   // ───────────── ססיות וחידושים ─────────────
-  SESSION_SELECT_SLOT: def("sessions", "יש לבחור משבצת שעות ותאריך התחלה כדי לחשב מחיר."),
-  SESSION_CONFLICTS: def("sessions", "יש התנגשויות במועדים שנבחרו. יש לבחור קליניקה, משבצת או תאריך התחלה אחרים."),
+  SESSION_SELECT_SLOT: def("sessions", "יש לבחור שעות קבועות ותאריך התחלה כדי לבדוק זמינות ולקבל מחיר."),
+  SESSION_CONFLICTS: def("sessions", "חלק מהמועדים שנבחרו אינם פנויים. יש לבחור קליניקה, שעות או תאריך התחלה אחרים."),
   SESSION_ROOM_TAKEN: def("sessions", "הקליניקה תפוסה במפגש אחד או יותר. יש לבחור קליניקה, משבצת או תאריך התחלה אחרים."),
   SESSION_LIMIT: def("sessions", (p) => {
     const max = num(p.max);
     return `הגעתם למספר הססיות המרבי${max !== undefined ? ` (${max})` : ""}. אפשר להוסיף ססיה רק אחרי סיום או ביטול של ססיה קיימת.`;
   }),
-  SESSION_PURCHASE_OPEN: def("sessions", "יש רכישת ססיה פתוחה. אפשר להמשיך אותה או לבטל אותה ולהתחיל מחדש."),
+  SESSION_PURCHASE_OPEN: def("sessions", "יש רכישת ססיה פתוחה. יש להמשיך אותה או לבדוק את מצבה לפני רכישה חדשה."),
   SESSION_NOT_RENEWABLE: def("sessions", "לא ניתן לחדש את הססיה."),
   SESSION_CANCELLED_NOT_RENEWABLE: def("sessions", "ססיה שבוטלה אינה ניתנת לחידוש."),
   RENEW_CONFIRM_REQUIRED: def("sessions", "חידוש ססיה מחייב אישור מפורש."),
   SESSION_NOT_FOUND: def("sessions", "הססיה לא נמצאה."),
   PURCHASE_NOT_FOUND: def("sessions", "הרכישה לא נמצאה."),
   SESSION_NO_OCCURRENCES: def("sessions", "אין מפגשים בתקופה שנבחרה."),
-  SESSION_NOT_ENOUGH_SLOTS: def("sessions", "לא נמצאו מספיק מועדים פתוחים לססיה. יש לבחור תאריך התחלה אחר."),
-  SESSION_SLOT_UNAVAILABLE: def("sessions", "משבצת השעות שנבחרה אינה זמינה. יש לבחור משבצת אחרת."),
+  SESSION_NOT_ENOUGH_SLOTS: def("sessions", "לא נמצאו מספיק מועדים זמינים להשלמת הססיה. יש לבחור תאריך התחלה אחר."),
+  SESSION_SLOT_UNAVAILABLE: def("sessions", "השעות שנבחרו אינן זמינות לססיה. יש לבחור שעות אחרות."),
   SESSION_WEEKDAY_INVALID: def("sessions", "היום שנבחר אינו זמין לססיה."),
   SESSION_START_DATE_INVALID: def("sessions", "תאריך ההתחלה אינו תקין."),
   SESSION_START_DAY_MISMATCH: def("sessions", "היום שנבחר אינו תואם לתאריך ההתחלה."),
@@ -164,8 +173,8 @@ export const BOOKING_MESSAGES = {
   // ───────────── שגיאות כלליות ─────────────
   GENERIC_ERROR: def("general", "אירעה תקלה והפעולה לא הושלמה. יש לנסות שוב, ואם הבעיה חוזרת, לפנות להנהלה."),
   BAD_REQUEST: def("general", "הבקשה לא התקבלה כראוי. יש לרענן את העמוד ולנסות שוב."),
-  REQUEST_ALREADY_USED: def("general", "הבקשה כבר שימשה לרכישה אחרת. יש לרענן את העמוד ולנסות שוב."),
-  NETWORK_ERROR: def("general", "לא ניתן להתחבר כרגע. יש לבדוק את החיבור לאינטרנט ולנסות שוב."),
+  REQUEST_ALREADY_USED: def("general", "לא ניתן להמשיך בבקשה זו. יש לבדוק את מצב הרכישה לפני ניסיון נוסף."),
+  NETWORK_ERROR: def("general", "אירעה בעיית תקשורת. יש לבדוק את החיבור לאינטרנט ולנסות שוב."),
   NOT_FOUND: def("general", "לא נמצא."),
   USER_NOT_FOUND: def("general", "החשבון לא נמצא."),
 } as const satisfies Record<string, Def>;

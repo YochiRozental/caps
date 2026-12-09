@@ -13,10 +13,11 @@ export function paymentUnavailableProblem(): string | null {
   return problem;
 }
 
-export function paymentUnavailableResponse(problem: string) {
+/** context: ההקשר שבו המשתמש נתקל בכשל (הזמנה, רכישת כרטיסייה או רכישת ססיה), לניסוח מתאים */
+export function paymentUnavailableResponse(problem: string, context: "booking" | "package" | "session" = "booking") {
   return NextResponse.json(
     {
-      ...messageBody("PAYMENT_UNAVAILABLE"),
+      ...messageBody("PAYMENT_UNAVAILABLE", { context }),
       ...(isStagingGateActive("") ? { detail: problem } : {}),
     },
     { status: 503 },
