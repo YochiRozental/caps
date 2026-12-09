@@ -476,7 +476,7 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     const cash = await payBooking.quoteHold({ appointmentId: hold.id, userId: ids.a, useBalance: false });
     assert.equal(cash.cashAgorot, 15000);
     // יתרה לא מספקת לאישור מיתרה בלבד: נדחה בלי ניכוי חלקי
-    await assert.rejects(payBooking.confirmBookingFromBalance({ appointmentId: hold.id, userId: ids.a, provider }), /אין מספיק יתרה/);
+    await assert.rejects(payBooking.confirmBookingFromBalance({ appointmentId: hold.id, userId: ids.a, provider }), { code: "INSUFFICIENT_BALANCE", reason: "INSUFFICIENT_BALANCE" });
     assert.equal((await prisma.hoursPackage.findFirstOrThrow({ where: { userId: ids.a } })).minutesRemaining, 60);
   });
 

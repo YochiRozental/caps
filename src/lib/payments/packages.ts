@@ -1,3 +1,4 @@
+import { msg } from "@/lib/booking-messages";
 import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { prisma } from "@/lib/prisma";
 import { findHoursPackage, packageExpiry, packageMinutes, trialDiscountAgorot } from "@/lib/payments/pricing";
@@ -111,18 +112,18 @@ export async function startPackagePurchase(params: {
   const { userId, hours, clientKey, provider, workshop = false } = params;
 
   const user = await timeStep("db.user", () => prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true, adultDeclaredAt: true } }));
-  if (!user) throw new PaymentFlowError("המשתמש לא נמצא", "NOT_FOUND");
+  if (!user) throw new PaymentFlowError(msg("USER_NOT_FOUND"), "NOT_FOUND");
   // התפקיד והסטטוס נבדקים מול המסד ולא מול ה-session
   if (user.role !== "CLIENT" || user.status !== "APPROVED") {
-    throw new PaymentFlowError("רק לקוח מאושר רשאי לרכוש חבילה", "FORBIDDEN");
+    throw new PaymentFlowError(msg(user.role !== "CLIENT" ? "CLIENT_ONLY" : "NOT_APPROVED"), "FORBIDDEN");
   }
   // הצהרת 18+ נדרשת לפני רכישה חדשה (גם ממשתמש ותיק שטרם הצהיר). נאכף בשרת
-  if (!user.adultDeclaredAt) throw new PaymentFlowError("לפני רכישה יש לאשר שאתם בני 18 ומעלה", "FORBIDDEN");
+  if (!user.adultDeclaredAt) throw new PaymentFlowError(msg("ADULT_DECLARATION_REQUIRED"), "FORBIDDEN");
   const pricing = await timeStep("db.pricing", () => getRegularPricing());
   const option = findHoursPackage(hours, packageOptionsFor(pricing, workshop));
-  if (!option) throw new PaymentFlowError("חבילה לא קיימת", "INVALID");
+  if (!option) throw new PaymentFlowError(msg("PACKAGE_UNKNOWN"), "INVALID");
   assertOnlinePackageAllowed(provider, option.hours, workshop);
-  if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError("מפתח הבקשה אינו תקין", "INVALID");
+  if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
 
   const idempotencyKey = `package:${userId}:${clientKey}`;
   const trialOffer = isTrialCardOffer(option.hours, workshop);
@@ -142,7 +143,7 @@ export async function startPackagePurchase(params: {
         const open = await tx.payment.findFirst({ where: { userId, purpose: "PACKAGE", status: "PENDING" }, orderBy: { createdAt: "desc" } });
         if (open) {
           if (open.packageHours === option.hours && open.packageWorkshop === workshop) return open;
-          throw new PaymentFlowError("יש לך רכישת כרטיסייה פתוחה. אפשר להמשיך אותה או להתחיל רכישה מחדש.", "PURCHASE_OPEN");
+          throw new PaymentFlowError(msg("PACKAGE_PURCHASE_OPEN"), "PURCHASE_OPEN");
         }
         // ההכרעה על הנחת ההתנסות נעשית תחת אותה נעילה: שתי רכישות מקבילות לא יקבלו שתיהן את ההטבה
         let discountAgorot = 0;
@@ -174,7 +175,7 @@ export async function startPackagePurchase(params: {
   }
   // אותו מפתח לרכישה אחרת (משתמש/סוג/שעות שונים) נדחה, גם כשהתשלום הקיים נמצא בתוך הטרנזקציה
   if (payment.userId !== userId || payment.purpose !== "PACKAGE" || payment.packageHours !== option.hours || payment.packageWorkshop !== workshop) {
-    throw new PaymentFlowError("מפתח הבקשה כבר שימש לרכישה אחרת", "CONFLICT");
+    throw new PaymentFlowError(msg("REQUEST_ALREADY_USED"), "CONFLICT");
   }
 
   if (payment.status !== "PENDING") {
@@ -195,7 +196,7 @@ export async function startPackagePurchase(params: {
   const stateProvider = provider as CreateStateProvider;
   if (!payment.providerPaymentId && stateProvider.getCreateRequestState && (await stateProvider.getCreateRequestState(payment.idempotencyKey)) === "unknown") {
     await sendOpsAlertOnce({ kind: "LINK_UNKNOWN", paymentId: payment.id, environment: provider.environment, amountAgorot: payment.amountAgorot });
-    throw new PaymentFlowError("לא ניתן לאמת כרגע את מצב הרכישה הפתוחה. פנינו לבירור, ונעדכן בהקדם. אין לבצע תשלום נוסף.", "LINK_UNKNOWN");
+    throw new PaymentFlowError(msg("PAYMENT_STATE_UNKNOWN"), "LINK_UNKNOWN");
   }
 
   // אידמפוטנטי מול הספק לפי אותו מפתח: קריסה לפני שמירת המזהה לא תיצור תשלום שני, ורכישה שממשיכים מחזירה את
@@ -318,9 +319,9 @@ export async function finalizePackagePayment(params: {
   const { paymentId, provider, now = new Date(), recheck = false, beforeApply } = params;
 
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { hoursPackage: true } });
-  if (!payment || payment.purpose !== "PACKAGE") throw new PaymentFlowError("התשלום לא נמצא", "NOT_FOUND");
+  if (!payment || payment.purpose !== "PACKAGE") throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
-    throw new PaymentFlowError("התשלום אינו שייך לספק הנוכחי", "INVALID");
+    throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   }
   const result = (outcome: PackageFinalizeOutcome, packageId?: string): PackageFinalizeResult => ({
     outcome,
@@ -339,7 +340,7 @@ export async function finalizePackagePayment(params: {
   const verify = async () => {
     const verified = await provider.getPaymentStatus(payment.providerPaymentId!);
     if (verified.providerPaymentId !== payment.providerPaymentId) {
-      throw new PaymentFlowError("תשובת הספק אינה תואמת לתשלום", "INVALID");
+      throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
     }
     return verified;
   };
@@ -540,7 +541,7 @@ export async function restartPackagePurchase(params: {
   const { userId, paymentId, now = new Date() } = params;
   const provider = params.provider as CreateStateProvider;
   const payment = await prisma.payment.findFirst({ where: { id: paymentId, userId, purpose: "PACKAGE" } });
-  if (!payment) throw new PaymentFlowError("הרכישה לא נמצאה", "NOT_FOUND");
+  if (!payment) throw new PaymentFlowError(msg("PURCHASE_NOT_FOUND"), "NOT_FOUND");
   if (payment.status === "CANCELLED") return { restarted: true, outcome: "PAYMENT_CANCELLED" };
   if (payment.status !== "PENDING") {
     const r = await finalizePackagePayment({ paymentId, provider, now });
@@ -550,16 +551,13 @@ export async function restartPackagePurchase(params: {
   if (!payment.providerPaymentId) {
     const state = provider.getCreateRequestState ? await provider.getCreateRequestState(payment.idempotencyKey) : "unknown";
     if (state === "pending" || state === "none") {
-      throw new PaymentFlowError("בקשת התשלום עדיין בעיבוד. נסו שוב בעוד רגע.", "CONFLICT");
+      throw new PaymentFlowError(msg("PAYMENT_IN_PROGRESS"), "CONFLICT");
     }
     const existing =
       state === "done" && provider.findExistingPaymentRequest ? await provider.findExistingPaymentRequest(payment.idempotencyKey) : null;
     if (!existing) {
       await sendOpsAlertOnce({ kind: "LINK_UNKNOWN", paymentId: payment.id, environment: provider.environment, amountAgorot: payment.amountAgorot, now });
-      throw new PaymentFlowError(
-        "לא ניתן לאמת כרגע את מצב הרכישה הקודמת, ולכן אי אפשר להתחיל מחדש. פנינו לבירור. אין לבצע תשלום נוסף.",
-        "LINK_UNKNOWN"
-      );
+      throw new PaymentFlowError(msg("PAYMENT_STATE_UNKNOWN"), "LINK_UNKNOWN");
     }
     await prisma.payment.updateMany({ where: { id: payment.id, providerPaymentId: null }, data: { providerPaymentId: existing.providerPaymentId } });
   }

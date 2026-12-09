@@ -1,3 +1,4 @@
+import { msg } from "@/lib/booking-messages";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { writeAudit } from "@/lib/finance/audit";
@@ -34,7 +35,7 @@ export async function requireActiveWindow(
   opts: { allowInactive?: boolean } = {}
 ): Promise<ShiftWindowDef> {
   const row = await db.shiftWindow.findUnique({ where: { id } });
-  if (!row || (!row.active && !opts.allowInactive)) throw new ShiftError("משבצת שעות לא קיימת או אינה פעילה", "INVALID");
+  if (!row || (!row.active && !opts.allowInactive)) throw new ShiftError(msg("SESSION_SLOT_UNAVAILABLE"), "INVALID");
   return toDef(row);
 }
 

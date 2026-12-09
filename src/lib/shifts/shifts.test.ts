@@ -335,7 +335,7 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     await createOk(ids.b, { startDate: "2027-02-17", weekday: 3, roomKey: "ROOM4" });
     // יום שאינו תואם לתאריך (שני מול רביעי): נדחה בלי ליצור דבר
     const before = await prisma.shift.count({});
-    await assert.rejects(() => create(ids.a, { startDate: "2027-02-17", weekday: 1, roomKey: "ROOM2" }), { code: "INVALID", message: "היום אינו תואם לתאריך ההתחלה" });
+    await assert.rejects(() => create(ids.a, { startDate: "2027-02-17", weekday: 1, roomKey: "ROOM2" }), { code: "INVALID", reason: "SESSION_START_DAY_MISMATCH" });
     // שבת (20.2): נדחית
     await assert.rejects(() => create(ids.a, { startDate: "2027-02-20", roomKey: "ROOM2" }), { code: "INVALID" });
     assert.equal(await prisma.shift.count({}), before);

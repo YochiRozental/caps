@@ -2,6 +2,7 @@ import type { PrismaClient, RoomKey } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { blockingAppointmentWhere, lockRoomZone } from "@/lib/booking";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
+import { msg, renderMessage } from "@/lib/booking-messages";
 import { hoursRejection, resolveDay } from "@/lib/opening-hours";
 import { loadWindows, trackForUser } from "@/lib/opening-hours-db";
 import { isUniqueViolation } from "@/lib/payments/shared";
@@ -119,15 +120,15 @@ export async function planOccurrences(
 ): Promise<{ occurrences: PlannedOccurrence[]; conflicts: ShiftConflict[]; window: ShiftWindowDef }> {
   const { userId, roomKey, weekday, windowId, from, to, startDate, allowInactiveWindow, priceOverrideAgorot } = input;
 
-  if (!ROOM_KEYS.includes(roomKey)) throw new ShiftError("חדר לא קיים", "INVALID");
-  if (!SHIFT_WEEKDAYS.includes(weekday as (typeof SHIFT_WEEKDAYS)[number])) throw new ShiftError("יום בשבוע לא תקין (אין משמרות בשבת)", "INVALID");
+  if (!ROOM_KEYS.includes(roomKey)) throw new ShiftError(msg("ROOM_INVALID"), "INVALID");
+  if (!SHIFT_WEEKDAYS.includes(weekday as (typeof SHIFT_WEEKDAYS)[number])) throw new ShiftError(msg("SESSION_WEEKDAY_INVALID"), "INVALID");
 
   await ensureRooms();
   const room = await db.room.findUnique({ where: { key: roomKey } });
-  if (!room || !room.active) throw new ShiftError("החדר המבוקש אינו זמין", "INVALID");
+  if (!room || !room.active) throw new ShiftError(msg("ROOM_UNAVAILABLE"), "INVALID");
 
   const track = await trackForUser(userId);
-  if (!track) throw new ShiftError("יש להשלים מגדר בפרופיל כדי להזמין משמרת", "INVALID");
+  if (!track) throw new ShiftError(msg("ACCOUNT_SETUP_PENDING"), "INVALID");
 
   const baseWindow = await requireActiveWindow(windowId, db, { allowInactive: allowInactiveWindow });
   // חדר סדנאות מתומחר במחיר חודשי נפרד; מכאן והלאה monthlyPriceAgorot של המשבצת הוא המחיר החל על החדר שנבחר
@@ -147,15 +148,15 @@ export async function planOccurrences(
     if (day.closed) {
       // סגירה מפורשת של תאריך (חריג של מנהל): המופע מדולג והלקוח זכאי לשעה חלופית. יום שבועי סגור: אי אפשר לקבוע משמרת בו
       if (day.source === "exception") occ.skipReason = `יום סגור${day.note ? ` (${day.note})` : ""}`;
-      else conflicts.push({ date, reason: "היום סגור לפי שעות הפעילות" });
+      else conflicts.push({ date, reason: renderMessage("DAY_CLOSED") });
       return occ;
     }
     const rejection = hoursRejection(windows, startTime, endTime, "SHIFT", track);
-    if (rejection) conflicts.push({ date, reason: rejection });
+    if (rejection) conflicts.push({ date, reason: renderMessage(rejection) });
     return occ;
   });
 
-  if (occurrences.length === 0) throw new ShiftError("אין מופעים בתקופה שנבחרה", "INVALID");
+  if (occurrences.length === 0) throw new ShiftError(msg("SESSION_NO_OCCURRENCES"), "INVALID");
   return { occurrences, conflicts, window: shiftWindow };
 }
 
@@ -201,7 +202,7 @@ export async function findRoomConflicts(db: Db, roomKey: RoomKey, occurrences: P
   });
   return live
     .filter((o) => rows.some((r) => r.startTime < o.endTime && r.endTime > o.startTime))
-    .map((o) => ({ date: o.date, reason: "החדר תפוס בשעות אלה" }));
+    .map((o) => ({ date: o.date, reason: renderMessage("ROOM_TAKEN") }));
 }
 
 /** הצעה לתצוגה מקדימה בלבד: תכנון + בדיקת זמינות, ללא נעילה וללא כתיבה */
@@ -219,9 +220,9 @@ export async function assertShiftEligible(userId: string, db: PrismaClient = def
     where: { id: userId },
     select: { role: true, status: true, mustChangePassword: true },
   });
-  if (!user || user.role !== "CLIENT") throw new ShiftError("רק לקוח רשאי להזמין משמרת", "FORBIDDEN");
-  if (user.status === "BLOCKED") throw new ShiftError("החשבון חסום", "FORBIDDEN");
-  if (user.status !== "APPROVED") throw new ShiftError("החשבון טרם אושר", "FORBIDDEN");
+  if (!user || user.role !== "CLIENT") throw new ShiftError(msg("CLIENT_ONLY"), "FORBIDDEN");
+  if (user.status === "BLOCKED") throw new ShiftError(msg("ACCOUNT_BLOCKED"), "FORBIDDEN");
+  if (user.status !== "APPROVED") throw new ShiftError(msg("NOT_APPROVED"), "FORBIDDEN");
 }
 
 // ───────────────────────────── יצירה ─────────────────────────────
@@ -251,9 +252,9 @@ function resultFor(shift: { id: string; status: string; occurrencePriceAgorot: n
  * לתאריך (אחרת INVALID); שבת נדחית בבדיקת היום הקיימת (planOccurrences)
  */
 export function shiftWeekdayForStart(startDate: string, requested?: number): number {
-  if (!parseIso(startDate)) throw new ShiftError("תאריך התחלה לא תקין", "INVALID");
+  if (!parseIso(startDate)) throw new ShiftError(msg("SESSION_START_DATE_INVALID"), "INVALID");
   const weekday = weekdayOf(startDate);
-  if (requested !== undefined && requested !== weekday) throw new ShiftError("היום אינו תואם לתאריך ההתחלה", "INVALID");
+  if (requested !== undefined && requested !== weekday) throw new ShiftError(msg("SESSION_START_DAY_MISMATCH"), "INVALID");
   return weekday;
 }
 
@@ -266,8 +267,8 @@ export async function createShift(
   await assertShiftEligible(userId, db);
   // משמרת נקבעת בתיאום עם מנהל בלבד: לקוח אינו רשאי ליצור אותה בעצמו (נבדק מול המסד, לא מול הבקשה)
   const actor = await db.user.findUnique({ where: { id: createdById }, select: { role: true } });
-  if (actor?.role !== "ADMIN") throw new ShiftError("משמרת קבועה נקבעת על ידי מנהל בלבד", "FORBIDDEN");
-  if (!CLIENT_KEY.test(clientKey)) throw new ShiftError("מפתח הבקשה אינו תקין", "INVALID");
+  if (actor?.role !== "ADMIN") throw new ShiftError(msg("SESSION_ADMIN_ONLY"), "FORBIDDEN");
+  if (!CLIENT_KEY.test(clientKey)) throw new ShiftError(msg("BAD_REQUEST"), "INVALID");
   const idempotencyKey = `shift:${userId}:${clientKey}`;
 
   const replay = await db.shift.findUnique({ where: { idempotencyKey }, include: { charges: true } });
@@ -277,11 +278,11 @@ export async function createShift(
   }
 
   const openShifts = await db.shift.count({ where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } } });
-  if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError("הגעת למספר המשמרות המרבי", "CONFLICT");
+  if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError(msg("SESSION_LIMIT", { max: MAX_OPEN_SHIFTS_PER_USER }), "CONFLICT");
 
   const legacyModel = params.legacyModel === true;
   const plan = await buildPlan({ userId, roomKey, weekday, windowId, startDate, now, legacyModel }, db);
-  if (plan.conflicts.length > 0) throw new ShiftError("לא ניתן ליצור את המשמרת בגלל התנגשויות", "CONFLICT", { conflicts: plan.conflicts });
+  if (plan.conflicts.length > 0) throw new ShiftError(msg("SESSION_CONFLICTS"), "CONFLICT", { conflicts: plan.conflicts });
 
   const room = await db.room.findUniqueOrThrow({ where: { key: roomKey } });
   let shiftId: string;
@@ -297,7 +298,7 @@ export async function createShift(
         return earlier.id;
       }
       const conflicts = await findRoomConflicts(tx, roomKey, plan.occurrences, now);
-      if (conflicts.length > 0) throw new ShiftError("החדר תפוס באחד או יותר מהמופעים", "CONFLICT", { conflicts });
+      if (conflicts.length > 0) throw new ShiftError(msg("SESSION_ROOM_TAKEN"), "CONFLICT", { conflicts });
 
       const shift = await tx.shift.create({
         data: {
@@ -378,10 +379,10 @@ export async function createShift(
  */
 export async function renewShift(params: { shiftId: string; adminId: string; clientKey: string; confirm: unknown; startDate?: string; now?: Date; db?: PrismaClient }) {
   const { shiftId, adminId, clientKey, now = new Date(), db = defaultDb } = params;
-  if (params.confirm !== true) throw new ShiftError("חידוש ססיה דורש אישור מפורש", "INVALID");
+  if (params.confirm !== true) throw new ShiftError(msg("RENEW_CONFIRM_REQUIRED"), "INVALID");
   const shift = await db.shift.findUnique({ where: { id: shiftId }, include: { room: true } });
-  if (!shift) throw new ShiftError("הססיה לא נמצאה", "NOT_FOUND");
-  if (shift.status === "CANCELLED") throw new ShiftError("ססיה שבוטלה אינה ניתנת לחידוש", "CONFLICT");
+  if (!shift) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
+  if (shift.status === "CANCELLED") throw new ShiftError(msg("SESSION_CANCELLED_NOT_RENEWABLE"), "CONFLICT");
   let startDate = params.startDate ?? addDaysIso(shift.endDate, 7);
   if (!params.startDate) while (weekdayOf(startDate) !== shift.weekday) startDate = addDaysIso(startDate, 1);
   return createShift({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, weekday: shift.weekday, clientKey, createdById: adminId, renewedFromShiftId: shift.id, now, db });

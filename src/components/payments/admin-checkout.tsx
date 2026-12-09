@@ -18,6 +18,8 @@ import {
   useSingleFlight,
 } from "@/lib/payments/client";
 import type { HoldDetails } from "@/lib/payments/views";
+import { renderMessage } from "@/lib/booking-messages";
+import { isWorkshopRoom } from "@/lib/payments/pricing";
 import type { RoomKey } from "@/generated/prisma/client";
 import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
 
@@ -120,7 +122,11 @@ function noticeForOutcome(outcome: string): Notice | null {
 
 function NoticeBox({ notice }: { notice: Notice }) {
   if (notice.tone !== "warn")
-    return <Alert tone={notice.tone}>{notice.text}</Alert>;
+    return (
+      <Alert variant="soft" tone={notice.tone}>
+        {notice.text}
+      </Alert>
+    );
   return (
     <p
       role="status"
@@ -172,7 +178,7 @@ export function AdminCheckout({
     if (!res.ok) {
       setNotice({
         tone: "error",
-        text: res.data.error ?? "שגיאה בטעינת ההזמנה",
+        text: res.data.error ?? renderMessage("GENERIC_ERROR"),
       });
       return null;
     }
@@ -199,7 +205,7 @@ export function AdminCheckout({
         } else if (!res.ok) {
           setNotice({
             tone: "error",
-            text: res.data.error ?? "לא ניתן לאמת את התשלום כעת",
+            text: res.data.error ?? renderMessage("PAYMENT_VERIFY_FAILED"),
           });
         }
         await load();
@@ -234,7 +240,7 @@ export function AdminCheckout({
     void (async () => {
       const res = await api<{ checkoutUrl?: string }>(`/api/admin/payments/holds/${appointmentId}/pay`, { body: resumeBody(pending) });
       if (res.ok && isHttps(res.data.checkoutUrl)) setCheckoutUrl(res.data.checkoutUrl);
-      else if (!res.ok) setNotice({ tone: "error", text: res.data.error ?? "לא ניתן לשחזר את קישור התשלום" });
+      else if (!res.ok) setNotice({ tone: "error", text: res.data.error ?? renderMessage("PAYMENT_START_FAILED") });
     })();
   }, [pending, checkoutUrl, appointmentId]);
 
@@ -272,7 +278,7 @@ export function AdminCheckout({
       if (!res.ok)
         setNotice({
           tone: "error",
-          text: res.data.error ?? "לא ניתן לפתוח תשלום",
+          text: res.data.error ?? renderMessage("PAYMENT_START_FAILED"),
         });
       else if (isHttps(res.data.checkoutUrl)) {
         // כמו בתהליך הלקוח (checkout.tsx): מעבר לדף התשלום של Grow באותה לשונית. החזרה אינה אישור: ההזמנה מאושרת רק אחרי אימות בשרת
@@ -294,12 +300,15 @@ export function AdminCheckout({
       else if (res.data.code === "INSUFFICIENT_BALANCE") {
         setNotice({
           tone: "error",
-          text: "היתרה השתנתה ואינה מספיקה. לא נוכו דקות. אפשר לשלם בכסף.",
+          text: renderMessage("INSUFFICIENT_BALANCE", "client", {
+            workshop: isWorkshopRoom(details?.room.key ?? ""),
+            canPayCash: !!details?.cashOnlyPlan,
+          }),
         });
       } else
         setNotice({
           tone: "error",
-          text: res.data.error ?? "לא ניתן לאשר מהיתרה",
+          text: res.data.error ?? renderMessage("GENERIC_ERROR"),
         });
       await load();
     });
@@ -311,7 +320,7 @@ export function AdminCheckout({
         body: {},
       });
       if (res.ok) onCancelled();
-      else setNotice({ tone: "error", text: res.data.error ?? "לא ניתן לבטל" });
+      else setNotice({ tone: "error", text: res.data.error ?? renderMessage("GENERIC_ERROR") });
     });
   }
 

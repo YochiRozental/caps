@@ -13,6 +13,7 @@ import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/
 import { PaymentFlowError, audit, environmentOf, isUniqueViolation, lockPaymentRow, lockUserRow } from "@/lib/payments/shared";
 import { addDays, weekdayOf } from "@/lib/shifts/calendar";
 import { ShiftError } from "@/lib/shifts/errors";
+import { msg } from "@/lib/booking-messages";
 import { SHIFT_HOLD_MINUTES, MAX_OPEN_SHIFTS_PER_USER } from "@/lib/shifts/policy";
 import { assertShiftEligible, buildPlan, findRoomConflicts, shiftWeekdayForStart } from "@/lib/shifts/schedule";
 import { rebalanceSessions12, SESSIONS_MODEL } from "@/lib/shifts/sessions12";
@@ -109,12 +110,12 @@ export async function startShiftPurchase(params: {
 }): Promise<StartedShiftPurchase> {
   const { userId, roomKey, windowId, startDate, clientKey, provider, now = new Date() } = params;
   assertOnlineShiftPaymentAllowed(provider);
-  if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError("מפתח הבקשה אינו תקין", "INVALID");
+  if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
 
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true, adultDeclaredAt: true } });
-  if (!user) throw new PaymentFlowError("המשתמש לא נמצא", "NOT_FOUND");
-  if (user.role !== "CLIENT" || user.status !== "APPROVED") throw new PaymentFlowError("רק לקוח מאושר רשאי לרכוש ססיה", "FORBIDDEN");
-  if (!user.adultDeclaredAt) throw new PaymentFlowError("לפני רכישה יש לאשר שאתם בני 18 ומעלה", "FORBIDDEN");
+  if (!user) throw new PaymentFlowError(msg("USER_NOT_FOUND"), "NOT_FOUND");
+  if (user.role !== "CLIENT" || user.status !== "APPROVED") throw new PaymentFlowError(msg(user.role !== "CLIENT" ? "CLIENT_ONLY" : "NOT_APPROVED"), "FORBIDDEN");
+  if (!user.adultDeclaredAt) throw new PaymentFlowError(msg("ADULT_DECLARATION_REQUIRED"), "FORBIDDEN");
   await assertShiftEligible(userId);
 
   // רכישות פתוחות שהחזקתן פקעה משתחררות לפני שבודקים התנגשות (best-effort: אינן חוסמות גם בלי זה)
@@ -126,10 +127,10 @@ export async function startShiftPurchase(params: {
   let resumed = false;
   if (payment) {
     // אותו מפתח לרכישה אחרת (משתמש/סוג שונה) נדחה
-    if (payment.userId !== userId || payment.purpose !== "SHIFT_PURCHASE" || !payment.shiftPurchase) throw new PaymentFlowError("מפתח הבקשה כבר שימש לרכישה אחרת", "CONFLICT");
+    if (payment.userId !== userId || payment.purpose !== "SHIFT_PURCHASE" || !payment.shiftPurchase) throw new PaymentFlowError(msg("REQUEST_ALREADY_USED"), "CONFLICT");
   } else {
     const plan = await buildPlan({ userId, roomKey, weekday, windowId, startDate, now });
-    if (plan.conflicts.length > 0) throw new ShiftError("לא ניתן לרכוש את הססיה בגלל התנגשויות", "CONFLICT", { conflicts: plan.conflicts });
+    if (plan.conflicts.length > 0) throw new ShiftError(msg("SESSION_CONFLICTS"), "CONFLICT", { conflicts: plan.conflicts });
     const room = await prisma.room.findUniqueOrThrow({ where: { key: roomKey } });
     const holdExpiresAt = new Date(now.getTime() + SHIFT_HOLD_MINUTES * 60_000);
     try {
@@ -149,13 +150,13 @@ export async function startShiftPurchase(params: {
             resumed = true;
             return open.purchasePayment;
           }
-          throw new PaymentFlowError("יש לך רכישת ססיה פתוחה. אפשר להמשיך אותה או לבטל אותה ולהתחיל מחדש.", "PURCHASE_OPEN");
+          throw new PaymentFlowError(msg("SESSION_PURCHASE_OPEN"), "PURCHASE_OPEN");
         }
         const openShifts = await tx.shift.count({ where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } } });
-        if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError("הגעת למספר הססיות המרבי", "CONFLICT");
+        if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError(msg("SESSION_LIMIT", { max: MAX_OPEN_SHIFTS_PER_USER }), "CONFLICT");
         // בדיקת זמינות תחת הנעילה: אותה בדיקה כמו יצירת ססיה על ידי מנהל (הזמנות מאושרות, החזקות פעילות וססיות אחרות)
         const conflicts = await findRoomConflicts(tx, roomKey, plan.occurrences, now);
-        if (conflicts.length > 0) throw new ShiftError("החדר תפוס באחד או יותר מהמפגשים", "CONFLICT", { conflicts });
+        if (conflicts.length > 0) throw new ShiftError(msg("SESSION_ROOM_TAKEN"), "CONFLICT", { conflicts });
 
         const created = await tx.payment.create({
           data: {
@@ -214,7 +215,7 @@ export async function startShiftPurchase(params: {
     }
   }
   const shift = payment!.shiftPurchase;
-  if (!shift) throw new PaymentFlowError("הרכישה לא נמצאה", "NOT_FOUND");
+  if (!shift) throw new PaymentFlowError(msg("PURCHASE_NOT_FOUND"), "NOT_FOUND");
   const done = (extra: Partial<StartedShiftPurchase> = {}): StartedShiftPurchase => ({
     shiftId: shift.id,
     paymentId: payment!.id,
@@ -233,7 +234,7 @@ export async function startShiftPurchase(params: {
   const stateProvider = provider as CreateStateProvider;
   if (!payment!.providerPaymentId && stateProvider.getCreateRequestState && (await stateProvider.getCreateRequestState(payment!.idempotencyKey)) === "unknown") {
     await sendOpsAlertOnce({ kind: "LINK_UNKNOWN", paymentId: payment!.id, environment: provider.environment, amountAgorot: payment!.amountAgorot });
-    throw new PaymentFlowError("לא ניתן לאמת כרגע את מצב הרכישה הפתוחה. פנינו לבירור, ונעדכן בהקדם. אין לבצע תשלום נוסף.", "LINK_UNKNOWN");
+    throw new PaymentFlowError(msg("PAYMENT_STATE_UNKNOWN"), "LINK_UNKNOWN");
   }
 
   // אידמפוטנטי מול הספק לפי אותו מפתח: קריסה לפני שמירת המזהה לא תיצור תשלום שני, והמשך רכישה מחזיר את הקישור הקיים.
@@ -260,10 +261,10 @@ export async function startShiftPurchase(params: {
  */
 export async function startShiftRenewal(params: { userId: string; shiftId: string; confirm: unknown; clientKey: string; provider: PaymentProvider; now?: Date }) {
   const { userId, shiftId, clientKey, provider, now = new Date() } = params;
-  if (params.confirm !== true) throw new ShiftError("חידוש ססיה דורש אישור מפורש", "INVALID");
+  if (params.confirm !== true) throw new ShiftError(msg("RENEW_CONFIRM_REQUIRED"), "INVALID");
   const shift = await prisma.shift.findFirst({ where: { id: shiftId, userId }, include: { room: true } });
-  if (!shift) throw new ShiftError("הססיה לא נמצאה", "NOT_FOUND");
-  if (shift.status === "CANCELLED" || shift.status === "PENDING") throw new ShiftError("הססיה אינה ניתנת לחידוש", "CONFLICT");
+  if (!shift) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
+  if (shift.status === "CANCELLED" || shift.status === "PENDING") throw new ShiftError(msg("SESSION_NOT_RENEWABLE"), "CONFLICT");
   const today = jerusalemTodayIso(now);
   let startDate = addDays(shift.endDate, 7);
   while (weekdayOf(startDate) !== shift.weekday) startDate = addDays(startDate, 1);
@@ -345,15 +346,15 @@ async function activateInTx(paymentId: string, now: Date): Promise<ActivateResul
 export async function finalizeShiftPayment(params: { paymentId: string; provider: PaymentProvider; now?: Date; recheck?: boolean }): Promise<ShiftFinalizeResult> {
   const { paymentId, provider, now = new Date(), recheck = false } = params;
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { shiftPurchase: true } });
-  if (!payment || payment.purpose !== "SHIFT_PURCHASE") throw new PaymentFlowError("התשלום לא נמצא", "NOT_FOUND");
-  if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) throw new PaymentFlowError("התשלום אינו שייך לספק הנוכחי", "INVALID");
+  if (!payment || payment.purpose !== "SHIFT_PURCHASE") throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
+  if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   const shift = payment.shiftPurchase;
   const result = (outcome: ShiftFinalizeOutcome): ShiftFinalizeResult => ({ outcome, paymentId: payment.id, shiftId: shift?.id });
   if (!shift || !Number.isInteger(payment.amountAgorot) || payment.amountAgorot <= 0) return result("AMOUNT_MISMATCH");
 
   const verify = async () => {
     const verified = await provider.getPaymentStatus(payment.providerPaymentId!);
-    if (verified.providerPaymentId !== payment.providerPaymentId) throw new PaymentFlowError("תשובת הספק אינה תואמת לתשלום", "INVALID");
+    if (verified.providerPaymentId !== payment.providerPaymentId) throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
     return verified;
   };
   const paidOf = (v: VerifiedPaymentStatus): PaidTransaction[] => v.paidTransactions ?? [];
@@ -474,7 +475,7 @@ export async function expireStaleShiftPurchases(params: { provider: PaymentProvi
 export async function cancelShiftPurchase(params: { userId: string; shiftId: string; provider: PaymentProvider; now?: Date }): Promise<{ cancelled: boolean; outcome: ShiftFinalizeOutcome }> {
   const { userId, shiftId, provider, now = new Date() } = params;
   const shift = await prisma.shift.findFirst({ where: { id: shiftId, userId, purchasePaymentId: { not: null } } });
-  if (!shift) throw new PaymentFlowError("הרכישה לא נמצאה", "NOT_FOUND");
+  if (!shift) throw new PaymentFlowError(msg("PURCHASE_NOT_FOUND"), "NOT_FOUND");
   if (shift.status !== "PENDING") return { cancelled: shift.status === "CANCELLED", outcome: shift.status === "ACTIVE" ? "ALREADY_ACTIVATED" : "PAYMENT_CANCELLED" };
   const r = await finalizeShiftPayment({ paymentId: shift.purchasePaymentId!, provider, now });
   if (r.outcome !== "PENDING" && r.outcome !== "PAYMENT_FAILED") return { cancelled: false, outcome: r.outcome };

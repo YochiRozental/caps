@@ -214,7 +214,7 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
 
     await hold(userA, "ROOM3", 10);
     await hold(userA, "ROOM3", 11);
-    await assert.rejects(() => hold(userA, "ROOM3", 12), /מספר החזקות/);
+    await assert.rejects(() => hold(userA, "ROOM3", 12), { code: "HOLD_LIMIT" });
     // מנהל פטור מהתקרה
     for (const h of [9, 10, 11, 12]) await svc.holdRoom({ userId: adminId, roomKey: "ROOM4", ...slot(h), source: "ADMIN" });
   });

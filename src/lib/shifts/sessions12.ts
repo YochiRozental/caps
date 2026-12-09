@@ -1,3 +1,4 @@
+import { msg } from "@/lib/booking-messages";
 import type { Prisma, PrismaClient, RoomKey } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { createAppointment, lockRoomZone } from "@/lib/booking";
@@ -78,7 +79,7 @@ export async function planSessions12(
     out.push({ ...occ, sessionNumber: n, month: groupKey(Math.min(PAYMENTS_COUNT, Math.ceil(n / SESSIONS_PER_PAYMENT))), priceAgorot: sessionPriceAgorot(groupPrice) });
     taken++;
   }
-  if (taken < count) throw new ShiftError("לא נמצאו מספיק מועדים פתוחים לססיה", "INVALID");
+  if (taken < count) throw new ShiftError(msg("SESSION_NOT_ENOUGH_SLOTS"), "INVALID");
   const last = out.filter((o) => o.sessionNumber !== undefined).at(-1)!.date;
   const conflicts = scan.conflicts.filter((c) => c.date <= last);
   return { occurrences: out, conflicts, window: { ...scan.window, monthlyPriceAgorot: groupPrice }, endDate: last };

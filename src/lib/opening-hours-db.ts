@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { BookingError } from "@/lib/booking-error";
+import { msg } from "@/lib/booking-messages";
 import {
   closedDayViolation,
   defaultDayWindow,
@@ -69,11 +70,11 @@ export async function assertBookable(
   userId: string,
 ) {
   const closed = closedDayViolation(startTime, endTime);
-  if (closed) throw new BookingError(`הזמן שנבחר אינו זמין: ${closed}`);
+  if (closed) throw new BookingError(closed);
   // מנהל פטור מהמסלול ומשעות הפעילות, אך לא מיום סגור — לכן הלוח נטען גם עבורו
   const track = source === "ADMIN" ? undefined : await trackForUser(userId);
   if (source !== "ADMIN" && !track)
-    throw new BookingError("יש להשלים מגדר בפרופיל כדי להזמין קפסולה");
+    throw new BookingError(msg("ACCOUNT_SETUP_PENDING"));
   const reason = hoursRejection(
     await loadWindows(),
     startTime,

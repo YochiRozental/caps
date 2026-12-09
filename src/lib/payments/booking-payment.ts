@@ -1,3 +1,4 @@
+import { msg } from "@/lib/booking-messages";
 import { prisma } from "@/lib/prisma";
 import { BookingError, blockingAppointmentWhere, createBookingHold, lockRoomZone } from "@/lib/booking";
 import { CONFLICTING_ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
@@ -68,16 +69,16 @@ function priceFor(appt: { startTime: Date; endTime: Date }, hourlyAgorot: number
     // המחיר מחושב בשרת מתוך זמני ההזמנה השמורים ומחיר השעה הנוכחי מהמסד. סכום מהלקוח אינו נקלט בשום מקום
     return regularPriceAgorot(durationOf(appt), hourlyAgorot);
   } catch {
-    throw new PaymentFlowError("משך ההזמנה אינו ניתן לתמחור (חייב להיות מכפלה של 15 דקות)", "INVALID");
+    throw new PaymentFlowError(msg("PRICING_UNAVAILABLE"), "INVALID");
   }
 }
 
 function assertActiveHold(appt: { status: string; holdExpiresAt: Date | null }, now: Date) {
   if (appt.status !== "PENDING_PAYMENT") {
-    throw new PaymentFlowError("ההזמנה אינה ממתינה לתשלום", "CONFLICT");
+    throw new PaymentFlowError(msg("BOOKING_NOT_PENDING"), "CONFLICT");
   }
   if (!appt.holdExpiresAt || appt.holdExpiresAt.getTime() <= now.getTime()) {
-    throw new PaymentFlowError("ההחזקה פגה, יש לבחור שעה מחדש", "EXPIRED");
+    throw new PaymentFlowError(msg("HOLD_EXPIRED"), "EXPIRED");
   }
 }
 
@@ -221,7 +222,7 @@ function applyAdminPricing(plan: BookingPlan, input?: AdminPricingInput): Bookin
 export async function quoteHold(params: { appointmentId: string; userId: string; useBalance?: boolean; now?: Date }) {
   const { appointmentId, userId, useBalance = true, now = new Date() } = params;
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
-  if (!appt || appt.userId !== userId) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
+  if (!appt || appt.userId !== userId) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
   assertActiveHold(appt, now);
   return { ...(await planFor(appt, userId, now, useBalance)), holdExpiresAt: appt.holdExpiresAt! };
 }
@@ -261,7 +262,7 @@ export async function startBookingPayment(params: {
 
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
   // מסתירים קיום הזמנה של אחרים
-  if (!appt || appt.userId !== userId) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
+  if (!appt || appt.userId !== userId) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
   assertActiveHold(appt, now);
   // היקף ההשקה: אין תשלום מקוון בכסף על הזמנה (ראו online-scope.ts)
   // הזמנה ידנית של מנהל מוגנת בדגל נפרד משל הלקוחות: פתיחת אחד אינה פותחת את השני
@@ -270,10 +271,10 @@ export async function startBookingPayment(params: {
 
   const plan = await planFor(appt, userId, now, useBalance, adminPricing?.input);
   if (plan.fullyCoveredByBalance) {
-    throw new PaymentFlowError("היתרה מכסה את ההזמנה במלואה; יש לאשר מהיתרה ללא תשלום", "INVALID");
+    throw new PaymentFlowError(msg("BALANCE_COVERS_ORDER"), "INVALID");
   }
   if (plan.adminPricing && adminPricing?.expectedFinalAgorot !== undefined && adminPricing.expectedFinalAgorot !== plan.cashAgorot) {
-    throw new PaymentFlowError("המחיר השתנה מאז שהוצג. יש לבדוק את הסכום ולנסות שוב", "PLAN_CHANGED");
+    throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
   }
 
   let payment: Payment | undefined;
@@ -285,7 +286,7 @@ export async function startBookingPayment(params: {
       await retireStalePayment(found.stale, provider, now);
     }
   }
-  if (!payment) throw new PaymentFlowError("לא ניתן לפתוח תשלום כעת, נסו שוב", "CONFLICT");
+  if (!payment) throw new PaymentFlowError(msg("PAYMENT_START_FAILED"), "CONFLICT");
 
   // הקריאה לספק אידמפוטנטית לפי אותו מפתח: אם נפלנו לפני שמירת המזהה, ניסיון חוזר ימשיך מאותה נקודה
   const request = await provider.createPaymentRequest({
@@ -378,7 +379,7 @@ async function ensurePendingPayment(params: {
     return await prisma.$transaction(async (tx) => {
       await lockAppointmentRow(tx, appointmentId);
       const fresh = await tx.appointment.findUnique({ where: { id: appointmentId } });
-      if (!fresh) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
+      if (!fresh) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
       assertActiveHold(fresh, now);
 
       const pending = await tx.payment.findFirst({ where: { appointmentId, purpose: "BOOKING", status: "PENDING" } });
@@ -388,7 +389,7 @@ async function ensurePendingPayment(params: {
       // הזמנות מקבילות של אותו משתמש: רק הראשונה שמגיעה לכאן תקבל את ההטבה)
       // תמחור מנהל מחליף את הנחת ההזמנה הראשונה (בלי לשמור או לנצל אותה): אף פעם לא שתי הנחות על אותה הזמנה
       const priced = plan.adminPricing;
-      if (priced && !adminId) throw new PaymentFlowError("תמחור ידני זמין למנהל בלבד", "FORBIDDEN");
+      if (priced && !adminId) throw new PaymentFlowError(msg("ADMIN_ONLY"), "FORBIDDEN");
       const discountAgorot = priced ? 0 : await reserveTrialDiscount(tx, userId, appointmentId, plan.baseCashAgorot, plan.packageMinutes);
       const amountAgorot = priced ? priced.finalAgorot : plan.baseCashAgorot - discountAgorot;
 
@@ -458,7 +459,7 @@ async function retireStalePayment(stale: Payment, provider: PaymentProvider, now
     } catch (err) {
       console.error("[payments] finalize after failed retire", err instanceof Error ? err.name : "unknown");
     }
-    throw new PaymentFlowError("התשלום הקודם כבר בעיבוד, בדקו את מצב ההזמנה", "CONFLICT");
+    throw new PaymentFlowError(msg("PAYMENT_IN_PROGRESS"), "CONFLICT");
   }
 }
 
@@ -483,7 +484,7 @@ export async function confirmBookingFromBalance(params: {
 }): Promise<BalanceConfirmResult> {
   const { appointmentId, userId, provider, now = new Date() } = params;
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
-  if (!appt || appt.userId !== userId) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
+  if (!appt || appt.userId !== userId) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
   const minutes = balanceMinutesOf(appt);
   priceFor(appt, hourlyAgorotFor(await getRegularPricing(), appt.room.key)); // מוודא שהמשך ניתן לתמחור
 
@@ -508,14 +509,14 @@ export async function confirmBookingFromBalance(params: {
     const inFlight = await tx.payment.count({
       where: { appointmentId: appt.id, purpose: "BOOKING", status: { in: ["PENDING", "SUCCEEDED"] } },
     });
-    if (inFlight > 0) throw new PaymentFlowError("יש תשלום בתהליך להזמנה זו", "CONFLICT");
+    if (inFlight > 0) throw new PaymentFlowError(msg("PAYMENT_IN_PROGRESS"), "CONFLICT");
     if (await hasBlockingConflict(tx, appt, appt.room.key, now)) {
-      throw new PaymentFlowError("החדר כבר אינו פנוי", "CONFLICT");
+      throw new PaymentFlowError(msg("ROOM_TAKEN"), "CONFLICT");
     }
 
     await lockUserBalances(tx, userId);
     const consumed = await consumeBalance(tx, { userId, appointmentId: appt.id, minutes, now, workshop: isWorkshopRoom(appt.room.key) });
-    if (!consumed.ok) throw new PaymentFlowError("אין מספיק יתרה בחבילות להזמנה זו", "INSUFFICIENT_BALANCE");
+    if (!consumed.ok) throw new PaymentFlowError(msg("INSUFFICIENT_BALANCE", { workshop: isWorkshopRoom(appt.room.key) }), "INSUFFICIENT_BALANCE");
 
     await tx.appointment.update({
       where: { id: appt.id },
@@ -571,11 +572,11 @@ export async function finalizeBookingPayment(params: {
 
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { appointment: { include: { room: true } } } });
   if (!payment || payment.purpose !== "BOOKING" || !payment.appointment) {
-    throw new PaymentFlowError("התשלום לא נמצא", "NOT_FOUND");
+    throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   }
   if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
     // תשלום SANDBOX לעולם לא ייפתר מול ספק LIVE ולהפך
-    throw new PaymentFlowError("התשלום אינו שייך לספק הנוכחי", "INVALID");
+    throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   }
   const result = (outcome: FinalizeOutcome): FinalizeResult => ({
     outcome,
@@ -623,7 +624,7 @@ export async function finalizeBookingPayment(params: {
 
   const verified = await provider.getPaymentStatus(payment.providerPaymentId);
   if (verified.providerPaymentId !== payment.providerPaymentId) {
-    throw new PaymentFlowError("תשובת הספק אינה תואמת לתשלום", "INVALID");
+    throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   }
   if (verified.amountAgorot !== payment.amountAgorot) {
     // הסכום שהספק גבה שונה ממה ששמרנו אצלנו: לא מאשרים אוטומטית. נדרש טיפול ידני
@@ -815,10 +816,10 @@ export async function refundPaymentFull(params: {
 }) {
   const { paymentId, provider, reason, createdById, allowCancelled = false } = params;
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { refunds: true } });
-  if (!payment || !payment.providerPaymentId) throw new PaymentFlowError("התשלום לא נמצא", "NOT_FOUND");
+  if (!payment || !payment.providerPaymentId) throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   if (payment.status !== "SUCCEEDED" && !(allowCancelled && payment.status === "CANCELLED")) throw new PaymentFlowError("ניתן להחזיר רק תשלום שהצליח", "INVALID");
   if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
-    throw new PaymentFlowError("התשלום אינו שייך לספק הנוכחי", "INVALID");
+    throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   }
 
   const key = `refund-full:${payment.id}`;
@@ -911,7 +912,7 @@ export async function cancelBooking(params: {
   const { appointmentId, requester, provider, now = new Date(), adminException = false } = params;
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
   const isAdmin = requester.role === "ADMIN";
-  if (!appt || (!isAdmin && appt.userId !== requester.id)) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
+  if (!appt || (!isAdmin && appt.userId !== requester.id)) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
   if (appt.status === "CANCELLED") return { outcome: "ALREADY_CANCELLED", ...noRestore };
   // מופע של משמרת קבועה אינו מבוטל כאן: מסלול המשמרות הוא היחיד שמטפל בחיוב ובהחזר שלו
   if ((await prisma.shiftOccurrence.count({ where: { appointmentId } })) > 0) {
@@ -977,10 +978,10 @@ export async function approveCancellationRefund(params: {
 }) {
   const { appointmentId, adminId, provider, waiveDebt = false, now = new Date() } = params;
   const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { role: true } });
-  if (admin?.role !== "ADMIN") throw new PaymentFlowError("פעולה למנהל בלבד", "FORBIDDEN");
+  if (admin?.role !== "ADMIN") throw new PaymentFlowError(msg("ADMIN_ONLY"), "FORBIDDEN");
 
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { debt: true } });
-  if (!appt) throw new PaymentFlowError("ההזמנה לא נמצאה", "NOT_FOUND");
+  if (!appt) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
   if (appt.status !== "CANCELLED") throw new PaymentFlowError("ניתן לאשר חריג רק להזמנה מבוטלת", "CONFLICT");
   const paid = await prisma.payment.findFirst({ where: { appointmentId, purpose: "BOOKING", status: "SUCCEEDED" } });
   const hasOpenDebt = appt.debt?.status === "OPEN" || appt.debt?.status === "IN_REVIEW";
@@ -1071,7 +1072,7 @@ export async function finalizePayment(params: {
 }): Promise<AnyFinalizeResult> {
   const { recheck, ...rest } = params;
   const payment = await prisma.payment.findUnique({ where: { id: params.paymentId }, select: { purpose: true } });
-  if (!payment) throw new PaymentFlowError("התשלום לא נמצא", "NOT_FOUND");
+  if (!payment) throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   if (payment.purpose === "BOOKING") return finalizeBookingPayment(rest);
   if (payment.purpose === "PACKAGE") return finalizePackagePayment({ ...rest, recheck });
   if (payment.purpose === "SHIFT_PURCHASE") return finalizeShiftPayment({ ...rest, recheck });
@@ -1225,9 +1226,9 @@ export async function createAdminBookingWithDebt(params: {
 }) {
   const { adminId, userId, roomKey, startTime, endTime, notes, reason, now = new Date(), onCreated } = params;
   const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { role: true } });
-  if (admin?.role !== "ADMIN") throw new PaymentFlowError("פעולה למנהל בלבד", "FORBIDDEN");
+  if (admin?.role !== "ADMIN") throw new PaymentFlowError(msg("ADMIN_ONLY"), "FORBIDDEN");
   const customer = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
-  if (!customer) throw new PaymentFlowError("הלקוח לא נמצא", "NOT_FOUND");
+  if (!customer) throw new PaymentFlowError(msg("CUSTOMER_NOT_FOUND"), "NOT_FOUND");
 
   const hold = await createBookingHold({ userId, roomKey, startTime, endTime, notes, source: "ADMIN", now });
   const amountAgorot = priceFor(hold, hourlyAgorotFor(await getRegularPricing(), roomKey));
