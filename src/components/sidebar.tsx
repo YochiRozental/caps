@@ -356,7 +356,7 @@ export function Sidebar({
   return (
     <>
       {/* סרגל עליון למובייל */}
-      <header className="lg:hidden sticky top-0 z-30 bg-white/80 backdrop-blur-md shadow-[0_1px_0_rgb(221_211_196/0.6),0_8px_24px_-18px_rgb(35_48_45/0.25)]">
+      <header className="lg:hidden sticky top-0 z-30 bg-white/80 backdrop-blur-md shadow-[0_1px_0_rgb(212_184_157/0.5),0_8px_24px_-18px_rgb(61_48_38/0.25)]">
         <div className="flex items-center justify-between gap-4 px-4 sm:px-6 h-20 py-3">
           <Link href={homeHref} className="shrink-0">
             <Logo />
