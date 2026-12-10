@@ -106,44 +106,44 @@ html[data-a11y-links="on"] a:not(.btn):not([class*="btn-"]) {
 /* ---------- הדגשת Focus ---------- */
 html[data-a11y-focus="strong"] :focus-visible,
 html[data-a11y-focus="strong"] :where(input, textarea, select):focus {
-  outline: 4px solid #001c31 !important;
+  outline: 4px solid #2a2019 !important;
   outline-offset: 2px !important;
   box-shadow: 0 0 0 7px #fff !important;
 }
 html[data-a11y-focus="strong"] :is(.panel-brand, .a11y-dark) :focus-visible {
   outline-color: #fff !important;
-  box-shadow: 0 0 0 7px #001c31 !important;
+  box-shadow: 0 0 0 7px #2a2019 !important;
 }
 
 /* ---------- ניגודיות מוגברת ----------
  * שכבה 1: טוקנים. Tailwind v4 מקמפל את כל המחלקות ל-var(--color-*), לכן דריסה כאן מחילה על כל הרכיבים.
- * כל הערכים נבדקו מול לבן (#fff) ושמנת (#fff3e8) ל-4.5:1 לפחות לטקסט ול-3:1 לגבולות. */
+ * כל הערכים נבדקו מול לבן (#fff) ושמנת (#f9f5ef) ל-4.5:1 לפחות לטקסט ול-3:1 לגבולות. */
 html[data-a11y-contrast="high"] {
   /* טקסט */
-  --color-stone-300: #6b6560;
-  --color-stone-400: #57534e;
-  --color-stone-500: #44403c;
-  --color-stone-600: #292524;
-  --color-stone-700: #1c1917;
-  --color-stone-800: #0c0a09;
-  --foreground: #0c0a09;
-  --color-bronze-500: #8a6440;
-  --color-bronze-600: #6b4e31;
-  --color-bronze-700: #4a351f;
-  --color-gold-500: #7a5a30;
-  --color-gold-600: #6b4e31;
+  --color-stone-300: #6e5f52;
+  --color-stone-400: #5a4a3c;
+  --color-stone-500: #473829;
+  --color-stone-600: #33281f;
+  --color-stone-700: #261d16;
+  --color-stone-800: #1a130e;
+  --foreground: #1a130e;
+  --color-bronze-500: #7b4f30;
+  --color-bronze-600: #5f3e26;
+  --color-bronze-700: #432b1a;
+  --color-gold-500: #6b4527;
+  --color-gold-600: #5f3e26;
   --color-red-500: #b91c1c;
   --color-red-600: #991b1b;
   --color-red-700: #7f1d1d;
   --color-amber-700: #78350f;
   --color-emerald-700: #065f46;
   --color-sky-700: #075985;
-  --color-brand-400: #124769;
-  --color-brand-500: #0a3452;
+  --color-brand-400: #4a5435;
+  --color-brand-500: #3a422a;
   /* גבולות ורכיבים (שדות, כפתורים משניים, כרטיסי בחירה) */
   --color-cream-300: #8f7f68;
   --color-bronze-200: #a98d68;
-  --a11y-focus: #001c31;
+  --a11y-focus: #2a2019;
 }
 /* שכבה 2: פרימיטיבים שמגדירים צבעים קבועים (לא דרך טוקנים) */
 html[data-a11y-contrast="high"] .card {
@@ -188,14 +188,14 @@ html[data-a11y-contrast="high"] .table-base tbody tr {
 html[data-a11y-contrast="high"] .eyebrow {
   color: var(--color-bronze-700);
 }
-/* שכבה 3: משטחים כהים — מחזירים את גווני הברונזה הבהירים לשימוש כטקסט על רקע נייבי */
+/* שכבה 3: משטחים כהים — מחזירים את גווני הברונזה הבהירים לשימוש כטקסט על רקע חום עמוק */
 html[data-a11y-contrast="high"] :is(.panel-brand, .a11y-dark) {
-  --color-bronze-200: #e8d1b3;
-  --color-bronze-300: #d5b088;
-  --color-bronze-500: #ad7d50;
-  --color-cream-300: #e4d2b8;
-  --color-stone-300: #d6d3d1;
-  --color-stone-400: #a8a29e;
+  --color-bronze-200: #e3d0b9;
+  --color-bronze-300: #d4b89d;
+  --color-bronze-500: #b88f68;
+  --color-cream-300: #efe2d2;
+  --color-stone-300: #e6dccf;
+  --color-stone-400: #cdbba7;
 }
 html[data-a11y-contrast="high"] :is(.panel-brand, .a11y-dark) :is(p, span, li, label, a):not([class*="text-"]) {
   color: #fff;
@@ -207,7 +207,7 @@ html[data-a11y-contrast="high"] :is(.panel-brand, .a11y-dark) [class*="text-whit
 /* תמונת הרקע של הגוף: מסירים את שכבות הגרדיאנט כדי שהרקע יהיה אחיד */
 html[data-a11y-contrast="high"] body {
   background-image: none;
-  background-color: #fff8f1;
+  background-color: #fcfaf6;
 }
 
 /* ---------- כפתור ופאנל תפריט הנגישות ---------- */
