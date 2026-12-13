@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { PaymentProvider } from "@/lib/payments/provider";
+import { getRuntimeProvider } from "@/lib/payments/runtime";
 import { SIM_PROVIDER_NAME, SimPaymentProvider, isTestDatabase, simulationProblems } from "@/lib/payments/sim-provider";
 
 /**
@@ -11,8 +12,14 @@ export async function providerFor(
   providerName: string,
   fallback: PaymentProvider,
   env: Record<string, string | undefined> = process.env,
+  runtime: () => PaymentProvider | null = getRuntimeProvider,
 ): Promise<PaymentProvider> {
-  if (providerName === fallback.name || providerName !== SIM_PROVIDER_NAME) return fallback;
+  if (providerName === fallback.name) return fallback;
+  if (providerName !== SIM_PROVIDER_NAME) {
+    // ערוץ ההדמיה (הקו בבדיקות) מול עסקה שנעשתה באתר בספק האמיתי של הסביבה
+    const real = fallback.name === SIM_PROVIDER_NAME ? runtime() : null;
+    return real?.name === providerName ? real : fallback;
+  }
   if (simulationProblems(env).length > 0 || !(await isTestDatabase(db))) return fallback;
   return new SimPaymentProvider(db);
 }

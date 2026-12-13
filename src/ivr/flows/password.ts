@@ -66,6 +66,13 @@ export async function replaceTemporaryPassword(line: Line, user: { id: string; e
   }
 }
 
+/** התראה למנהל עם קישור לאתר (AUTH_URL), ולא לכתובת של שירות הטלפון */
+export async function alertAdminsNewUser(userId: string) {
+  const site = process.env.AUTH_URL ? new URL(process.env.AUTH_URL) : null;
+  const env = site ? { ...process.env, RENDER_EXTERNAL_HOSTNAME: site.host } : process.env;
+  await notifyNewUserPending({ userId, requestUrl: site?.href ?? "http://localhost", env });
+}
+
 async function send(userId: string, email: string, purpose: CodePurpose) {
   return sendVerificationCode(prisma, { userId, email, purpose, channel: "phone" });
 }
@@ -134,7 +141,7 @@ export async function completeSignup(line: Line, userId: string, email: string):
       const sent = await send(userId, email, "VERIFY");
       if (sent.outcome !== "sent" && sent.outcome !== "cooldown") d.end("לא ניתן לשלוח קוד כרגע, נסו מאוחר יותר");
       if ((await enterCode(line, userId, email, "VERIFY")) === "ok") {
-        await notifyNewUserPending({ userId, requestUrl: process.env.AUTH_URL ?? "http://localhost" });
+        await alertAdminsNewUser(userId);
         d.end("האימות הושלם, החשבון ממתין לאישור");
       }
     }
