@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { cancelBooking } from "@/lib/payments/booking-payment";
+import { cancelShiftPurchase } from "@/lib/shifts/purchase";
 import { errorKind } from "@/ivr/errors";
 import type { Session } from "@/ivr/session";
 
@@ -15,6 +16,9 @@ export async function releaseHold(s: Session, appointmentId: string) {
   }
 }
 
+/** רק רכישות שנפתחו בקו: רכישה שנפתחה באתר נשארת, והלקוח מחליט לגביה בשלוחה 5 */
+const openedOnLine = { idempotencyKey: { contains: ":ivr-" } };
+
 /** שאריות משיחה שנקטעה בתקלה: החזקות של הקו ורכישות בדיקה שלא הסתיימו (אפיון §3.4) */
 export async function releaseLeftovers(s: Session) {
   const holds = await prisma.appointment.findMany({
@@ -25,7 +29,15 @@ export async function releaseLeftovers(s: Session) {
 
   const sim = s.payments.sim;
   if (!sim) return;
-  const pending = await prisma.payment.findMany({ where: { userId: s.userId, provider: sim.name, status: "PENDING", purpose: "PACKAGE" } });
+  const shifts = await prisma.shift.findMany({ where: { userId: s.userId, status: "PENDING", purchasePayment: { provider: sim.name, status: "PENDING", ...openedOnLine } }, select: { id: true } });
+  for (const shift of shifts) {
+    try {
+      await cancelShiftPurchase({ userId: s.userId, shiftId: shift.id, provider: sim });
+    } catch (err) {
+      console.error(`[ivr] session purchase cleanup failed: ${errorKind(err)}`);
+    }
+  }
+  const pending = await prisma.payment.findMany({ where: { userId: s.userId, provider: sim.name, status: "PENDING", purpose: "PACKAGE", ...openedOnLine } });
   for (const payment of pending) {
     try {
       if (payment.providerPaymentId) await sim.cancelPayment(payment.providerPaymentId);

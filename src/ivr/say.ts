@@ -44,11 +44,14 @@ export function duration(minutes: number): string {
 }
 
 /** שעון ירושלים תמיד, בלי תלות באזור הזמן של השרת */
-export function clock(at: Date): string {
-  const { minutes } = jerusalemParts(at);
+export function timeOfDay(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m ? `${h} ו${m} דקות` : `${h}`;
+}
+
+export function clock(at: Date): string {
+  return timeOfDay(jerusalemParts(at).minutes);
 }
 
 export function date(at: Date): string {

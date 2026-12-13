@@ -1,7 +1,6 @@
 import { getRegularPricing, hoursPackageOptions, workshopHoursPackageOptions } from "@/lib/payments/pricing-db";
 import { TRIAL_DISCOUNT_PERCENT, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
-import { minutesLabel } from "@/lib/shifts/labels";
 import { isShiftsEnabled } from "@/lib/shifts/flag";
 import { menuLoop, type Dialog } from "@/ivr/engine";
 import * as say from "@/ivr/say";
@@ -36,7 +35,7 @@ async function sessions(d: Dialog) {
   }
   const lines = windows.map(
     (w) =>
-      `${w.name}, משעה ${minutesLabel(w.startMinutes)} עד ${minutesLabel(w.endMinutes)}, בקפסולה ${say.money(w.monthlyPriceAgorot)} לחודש, בסדנאות ${say.money(w.workshopMonthlyPriceAgorot)}`,
+      `${w.name}, משעה ${say.timeOfDay(w.startMinutes)} עד ${say.timeOfDay(w.endMinutes)}, בקפסולה ${say.money(w.monthlyPriceAgorot)} לחודש, בסדנאות ${say.money(w.workshopMonthlyPriceAgorot)}`,
   );
   await repeatable(d, `${lines.join(", ")}, בקפסולה 1 ו2 כפול, 12 מפגשים בעסקה אחת`);
 }

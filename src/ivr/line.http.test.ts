@@ -35,6 +35,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       IVR_PAYMENTS_ENABLED: "true",
       IVR_SIMULATED_PAYMENTS: "true",
       ONLINE_BOOKING_PAYMENT_ENABLED: "true",
+      SHIFTS_ENABLED: "true",
+      ONLINE_SHIFT_PAYMENT_ENABLED: "true",
       IVR_TEST_CALLERS: `${PHONE},${STRANGER},${NEWCOMER},${UNVERIFIED}`,
       EMAIL_PROVIDER: "resend",
       RESEND_API_KEY: "test-key",
@@ -74,6 +76,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     if (new Date(at).getUTCDay() === 6) at += 86_400_000;
     bookingDate = new Date(at).toISOString().slice(0, 10);
     await prisma.openingWindow.create({ data: { date: bookingDate, startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
+    // שעות שבועיות לאותו יום: בסיס לססיה של 12 שבועות
+    await prisma.openingWindow.create({ data: { weekday: new Date(at).getUTCDay(), startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
 
     app = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig()) }));
   });
@@ -384,5 +388,62 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(after.signupPending, false);
     assert.ok(after.emailVerifiedAt);
     assert.equal(after.status, "PENDING");
+  });
+
+  test("ססיה: ביטול בתשלום משחרר את המפגשים, הצלחה מפעילה, ובקשת ביטול נרשמת", async () => {
+    // משבצת שבתוך שעות הפעילות ופנויה ל-12 המפגשים
+    const { quoteShiftPurchase } = await import("@/lib/shifts/purchase");
+    const { listShiftWindows } = await import("@/lib/shifts/windows-db");
+    let free = 0;
+    for (const [i, w] of (await listShiftWindows({ activeOnly: true })).entries()) {
+      const quote = await quoteShiftPurchase({ userId, roomKey: "ROOM1", windowId: w.id, startDate: bookingDate });
+      if (!quote.conflicts.length) {
+        free = i + 1;
+        break;
+      }
+    }
+    assert.ok(free, "אין משבצת פנויה לבדיקה");
+    const toPayment = [PASSWORD, "4", "3", "1", String(free), ddmm(), "1"];
+    const cancelled = await dial();
+    await cancelled.press(...toPayment);
+    assert.match(cancelled.reply, /עסקת בדיקה/);
+    await cancelled.press("3");
+    assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: { not: "CANCELLED" } } }), 0);
+
+    const call = await dial();
+    await call.press(...toPayment);
+    await call.press("1");
+    assert.match(call.reply, /הססיה הופעלה/);
+    const [shift] = await prisma.shift.findMany({ where: { userId, status: "ACTIVE" } });
+    assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: "CONFIRMED" } }), 12);
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: shift.purchasePaymentId! } });
+    assert.equal(payment.provider, "ivr-sim");
+    assert.equal(payment.status, "SUCCEEDED");
+
+    const view = await dial();
+    await view.press(PASSWORD, "4", "1");
+    assert.match(view.reply, /נותרו 12 מפגשים/);
+    await view.press("2");
+    assert.match(view.reply, /שולמה בעסקה אחת/);
+    await view.press("5", "1");
+    assert.match(view.reply, /הבקשה נרשמה/);
+    assert.equal(await prisma.shiftChangeRequest.count({ where: { shiftId: shift.id, kind: "CANCEL", status: "PENDING" } }), 1);
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).status, "ACTIVE");
+  });
+
+  test("שלוחה 5: היסטוריית התנועות, ורכישה פתוחה מהאתר אפשר לבטל", async () => {
+    const history = await dial();
+    await history.press(PASSWORD, "5", "2");
+    assert.match(history.reply, /לבאה 1, לקודמת 2/);
+
+    const { startPackagePurchase } = await import("@/lib/payments/packages");
+    const { SimPaymentProvider } = await import("@/lib/payments/sim-provider");
+    const started = await startPackagePurchase({ userId, hours: 5, clientKey: "site-open-0001", provider: new SimPaymentProvider(prisma) });
+    const call = await dial();
+    await call.press(PASSWORD, "5");
+    assert.match(call.reply, /יש רכישה שממתינה לתשלום/);
+    await call.press("2");
+    assert.match(call.reply, /הרכישה בוטלה/);
+    assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: started.paymentId } })).status, "CANCELLED");
   });
 });

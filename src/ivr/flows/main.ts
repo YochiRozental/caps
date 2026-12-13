@@ -4,6 +4,8 @@ import { currentUser, type Session } from "@/ivr/session";
 import { booking } from "@/ivr/flows/booking";
 import { myBookings } from "@/ivr/flows/my-bookings";
 import { cards } from "@/ivr/flows/cards";
+import { sessions } from "@/ivr/flows/sessions";
+import { payments } from "@/ivr/flows/payments";
 import { account } from "@/ivr/flows/account";
 import { publicExtension } from "@/ivr/flows/public";
 import { releaseLeftovers } from "@/ivr/flows/leftovers";
@@ -31,9 +33,10 @@ async function extension(s: Session, key: string) {
   if (key === "1") return booking(s);
   if (key === "2") return myBookings(s);
   if (key === "3") return cards(s);
+  if (key === "4") return sessions(s);
+  if (key === "5") return payments(s);
   if (key === "6") return account(s);
-  if (key === "7" || key === "8" || key === "9") return publicExtension(s, key);
-  s.d.say(G.closed);
+  return publicExtension(s, key);
 }
 
 /** ביצוע שלוחה עם טיפול אחיד בשגיאות. שגיאות יציאה של הספרייה (ניתוק, סיום) עוברות הלאה */
