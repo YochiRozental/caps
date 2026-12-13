@@ -1,5 +1,5 @@
 import { Dialog, G, Nav } from "@/ivr/engine";
-import { errorKind, businessMessage } from "@/ivr/errors";
+import { errorKind, businessMessage, UnknownOutcome } from "@/ivr/errors";
 import { currentUser, type Session } from "@/ivr/session";
 import { booking } from "@/ivr/flows/booking";
 import { myBookings } from "@/ivr/flows/my-bookings";
@@ -50,7 +50,7 @@ async function guarded(d: Dialog, action: () => Promise<unknown>) {
     else if (isLibraryExit(err)) throw err;
     else {
       console.error(`[ivr] extension failed: ${errorKind(err)}`);
-      d.say(G.fault);
+      d.say(err instanceof UnknownOutcome ? G.unknown : G.fault);
     }
   }
 }

@@ -16,3 +16,20 @@ export function errorKind(error: unknown): string {
   const name = typeof e.name === "string" ? e.name : "Error";
   return typeof e.code === "string" ? `${name}/${e.code}` : name;
 }
+
+/** תקלה בזמן ביצוע: לא ידוע אם הפעולה בוצעה, ולכן לא אומרים "לא בוצעה" (G5) */
+export class UnknownOutcome extends Error {
+  constructor(cause: unknown) {
+    super("unknown outcome", { cause });
+    this.name = "UnknownOutcome";
+  }
+}
+
+export async function committing<T>(action: Promise<T>): Promise<T> {
+  try {
+    return await action;
+  } catch (err) {
+    if (businessMessage(err)) throw err;
+    throw new UnknownOutcome(err);
+  }
+}

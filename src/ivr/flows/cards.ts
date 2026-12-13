@@ -13,6 +13,7 @@ import { mustVerifyEmail } from "@/lib/email-verification-policy";
 import { needsAdultDeclaration } from "@/lib/profile";
 import { renderMessage } from "@/lib/booking-messages";
 import { Nav, menuLoop } from "@/ivr/engine";
+import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
 import { simulatePayment } from "@/ivr/flows/payment-sim";
@@ -194,7 +195,7 @@ async function buy(s: Session) {
       d.say("הפעולה בוטלה, לא בוצע שינוי");
       return;
     }
-    const { outcome } = await finalizePackagePayment({ paymentId: started.paymentId, provider });
+    const { outcome } = await committing(finalizePackagePayment({ paymentId: started.paymentId, provider }));
     settled = outcome === "PACKAGE_ACTIVATED" || outcome === "ALREADY_ACTIVATED";
     if (settled) {
       const after = await balances(s);

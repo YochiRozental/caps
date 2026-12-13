@@ -77,12 +77,19 @@ npx prisma migrate status      # צפוי: Database schema is up to date
 | `SHIFTS_ENABLED` | `true` | |
 | `FINANCE_ADMIN_ENABLED` | `true` | |
 | `CRON_SECRET` | אקראי, 24 תווים לפחות | אותו ערך בשירות ה-Cron |
-| `IVR_PAYMENTS_ENABLED` | להשאיר כבוי | |
+| `IVR_PAYMENTS_ENABLED` | כמו בשירות ה-IVR (ראו "שירות ה-IVR") | |
 | `IVR_PIN_SETUP_ENABLED` | להשאיר כבוי | |
 
 **להסיר מהשירות** (אם הוגדרו): `PAYMENT_MOCK_ENABLED`, `PAYMENT_MOCK_ALLOW_DEPLOYED`, `PAYMENT_MOCK_TEST_USERS`, `PAYMENT_MOCK_OPEN_TO_ALL`, `PAYMENT_WEBHOOK_SECRET`, `MOCK_SAVED_CARD_ENABLED`. הקוד כבר אינו קורא אותם.
 
 **סדר פעולות:** (1) גיבוי, (2) מיגרציות, (3) הגדרת משתני הסביבה, (4) פריסת הקוד, (5) בדיקות תקינות, (6) יצירת ה-Cron.
+
+### שירות ה-IVR (קו טלפוני)
+
+- **Build:** כמו האתר (`npm ci && npx prisma generate`), **Start:** `npm run ivr`. המיגרציות מוחלות בפריסת האתר, ולכן פורסים קודם את האתר.
+- **שלוחה בימות:** אחת, `api`, `api_url_post=yes`, כתובת `/line-<IVR_SHARED_SECRET>`.
+- **מעבר לענף `staging`:** רק אחרי שכל משתני השירות שייכים לסביבת הבדיקות (`DATABASE_URL`, סודות, מייל עם `EMAIL_STAGING_ALLOWLIST`, `STAGING_GATE_*` כולל כתובת ה-IVR ב-`STAGING_GATE_EXTRA_HOSTS`). שומרים את המשתנים בלי לפרוס, ורק אז מחליפים ענף.
+- **Production:** אין להגדיר `IVR_TEST_CALLERS` או `IVR_SIMULATED_PAYMENTS` (השירות לא יעלה). מעבר ל-Production דורש אישור נפרד ופתרון סליקה טלפונית.
 
 ## 4. Cron יומי (Render Cron Job)
 

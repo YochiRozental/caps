@@ -3,9 +3,10 @@ import { cancelAppointment } from "@/lib/booking";
 import { cancelBooking, type CancelResult } from "@/lib/payments/booking-payment";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { Nav, menuLoop } from "@/ivr/engine";
+import { booking, roomName } from "@/ivr/flows/booking";
+import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
-import { roomName } from "@/ivr/flows/booking";
 import { playExcerpt } from "@/ivr/flows/legal";
 import { openBlockedCancelInquiry } from "@/ivr/flows/inquiry";
 
@@ -41,8 +42,9 @@ export async function myBookings(s: Session): Promise<void> {
   for (;;) {
     const list = await upcoming(s);
     if (!list.length) {
-      const key = await d.menu("אין הזמנות עתידיות, להזמנה לחצו כוכבית ואז 1, להיסטוריה 5, לתפריט 0", ["5"]);
-      if (key === "5") await history(s);
+      const key = await d.menu("אין הזמנות עתידיות, להזמנה 1, להיסטוריה 5, לתפריט 0", ["1", "5"]);
+      if (key === "1") return booking(s);
+      await history(s);
       continue;
     }
     if (!announced) {
@@ -154,7 +156,7 @@ async function cancel(s: Session, appointmentId: string) {
     await currentUser(s);
 
     if (s.payments.provider) {
-      const result = await cancelBooking({ appointmentId, requester: { id: s.userId, role: "CLIENT" }, provider: s.payments.provider });
+      const result = await committing(cancelBooking({ appointmentId, requester: { id: s.userId, role: "CLIENT" }, provider: s.payments.provider }));
       d.say(outcomeMessage(result));
     } else {
       await cancelAppointment(appointmentId, { id: s.userId, role: "CLIENT" });

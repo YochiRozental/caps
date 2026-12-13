@@ -16,6 +16,7 @@ import { balanceMinutesFor, isWorkshopRoom } from "@/lib/payments/pricing";
 import { loadUsableBalances } from "@/lib/payments/balances";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { Nav } from "@/ivr/engine";
+import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
 import { releaseHold } from "@/ivr/flows/leftovers";
@@ -242,7 +243,7 @@ async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: R
       continue;
     }
     if (fresh.fullyCoveredByBalance) {
-      await confirmBookingFromBalance({ appointmentId, userId: s.userId, provider });
+      await committing(confirmBookingFromBalance({ appointmentId, userId: s.userId, provider }));
       return true;
     }
     const started = await startBookingPayment({ appointmentId, userId: s.userId, provider, useBalance });
@@ -250,7 +251,7 @@ async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: R
       d.say("לא בוצעה הזמנה");
       throw new Nav("main");
     }
-    const { outcome } = await finalizeBookingPayment({ paymentId: started.paymentId, provider });
+    const { outcome } = await committing(finalizeBookingPayment({ paymentId: started.paymentId, provider }));
     if (outcome === "CONFIRMED" || outcome === "ALREADY_CONFIRMED") {
       d.say("תשלום הבדיקה התקבל");
       return true;

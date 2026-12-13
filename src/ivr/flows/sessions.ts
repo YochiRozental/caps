@@ -21,6 +21,7 @@ import {
   startShiftPurchase,
 } from "@/lib/shifts/purchase";
 import { G, Nav, menuLoop } from "@/ivr/engine";
+import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
 import { addDays, roomName } from "@/ivr/flows/booking";
@@ -120,7 +121,7 @@ async function purchase(s: Session, choice: Choice): Promise<"done" | "change"> 
           d.say(G.cancelled);
           return "done";
         }
-        const { outcome } = await finalizeShiftPayment({ paymentId: started.paymentId, provider });
+        const { outcome } = await committing(finalizeShiftPayment({ paymentId: started.paymentId, provider }));
         settled = outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED" || outcome === "PAYMENT_REVIEW";
         if (outcome === "PAYMENT_REVIEW") d.say(G.unknown);
         else if (settled) d.say(`תשלום הבדיקה התקבל, הססיה הופעלה, המפגש הראשון ב${day(quote.dates[0])}`);
