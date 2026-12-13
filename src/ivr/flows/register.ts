@@ -6,13 +6,12 @@ import { createPhoneRegistration } from "@/lib/registration";
 import { normalizeIdNumber } from "@/lib/profile";
 import { isValidIsraeliId } from "@/lib/validators";
 import { createInquiry } from "@/lib/line-inquiries";
-import { notifyNewUserPending } from "@/lib/new-user-alert";
 import { LEGAL_NOTICES } from "@/content/legal/notices";
 import { Nav } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import type { Line } from "@/ivr/session";
 import { documentOf, sectionText } from "@/ivr/flows/legal";
-import { choosePassword } from "@/ivr/flows/password";
+import { alertAdminsNewUser, choosePassword } from "@/ivr/flows/password";
 import { RECORDINGS_PATH } from "@/ivr/flows/service";
 
 /** ב8: שלושה ניסיונות ביום למספר, ותקרה שעתית כללית */
@@ -134,6 +133,6 @@ export async function register(line: Line): Promise<void> {
   if (!names.first.name || !names.last.name) {
     await createInquiry({ kind: "REGISTRATION_NAME", userId: result.userId, callerPhone: phone, recordingPath: recordings[0], detail: recordings.join(" , ") });
   }
-  await notifyNewUserPending({ userId: result.userId, requestUrl: process.env.AUTH_URL ?? "http://localhost" });
+  await alertAdminsNewUser(result.userId);
   d.end("ההרשמה התקבלה וממתינה לאישור, נודיע לכם כשהחשבון יאושר, להתראות");
 }
