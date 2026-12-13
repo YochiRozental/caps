@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Loading, PageHeader } from "@/components/ui";
 
 type Inquiry = {
@@ -16,6 +17,12 @@ type Inquiry = {
   user: { id: string; name: string; phone: string | null } | null;
 };
 
+type Data = {
+  inquiries: Inquiry[];
+  incomplete: { id: string; name: string; phone: string | null; createdAt: string }[];
+  recordingsAvailable: boolean;
+};
+
 const KINDS: Record<string, string> = {
   MESSAGE: "הודעה",
   CANCEL_TRANSACTION: "בקשת ביטול עסקה",
@@ -28,13 +35,14 @@ const KINDS: Record<string, string> = {
 const when = (iso: string) => new Date(iso).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" });
 
 export default function AdminInquiriesPage() {
-  const [rows, setRows] = useState<Inquiry[] | null>(null);
+  const [data, setData] = useState<Data | null>(null);
+  const rows = data?.inquiries ?? null;
   const [error, setError] = useState(false);
 
   function load() {
     fetch("/api/admin/inquiries")
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error("load"))))
-      .then(setRows)
+      .then(setData)
       .catch(() => setError(true));
   }
 
@@ -54,6 +62,21 @@ export default function AdminInquiriesPage() {
     <div>
       <PageHeader eyebrow="הקו הטלפוני" title="פניות מהקו" subtitle="הודעות ובקשות שהושארו בטלפון" />
       {error && <p role="alert" className="text-sm text-red-600 mb-4">אירעה תקלה. יש לרענן את העמוד.</p>}
+      {data && data.incomplete.length > 0 && (
+        <section className="card p-5 mb-6">
+          <h2 className="font-bold text-stone-900 mb-2">הרשמות שלא הושלמו</h2>
+          <ul className="flex flex-col gap-1 text-sm">
+            {data.incomplete.map((user) => (
+              <li key={user.id}>
+                <Link href={`/admin/users/${user.id}`} className="underline">
+                  {user.name}
+                </Link>{" "}
+                · {user.phone ?? "בלי טלפון"} · {when(user.createdAt)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {rows === null ? (
         <Loading />
       ) : rows.length === 0 ? (
@@ -76,6 +99,9 @@ export default function AdminInquiriesPage() {
                 {row.callbackPhone || row.callerPhone ? ` · לחזרה: ${row.callbackPhone ?? row.callerPhone}` : ""}
               </p>
               {row.detail && <p className="text-sm text-stone-700">{row.detail}</p>}
+              {row.recordingPath && data?.recordingsAvailable && (
+                <audio controls preload="none" src={`/api/admin/inquiries/${row.id}/recording`} />
+              )}
               {row.recordingPath && (
                 <p className="text-sm text-stone-500">
                   הקלטה בימות המשיח: <span dir="ltr">{row.recordingPath}</span>

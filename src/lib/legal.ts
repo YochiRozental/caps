@@ -14,7 +14,7 @@ import { LEGAL_DOCUMENTS, type LegalDocKey } from "@/content/legal";
 
 export type LegalDocumentKind = "TERMS" | "PRIVACY";
 export type LegalAcceptanceContext = "REGISTRATION" | "PURCHASE";
-export type LegalAcceptanceMethod = "CREDENTIALS" | "GOOGLE";
+export type LegalAcceptanceMethod = "CREDENTIALS" | "GOOGLE" | "PHONE";
 
 type Db = Pick<PrismaClient, "legalDocumentVersion" | "legalAcceptance">;
 

@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/require-admin";
 import { PageHeader } from "@/components/ui";
 import { UserCard } from "@/components/user-card";
 import { UserActions } from "./user-actions";
+import { CustomerTools } from "./customer-tools";
 import { getFinanceProvider } from "@/lib/finance/gate";
 
 export default async function AdminUserCardPage({ params }: { params: Promise<{ id: string }> }) {
@@ -49,6 +50,17 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
         now={Date.now()}
         actions={<UserActions id={user.id} name={user.name} status={user.status} gender={user.gender} isSelf={user.id === session.user.id} />}
       />
+      {user.role === "CLIENT" && (
+        <CustomerTools
+          id={user.id}
+          signupPending={user.signupPending}
+          firstName={user.firstName}
+          lastName={user.lastName}
+          phone={user.phone}
+          idNumber={user.idNumber}
+          email={user.email}
+        />
+      )}
     </div>
   );
 }

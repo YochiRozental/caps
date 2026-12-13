@@ -16,7 +16,7 @@ const userIdOf = (line: Line) => (line as Partial<Session>).userId;
  */
 export async function recordInquiry(
   line: Line,
-  input: { kind: InquiryKind; prompt: string; callbackPhone?: string; detail?: string },
+  input: { kind: InquiryKind; prompt: string; callbackPhone?: string; detail?: string; userId?: string },
 ) {
   const { d } = line;
   if (await inquiryLimitReached(line.phone)) {
@@ -40,7 +40,7 @@ export async function recordInquiry(
       return await createInquiry({
         kind: input.kind,
         reference,
-        userId: userIdOf(line),
+        userId: input.userId ?? userIdOf(line),
         callerPhone: line.phone,
         callbackPhone: input.callbackPhone,
         detail: input.detail,

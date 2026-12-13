@@ -206,13 +206,14 @@ export async function sendPasswordChangedEmail(to: string, name: string) {
 }
 
 /** קוד אימות כתובת מייל (6 ספרות, תקף 10 דקות). הקוד מופיע רק כאן ובגוף המייל: לעולם לא בלוגים */
-export async function sendVerificationCodeEmail(to: string, name: string, code: string, challengeId: string) {
+export async function sendVerificationCodeEmail(to: string, name: string, code: string, challengeId: string, channel: "site" | "phone" = "site") {
   const subject = "קוד אימות לכתובת המייל";
+  const where = channel === "phone" ? "יש להקיש אותו בשיחה הטלפונית" : "יש להזין אותו במסך האימות באתר";
   const text = [
     `שלום ${name},`,
     "קוד האימות שלך באתר הקפסולה:",
     code,
-    "הקוד תקף למשך 10 דקות ולשימוש חד-פעמי. יש להזין אותו במסך האימות באתר.",
+    `הקוד תקף למשך 10 דקות ולשימוש חד-פעמי. ${where}.`,
     "אם לא ביקשת קוד זה, ניתן להתעלם מהמייל. אל תמסור את הקוד לאיש.",
   ].join("\n\n");
   const codeHtml = `<p dir="ltr" style="direction: ltr; text-align: center; margin: 20px 0; font-family: Arial, Helvetica, sans-serif; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #1f5f55;">${escapeHtml(code)}</p>`;
@@ -221,7 +222,7 @@ export async function sendVerificationCodeEmail(to: string, name: string, code: 
     bodyHtml:
       textToParagraphs(`שלום ${name},\n\nקוד האימות שלך באתר הקפסולה:`) +
       codeHtml +
-      textToParagraphs("הקוד תקף למשך 10 דקות ולשימוש חד-פעמי. יש להזין אותו במסך האימות באתר.\n\nאם לא ביקשת קוד זה, ניתן להתעלם מהמייל. אל תמסור את הקוד לאיש."),
+      textToParagraphs(`הקוד תקף למשך 10 דקות ולשימוש חד-פעמי. ${where}.\n\nאם לא ביקשת קוד זה, ניתן להתעלם מהמייל. אל תמסור את הקוד לאיש.`),
   });
   return sendEmail({ to, subject: `${nonProductionSubjectTag()}${subject}`, text, html, idempotencyKey: `evcode-${challengeId}` });
 }

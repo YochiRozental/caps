@@ -7,6 +7,7 @@ import type { Line } from "@/ivr/session";
 import { login } from "@/ivr/flows/auth";
 import { mainMenu } from "@/ivr/flows/main";
 import { publicExtension } from "@/ivr/flows/public";
+import { completeSignup } from "@/ivr/flows/password";
 
 const WELCOME = "ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה";
 
@@ -26,11 +27,13 @@ export function lineHandler(config: LineConfig) {
 
     const account =
       identity.kind === "APPROVED" || identity.kind === "PENDING" || identity.kind === "BLOCKED"
-        ? await prisma.user.findUnique({ where: { id: identity.user.id }, select: { id: true, role: true } })
+        ? await prisma.user.findUnique({ where: { id: identity.user.id }, select: { id: true, role: true, signupPending: true, email: true } })
         : null;
 
     d.say(WELCOME);
     if (account?.role === "CLIENT") {
+      // הרשמה מהאתר שלא אומתה (ק3): משלימים אימות, בלי להיכנס לחשבון
+      if (account.signupPending && account.email) return completeSignup(line, account.id, account.email);
       const session = await login(line, account.id);
       if (session) return mainMenu(session);
       return d.end("להתראות");

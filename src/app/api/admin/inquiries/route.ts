@@ -11,5 +11,11 @@ export async function GET() {
     take: 200,
     include: { user: { select: { id: true, name: true, phone: true } } },
   });
-  return NextResponse.json(inquiries);
+  const incomplete = await prisma.user.findMany({
+    where: { signupPending: true },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    select: { id: true, name: true, phone: true, createdAt: true },
+  });
+  return NextResponse.json({ inquiries, incomplete, recordingsAvailable: !!process.env.YEMOT_API_TOKEN?.trim() });
 }
