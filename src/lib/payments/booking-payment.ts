@@ -10,6 +10,8 @@ import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
 import { assertAdminBookingPaymentAllowed, assertOnlineBookingPaymentAllowed } from "@/lib/payments/online-scope";
 import type { PaymentProvider } from "@/lib/payments/provider";
+import { providerFor } from "@/lib/payments/provider-for";
+import { assertBookable } from "@/lib/opening-hours-db";
 import type { BookingSource, Payment, RoomKey } from "@/generated/prisma/client";
 import {
   PaymentFlowError,
@@ -268,6 +270,8 @@ export async function startBookingPayment(params: {
   // הזמנה ידנית של מנהל מוגנת בדגל נפרד משל הלקוחות: פתיחת אחד אינה פותחת את השני
   if (adminPricing) assertAdminBookingPaymentAllowed(provider);
   else assertOnlineBookingPaymentAllowed(provider);
+  // שעות הפעילות והמסלול נבדקים שוב לפני תשלום: ייתכן שהשתנו בזמן ההחזקה (מנהל פטור, כמו ביצירה)
+  await assertBookable(appt.startTime, appt.endTime, appt.source, appt.userId);
 
   const plan = await planFor(appt, userId, now, useBalance, adminPricing?.input);
   if (plan.fullyCoveredByBalance) {
@@ -444,7 +448,8 @@ async function ensurePendingPayment(params: {
 }
 
 /** מבטל תשלום ממתין שהתוכנית שלו התיישנה (היתרה השתנתה). אם הספק כבר גבה, מסיים אותו כרגיל ומדווח התנגשות */
-async function retireStalePayment(stale: Payment, provider: PaymentProvider, now: Date) {
+async function retireStalePayment(stale: Payment, channelProvider: PaymentProvider, now: Date) {
+  const provider = await providerFor(prisma, stale.provider, channelProvider);
   try {
     if (stale.providerPaymentId) await provider.cancelPayment(stale.providerPaymentId);
     await prisma.payment.updateMany({ where: { id: stale.id, status: "PENDING" }, data: { status: "CANCELLED" } });
@@ -492,6 +497,7 @@ export async function confirmBookingFromBalance(params: {
     return { outcome: "ALREADY_CONFIRMED", appointmentId, minutes };
   }
   assertActiveHold(appt, now);
+  await assertBookable(appt.startTime, appt.endTime, appt.source, appt.userId);
 
   // אם נפתח תשלום בכסף והלקוח עבר לשלם מיתרה: מבטלים אותו קודם (או מסיימים אותו אם כבר הצליח)
   await cancelPendingPayments(appt.id, provider, now);
@@ -568,12 +574,13 @@ export async function finalizeBookingPayment(params: {
   now?: Date;
   beforeApply?: () => Promise<void>;
 }): Promise<FinalizeResult> {
-  const { paymentId, provider, now = new Date(), beforeApply } = params;
+  const { paymentId, now = new Date(), beforeApply } = params;
 
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { appointment: { include: { room: true } } } });
   if (!payment || payment.purpose !== "BOOKING" || !payment.appointment) {
     throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   }
+  const provider = await providerFor(prisma, payment.provider, params.provider);
   if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
     // תשלום SANDBOX לעולם לא ייפתר מול ספק LIVE ולהפך
     throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
@@ -814,10 +821,11 @@ export async function refundPaymentFull(params: {
   /** תשלום כפול שבוטל אצלנו ושולם בכל זאת (ראו settleDuplicateCancelled): מותר להחזיר אותו אף שאינו SUCCEEDED */
   allowCancelled?: boolean;
 }) {
-  const { paymentId, provider, reason, createdById, allowCancelled = false } = params;
+  const { paymentId, reason, createdById, allowCancelled = false } = params;
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { refunds: true } });
   if (!payment || !payment.providerPaymentId) throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   if (payment.status !== "SUCCEEDED" && !(allowCancelled && payment.status === "CANCELLED")) throw new PaymentFlowError("ניתן להחזיר רק תשלום שהצליח", "INVALID");
+  const provider = await providerFor(prisma, payment.provider, params.provider);
   if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
     throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   }
@@ -1009,7 +1017,7 @@ async function cancelPendingPayments(appointmentId: string, provider: PaymentPro
   const pending = await prisma.payment.findMany({ where: { appointmentId, purpose: "BOOKING", status: "PENDING" } });
   for (const p of pending) {
     try {
-      if (p.providerPaymentId) await provider.cancelPayment(p.providerPaymentId);
+      if (p.providerPaymentId) await (await providerFor(prisma, p.provider, provider)).cancelPayment(p.providerPaymentId);
       await prisma.payment.updateMany({ where: { id: p.id, status: "PENDING" }, data: { status: "CANCELLED" } });
       if (p.discountAgorot > 0) await releaseTrialDiscountReservation(p.userId, appointmentId);
       await audit(p.id, "cancel", "ok");

@@ -1,0 +1,159 @@
+import type { Call, Msg } from "yemot-router2";
+import { toMessages } from "@/ivr/say";
+
+/**
+ * מנוע התפריטים (אפיון §4): הקשה שגויה, אין תגובה, כוכבית לחזרה ואפס לתפריט הראשי. כל הקלט נקלט כאן בלבד.
+ * ניווט מתבצע בזריקת Nav; שגיאות היציאה של הספרייה (ניתוק, סיום) עוברות הלאה ולעולם לא נתפסות.
+ */
+export class Nav extends Error {
+  constructor(readonly to: "back" | "main" | "restart") {
+    super(to);
+    this.name = "Nav";
+  }
+}
+
+export const G = {
+  invalid: "ההקשה אינה תקינה",
+  noInput: "לא התקבלה הקשה",
+  goodbye: "לא התקבלה תגובה, תודה ולהתראות",
+  fault: "אירעה תקלה זמנית והפעולה לא בוצעה, אפשר לנסות שוב, או להקיש 9 לשירות לקוחות",
+  unknown: "לא הצלחנו לוודא את תוצאת הפעולה, אל תבצעו אותה שוב, בדקו בהזמנות שלי או בתשלומים, או פנו לשירות",
+  cancelled: "הפעולה בוטלה, לא בוצע שינוי",
+  forbidden: "הפעולה אינה זמינה בחשבון שלכם, לשירות לקוחות 9",
+  sessionEnded: "ההתחברות הסתיימה, חייגו שוב",
+  closed: "השירות אינו זמין כרגע, לשירות לקוחות 9",
+} as const;
+
+const EMPTY = "NONE";
+const SEC_WAIT = 10;
+/** שיחה נטושה נקטעת: אין תשובה מימות בכלל (ניתוק שלא דווח) */
+export const STEP_TIMEOUT_MS = 120_000;
+
+/** סיסמה נקלטת רק מגוף POST בלי שום פרמטר בכתובת */
+export function secureTransport(call: Call): boolean {
+  const req = call.req;
+  return req?.method === "POST" && Object.keys(req.query ?? {}).length === 0;
+}
+
+export class Dialog {
+  private queue: string[] = [];
+
+  constructor(readonly call: Call) {}
+
+  /** הודעה שתושמע לפני הקלט הבא */
+  say(text: string): this {
+    this.queue.push(text);
+    return this;
+  }
+
+  private take(prompt: string): Msg[] {
+    const all = [...this.queue, prompt].flatMap(toMessages);
+    this.queue = [];
+    return all;
+  }
+
+  /** משמיע את ההודעות ומנתק. תמיד זורק */
+  end(text: string): never {
+    this.call.id_list_message([...this.take(text), { type: "go_to_folder", data: "hangup" } as Msg]);
+    throw new Error("unreachable");
+  }
+
+  private async read(messages: Msg[], maxDigits: number): Promise<string> {
+    const value = await this.call.read(messages, "tap", {
+      max_digits: maxDigits,
+      min_digits: 1,
+      sec_wait: SEC_WAIT,
+      allow_empty: true,
+      empty_val: EMPTY,
+      typing_playback_mode: "No",
+      block_asterisk_key: false,
+      block_zero_key: false,
+      timeout: STEP_TIMEOUT_MS,
+    } as Parameters<Call["read"]>[2]);
+    return value === EMPTY || value === undefined ? "" : String(value);
+  }
+
+  /**
+   * קלט כללי: parse מחזיר null להקשה שגויה. פעמיים בלי תגובה = ניתוק, שלוש הקשות שגויות = חזרה.
+   * back=false: כוכבית עוברת ל-parse (למשל במסך הסיסמה).
+   */
+  private async ask<T>(prompt: string, maxDigits: number, parse: (raw: string) => T | null): Promise<T> {
+    let invalid = 0;
+    let silent = 0;
+    for (;;) {
+      const raw = await this.read(this.take(prompt), maxDigits);
+      if (!raw) {
+        if (++silent >= 2) this.end(G.goodbye);
+        this.say(G.noInput);
+        continue;
+      }
+      const parsed = parse(raw);
+      if (parsed !== null) return parsed;
+      if (++invalid >= 3) throw new Nav("back");
+      this.say(G.invalid);
+    }
+  }
+
+  /** תפריט של ספרה אחת. כוכבית = חזרה, אפס = תפריט ראשי (אלא אם הם מבין האפשרויות) */
+  async menu<K extends string>(prompt: string, keys: readonly K[]): Promise<K> {
+    return this.ask(prompt, 1, (raw) => {
+      if ((keys as readonly string[]).includes(raw)) return raw as K;
+      if (raw === "*") throw new Nav("back");
+      if (raw === "0") throw new Nav("main");
+      return null;
+    });
+  }
+
+  /** מספר שמסתיים בסולמית. אפס הוא ספרה; כוכבית = חזרה */
+  async number<T = string>(prompt: string, maxDigits: number, parse: (digits: string) => T | null): Promise<T> {
+    return this.ask(prompt, maxDigits, (raw) => {
+      if (raw.includes("*")) throw new Nav("back");
+      return /^\d+$/.test(raw) ? parse(raw) : null;
+    });
+  }
+
+  /** הקשת סוד (סיסמה). מחזיר null על כוכבית, ריק או שתיקה: המתקשר עובר לעזרה. לא נרשם בשום לוג */
+  async secret(prompt: string): Promise<string | null> {
+    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
+    const raw = await this.read(this.take(prompt), 128);
+    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
+    return !raw || raw.includes("*") ? null : raw;
+  }
+
+  /** זיהוי דיבור. null = לא זוהה */
+  async speech(prompt: string): Promise<string | null> {
+    const value = await this.call.read(this.take(prompt), "stt", { timeout: STEP_TIMEOUT_MS } as Parameters<Call["read"]>[2]);
+    const text = String(value ?? "").trim();
+    return text.length >= 2 && !/^\d+$/.test(text) ? text : null;
+  }
+
+  /** הקלטה. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
+  async record(prompt: string, path: string, fileName: string): Promise<string | null> {
+    const value = await this.call.read(this.take(prompt), "record", {
+      path,
+      file_name: fileName,
+      no_confirm_menu: true,
+      save_on_hangup: false,
+      min_length: 2,
+      max_length: 120,
+      timeout: STEP_TIMEOUT_MS * 2,
+    } as Parameters<Call["read"]>[2]);
+    const file = String(value ?? "").trim();
+    return file && file !== EMPTY ? file : null;
+  }
+}
+
+/**
+ * לולאת תפריט: כוכבית בתוך פעולה חוזרת לתפריט הזה, וכוכבית בתפריט עצמו (choose זורק) חוזרת למעלה.
+ * handle שמחזיר "exit" יוצא מהלולאה.
+ */
+export async function menuLoop<K>(choose: () => Promise<K>, handle: (key: K) => Promise<"exit" | void>): Promise<void> {
+  for (;;) {
+    const key = await choose();
+    try {
+      if ((await handle(key)) === "exit") return;
+    } catch (err) {
+      if (!(err instanceof Nav) || err.to !== "back") throw err;
+    }
+  }
+}

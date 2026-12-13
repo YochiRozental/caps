@@ -38,8 +38,7 @@ const SUITES = {
   AUTHSEC_TEST_DATABASE_URL: { db: "clinics_authsec_test", files: ["src/lib/auth-security.test.ts"] },
   REGFLOW_TEST_DATABASE_URL: { db: "clinics_regflow_test", files: ["src/app/api/register/register-flow.test.ts"] },
   PIN_TEST_DATABASE_URL: { db: "clinics_pin_test", files: ["src/lib/ivr-pin/ivr-pin.test.ts"] },
-  IVR_TEST_DATABASE_URL: { db: "clinics_ivr_test", files: ["src/ivr/booking-flow.http.test.ts"] },
-  IVRPAY_TEST_DATABASE_URL: { db: "clinics_ivrpay_test", files: ["src/ivr/payment-flow.http.test.ts"] },
+  IVR_TEST_DATABASE_URL: { db: "clinics_ivr_test", files: ["src/ivr/line.http.test.ts"] },
 };
 
 const filters = process.argv.slice(2).map((s) => s.toLowerCase());

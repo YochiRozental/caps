@@ -1,0 +1,38 @@
+import { prisma } from "@/lib/prisma";
+import { cancelBooking } from "@/lib/payments/booking-payment";
+import { errorKind } from "@/ivr/errors";
+import type { Session } from "@/ivr/session";
+
+/** החזקה משתחררת. לעולם לא נוגעים בהזמנה שכבר אושרה */
+export async function releaseHold(s: Session, appointmentId: string) {
+  if (!s.payments.provider) return;
+  try {
+    const row = await prisma.appointment.findUnique({ where: { id: appointmentId }, select: { status: true } });
+    if (row?.status !== "PENDING_PAYMENT") return;
+    await cancelBooking({ appointmentId, requester: { id: s.userId, role: "CLIENT" }, provider: s.payments.provider });
+  } catch (err) {
+    console.error(`[ivr] hold release failed: ${errorKind(err)}`);
+  }
+}
+
+/** שאריות משיחה שנקטעה בתקלה: החזקות של הקו ורכישות בדיקה שלא הסתיימו (אפיון §3.4) */
+export async function releaseLeftovers(s: Session) {
+  const holds = await prisma.appointment.findMany({
+    where: { userId: s.userId, source: "IVR", status: "PENDING_PAYMENT" },
+    select: { id: true },
+  });
+  for (const hold of holds) await releaseHold(s, hold.id);
+
+  const sim = s.payments.sim;
+  if (!sim) return;
+  const pending = await prisma.payment.findMany({ where: { userId: s.userId, provider: sim.name, status: "PENDING", purpose: "PACKAGE" } });
+  for (const payment of pending) {
+    try {
+      if (payment.providerPaymentId) await sim.cancelPayment(payment.providerPaymentId);
+      await prisma.payment.updateMany({ where: { id: payment.id, status: "PENDING" }, data: { status: "CANCELLED" } });
+      await prisma.user.updateMany({ where: { id: s.userId, trialDiscountReservedPaymentId: payment.id }, data: { trialDiscountReservedPaymentId: null } });
+    } catch (err) {
+      console.error(`[ivr] purchase cleanup failed: ${errorKind(err)}`);
+    }
+  }
+}
