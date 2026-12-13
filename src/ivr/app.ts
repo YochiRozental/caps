@@ -10,11 +10,6 @@ import type { Call } from "yemot-router2";
 
 export type IvrHandler = (call: Call) => Promise<unknown>;
 
-export interface IvrHandlers {
-  check: IvrHandler;
-  members: IvrHandler;
-  notRegistered: IvrHandler;
-}
 
 /** גודל גוף POST מרבי. בקשות ימות המשיח קטנות (עשרות פרמטרים קצרים) */
 const MAX_BODY = "8kb";
@@ -68,8 +63,8 @@ function errorKind(error: unknown): string {
   return typeof e.code === "string" ? `${name}/${e.code}` : name;
 }
 
-export function createIvrApp(params: { secret: string; handlers: IvrHandlers }) {
-  const { secret, handlers } = params;
+export function createIvrApp(params: { secret: string; line: IvrHandler }) {
+  const { secret, line } = params;
 
   const router = YemotRouter({
     // printLog של הספרייה רושם את מספר הטלפון של המתקשר (ApiPhone) ולכן כבוי. הלוגים התפעוליים הרלוונטיים
@@ -98,15 +93,9 @@ export function createIvrApp(params: { secret: string; handlers: IvrHandlers }) 
   });
 
   // אותה לוגיקה בדיוק לשתי השיטות: GET (כפי שהיה) ו-POST (api_url_post=yes של ימות המשיח)
-  const routes: [string, IvrHandler][] = [
-    [`/check-${secret}`, handlers.check],
-    [`/booking-${secret}`, handlers.members],
-    [`/not-registered-${secret}`, handlers.notRegistered],
-  ];
-  for (const [path, handler] of routes) {
-    router.get(path, handler);
-    router.post(path, handler);
-  }
+  const path = `/line-${secret}`;
+  router.get(path, line);
+  router.post(path, line);
 
   const app = express();
   // extended:false = ניתוח שטוח בלבד (בלי אובייקטים מקוננים), עם הגבלת גודל ומספר פרמטרים

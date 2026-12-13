@@ -1,0 +1,61 @@
+import type { Call } from "yemot-router2";
+import { prisma } from "@/lib/prisma";
+import { identifyCaller, normalizeCallerPhone } from "@/ivr/identify";
+import type { LineConfig } from "@/ivr/config";
+import { Dialog, Nav, menuLoop } from "@/ivr/engine";
+import type { Line } from "@/ivr/session";
+import { login } from "@/ivr/flows/auth";
+import { mainMenu } from "@/ivr/flows/main";
+import { publicExtension } from "@/ivr/flows/public";
+import { completeSignup } from "@/ivr/flows/password";
+
+const WELCOME = "ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה";
+
+/** שלוחת ה-API היחידה של הקו */
+export function lineHandler(config: LineConfig) {
+  return async (call: Call) => {
+    const d = new Dialog(call);
+    const phone = normalizeCallerPhone(call.phone);
+    // בדיקות: הגישה למורשים בלבד, לפני כל דבר אחר (כולל שלוחות ציבוריות)
+    if (config.testers && !(phone && config.testers.has(phone))) d.end("הקו בהקמה, להתראות");
+
+    const line: Line = { d, config, phone };
+    const identity = await identifyCaller(call.phone, (last9) =>
+      prisma.user.findMany({ where: { phone: { endsWith: last9 } }, select: { id: true, name: true, status: true }, take: 2 }),
+    );
+    console.log(`[ivr] caller identity=${identity.kind} callId=${call.callId}`);
+
+    const account =
+      identity.kind === "APPROVED" || identity.kind === "PENDING" || identity.kind === "BLOCKED"
+        ? await prisma.user.findUnique({ where: { id: identity.user.id }, select: { id: true, role: true, signupPending: true, email: true } })
+        : null;
+
+    d.say(WELCOME);
+    if (account?.role === "CLIENT") {
+      // הרשמה מהאתר שלא אומתה (ק3): משלימים אימות, בלי להיכנס לחשבון
+      if (account.signupPending && account.email) return completeSignup(line, account.id, account.email);
+      const session = await login(line, account.id);
+      if (session) return mainMenu(session);
+      return d.end("להתראות");
+    }
+    return guestMenu(line, identity.kind === "NOT_FOUND");
+  };
+}
+
+/** מספר לא רשום (כולל הרשמה), או חסוי, תקלה ומנהל (ציבורי בלבד) */
+async function guestMenu(line: Line, canRegister: boolean) {
+  const { d } = line;
+  const prompt = `${canRegister ? "להרשמה למערכת הקישו 1, " : ""}להסבר על המערכת הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9`;
+  const keys = canRegister ? (["1", "7", "8", "9"] as const) : (["7", "8", "9"] as const);
+  for (;;) {
+    try {
+      await menuLoop(
+        () => d.menu(prompt, keys),
+        async (key) => publicExtension(line, key),
+      );
+    } catch (err) {
+      // בתפריט הפתיחה אין לאן לחזור
+      if (!(err instanceof Nav)) throw err;
+    }
+  }
+}

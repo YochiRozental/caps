@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createIvrApp } from "@/ivr/app";
-import { handleCheckCall, handleMembersCall, handleNotRegisteredCall } from "@/ivr/booking-flow";
+import { readLineConfig } from "@/ivr/config";
+import { lineHandler } from "@/ivr/flows/entry";
 
 const secret = process.env.IVR_SHARED_SECRET;
 if (!secret) {
@@ -9,10 +10,9 @@ if (!secret) {
   );
 }
 
-const app = createIvrApp({
-  secret,
-  handlers: { check: handleCheckCall, members: handleMembersCall, notRegistered: handleNotRegisteredCall },
-});
+// כשל סגור: קונפיגורציה אסורה (למשל תשלום מדומה מחוץ לבדיקות) מפילה את העלייה
+const config = readLineConfig();
+const app = createIvrApp({ secret, line: lineHandler(config) });
 
 const port =
   Number(process.env.PORT) ||
@@ -20,10 +20,7 @@ const port =
   3001;
 app.listen(port, () => {
   console.log(`[ivr] Yemot IVR server listening on port ${port}`);
-  // הנתיבים כוללים את IVR_SHARED_SECRET, ולכן לא מודפסים ללוג. מציגים רק את התבנית
-  console.log(`[ivr] שלוחת הבדיקה (הכניסה לשיחה) -> http://<your-domain>:${port}/check-<IVR_SHARED_SECRET>`);
-  console.log(`[ivr] שלוחה 9/1, "מחוברים" -> http://<your-domain>:${port}/booking-<IVR_SHARED_SECRET>`);
-  console.log(`[ivr] שלוחה 9/2, "לא רשום" -> http://<your-domain>:${port}/not-registered-<IVR_SHARED_SECRET>`);
-  console.log(`[ivr] שלוחה 9/3, "הסבר על המערכת" -> קיימת כבר בפאנל, אין צורך ב-URL`);
-  console.log(`[ivr] הנתיבים מקבלים גם GET וגם POST (api_url_post=yes), באותה לוגיקה`);
+  // הנתיב כולל את IVR_SHARED_SECRET, ולכן לא מודפס ללוג. מציגים רק את התבנית
+  console.log(`[ivr] שלוחת API אחת (api_url_post=yes) -> http://<your-domain>:${port}/line-<IVR_SHARED_SECRET>`);
+  console.log(`[ivr] testers=${config.testers ? config.testers.size : "unrestricted"} simulatedPayments=${config.simulate}`);
 });

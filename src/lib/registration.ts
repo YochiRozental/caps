@@ -74,3 +74,39 @@ export async function createPendingRegistration(db: PrismaClient, input: Pending
 export async function discardPendingRegistration(db: PrismaClient, userId: string) {
   await db.user.deleteMany({ where: { id: userId, signupPending: true } });
 }
+
+/**
+ * הרשמה בטלפון: בלי מייל ובלי מגדר (ההנהלה קובעת), ממתינה לאישור. כל טלפון או זהות שכבר קיימים במסד, גם בהרשמה
+ * שלא אומתה: לא נוצר, לא מקושר ולא נמחק דבר (ה5). שם ריק = ההנהלה משלימה אותו מההקלטה.
+ */
+export async function createPhoneRegistration(
+  db: PrismaClient,
+  input: { firstName: string | null; lastName: string | null; phone: string; idNumber: string; passwordHash: string },
+): Promise<{ kind: "created"; userId: string } | { kind: "exists" }> {
+  const phoneTail = last9Digits(input.phone) ?? input.phone;
+  await ensureCurrentLegalVersions(db);
+  try {
+    return await db.$transaction(async (tx) => {
+      const taken = await tx.user.findFirst({ where: { OR: [{ phone: { endsWith: phoneTail } }, { idNumber: input.idNumber }] }, select: { id: true } });
+      if (taken) return { kind: "exists" as const };
+      const user = await tx.user.create({
+        data: {
+          name: [input.firstName, input.lastName].filter(Boolean).join(" ") || "שם להשלמה",
+          firstName: input.firstName,
+          lastName: input.lastName,
+          phone: input.phone,
+          idNumber: input.idNumber,
+          passwordHash: input.passwordHash,
+          adultDeclaredAt: new Date(),
+          adultDeclarationSource: "PHONE",
+        },
+        select: { id: true },
+      });
+      await recordRegistrationAcceptance({ userId: user.id, method: "PHONE" }, tx as unknown as PrismaClient);
+      return { kind: "created" as const, userId: user.id };
+    });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { kind: "exists" };
+    throw e;
+  }
+}

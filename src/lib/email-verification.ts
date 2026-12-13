@@ -60,6 +60,8 @@ export type IssueResult =
   | { status: "limited" }
   | { status: "skipped" };
 
+export type CodePurpose = "VERIFY" | "RESET";
+
 /** האם לכתובת הזו מותר עוד קוד: משתמש קיים, ממתין לאימות. null = אין משתמש כזה (הקורא מחזיר תשובה אחידה) */
 async function loadTarget(db: PrismaClient, userId: string) {
   return db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, role: true, emailVerifiedAt: true } });
@@ -71,15 +73,15 @@ async function loadTarget(db: PrismaClient, userId: string) {
  */
 export async function issueCode(
   db: PrismaClient,
-  params: { userId: string; email: string; ip?: string; now?: Date },
+  params: { userId: string; email: string; ip?: string; now?: Date; purpose?: CodePurpose },
 ): Promise<IssueResult> {
-  const { userId, now = new Date() } = params;
+  const { userId, now = new Date(), purpose = "VERIFY" } = params;
   const email = normalizeEmail(params.email);
   const user = await loadTarget(db, userId);
   if (!user) return { status: "skipped" };
 
   // המתנה בין שליחות: לפי האתגר האחרון שנשלח בפועל (אתגר שהשליחה שלו נכשלה נמחק, ולכן אינו חוסם ניסיון חוזר)
-  const last = await db.emailVerification.findFirst({ where: { userId, email }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  const last = await db.emailVerification.findFirst({ where: { userId, email, purpose }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
   if (last) {
     const wait = RESEND_COOLDOWN_MS - (now.getTime() - last.createdAt.getTime());
     if (wait > 0) return { status: "cooldown", retryAfterSeconds: Math.ceil(wait / 1000) };
@@ -93,9 +95,9 @@ export async function issueCode(
   const id = randomUUID();
   const code = generateCode();
   await db.$transaction([
-    db.emailVerification.updateMany({ where: { userId, usedAt: null, invalidatedAt: null }, data: { invalidatedAt: now } }),
+    db.emailVerification.updateMany({ where: { userId, purpose, usedAt: null, invalidatedAt: null }, data: { invalidatedAt: now } }),
     db.emailVerification.create({
-      data: { id, userId, email, codeHash: hashCode(id, email, code), expiresAt: new Date(now.getTime() + CODE_TTL_MS), createdAt: now },
+      data: { id, userId, email, purpose, codeHash: hashCode(id, email, code), expiresAt: new Date(now.getTime() + CODE_TTL_MS), createdAt: now },
     }),
   ]);
   return { status: "sent", challengeId: id, code, userId, name: user.name, to: email };
@@ -117,14 +119,14 @@ export type VerifyResult =
  */
 export async function verifyCode(
   db: PrismaClient,
-  params: { email: string; code: string; now?: Date },
+  params: { email: string; code: string; now?: Date; purpose?: CodePurpose },
 ): Promise<VerifyResult> {
-  const { now = new Date() } = params;
+  const { now = new Date(), purpose = "VERIFY" } = params;
   const email = normalizeEmail(params.email);
   if (!/^\d{6}$/.test(params.code)) return { ok: false };
 
   const challenge = await db.emailVerification.findFirst({
-    where: { email, usedAt: null, invalidatedAt: null, expiresAt: { gt: now } },
+    where: { email, purpose, usedAt: null, invalidatedAt: null, expiresAt: { gt: now } },
     orderBy: { createdAt: "desc" },
   });
   if (!challenge) return { ok: false };
@@ -146,6 +148,8 @@ export async function verifyCode(
       if (claim.count !== 1) return { ok: false as const };
       const user = await tx.user.findUnique({ where: { id: challenge.userId }, select: { id: true, email: true, signupPending: true } });
       if (!user) return { ok: false as const };
+      // איפוס סיסמה: הקוד רק מוכיח בעלות. הסיסמה נשמרת אחרי שהלקוח בוחר אותה
+      if (purpose === "RESET") return { ok: true as const, userId: user.id, wasSignupPending: user.signupPending };
       await tx.user.update({
         where: { id: user.id },
         // בשינוי כתובת (challenge.email שונה מהנוכחית) הכתובת מוחלפת רק עכשיו, אחרי ההוכחה. unique על email מונע התנגשות

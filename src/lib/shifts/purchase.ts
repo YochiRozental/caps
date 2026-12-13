@@ -5,6 +5,7 @@ import { blockingAppointmentWhere, lockRoomZone } from "@/lib/booking";
 import { writeAudit } from "@/lib/finance/audit";
 import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
+import { providerFor } from "@/lib/payments/provider-for";
 import { recordPaymentAnomaly } from "@/lib/payments/anomalies";
 import { assertOnlineShiftPaymentAllowed } from "@/lib/payments/online-scope";
 import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
@@ -255,6 +256,15 @@ export async function startShiftPurchase(params: {
   return done({ providerPaymentId: request.providerPaymentId, checkoutUrl: request.checkoutUrl });
 }
 
+/** המפגש הראשון של תקופה מחודשת: השבוע שאחרי הסיום, ולא בעבר */
+export function renewalStartDate(shift: { endDate: string; weekday: number }, now: Date = new Date()): string {
+  const today = jerusalemTodayIso(now);
+  let startDate = addDays(shift.endDate, 7);
+  while (weekdayOf(startDate) !== shift.weekday) startDate = addDays(startDate, 1);
+  while (startDate < today) startDate = addDays(startDate, 7);
+  return startDate;
+}
+
 /**
  * חידוש עצמאי של ססיה: אותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה (או מהיום הפנוי הקרוב), במחיר הנוכחי. רק על ססיה של הלקוח
  * עצמו שאינה מבוטלת, ובאישור מפורש. אותה רכישה מקוונת בדיוק (עסקה אחת, החזקה, תשלום), ללא חידוש אוטומטי.
@@ -265,11 +275,7 @@ export async function startShiftRenewal(params: { userId: string; shiftId: strin
   const shift = await prisma.shift.findFirst({ where: { id: shiftId, userId }, include: { room: true } });
   if (!shift) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
   if (shift.status === "CANCELLED" || shift.status === "PENDING") throw new ShiftError(msg("SESSION_NOT_RENEWABLE"), "CONFLICT");
-  const today = jerusalemTodayIso(now);
-  let startDate = addDays(shift.endDate, 7);
-  while (weekdayOf(startDate) !== shift.weekday) startDate = addDays(startDate, 1);
-  // ססיה שהסתיימה מזמן: המפגש הראשון של התקופה החדשה הוא היום בשבוע הקרוב (לא בעבר)
-  while (startDate < today) startDate = addDays(startDate, 7);
+  const startDate = renewalStartDate(shift, now);
   return startShiftPurchase({ userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, clientKey, provider, renewedFromShiftId: shift.id, now });
 }
 
@@ -344,9 +350,11 @@ async function activateInTx(paymentId: string, now: Date): Promise<ActivateResul
  * לא תפעיל פעמיים). גם webhook כפול או קישור ישן שחוזרים מקבלים ALREADY_ACTIVATED בלי שינוי. הסטטוס נשלף מהספק בצד השרת בלבד.
  */
 export async function finalizeShiftPayment(params: { paymentId: string; provider: PaymentProvider; now?: Date; recheck?: boolean }): Promise<ShiftFinalizeResult> {
-  const { paymentId, provider, now = new Date(), recheck = false } = params;
+  const { paymentId, now = new Date(), recheck = false } = params;
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { shiftPurchase: true } });
   if (!payment || payment.purpose !== "SHIFT_PURCHASE") throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
+  // פעולה על עסקה קיימת נעשית מול הספק ששמור עליה (אפיון §3.5)
+  const provider = await providerFor(prisma, payment.provider, params.provider);
   if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   const shift = payment.shiftPurchase;
   const result = (outcome: ShiftFinalizeOutcome): ShiftFinalizeResult => ({ outcome, paymentId: payment.id, shiftId: shift?.id });

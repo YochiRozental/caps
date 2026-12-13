@@ -273,7 +273,7 @@ test("טלפון: הודעות שמגיעות ל-IVR אינן מפנות למס�
     const text = renderMessage(code, "ivr", SAMPLE_PARAMS);
     assert.doesNotMatch(text, /מסך|כפתור|לחצו|ללחוץ|עמוד|באתר|קישור|הזמנות שלי|אימות המייל|״/, `${code}: ${text}`);
   }
-  for (const rel of ["ivr/booking-flow.ts", "ivr/payment-flow.ts"]) {
+  for (const rel of ["ivr/errors.ts", "ivr/flows/booking.ts"]) {
     const src = read(rel);
     assert.match(src, /ivrMessage\(\)/, rel);
     assert.doesNotMatch(src, /instanceof BookingError\s*\?\s*err\.message/, rel);

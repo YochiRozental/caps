@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { providerFor } from "@/lib/payments/provider-for";
 import type { Prisma, Refund } from "@/generated/prisma/client";
 import { IdempotencyConflictError, PaymentStateError, type PaymentProvider } from "@/lib/payments/provider";
 import { approveCancellationRefund } from "@/lib/payments/booking-payment";
@@ -28,11 +29,12 @@ const DISPATCH = "refund_dispatch";
 
 /** הקריאה לספק עבור שורת Refund ממתינה. אידמפוטנטית מול הספק (אותו מפתח), ומסווגת את התוצאה בזהירות */
 export async function executeRefund(params: { refundId: string; provider: PaymentProvider; adminId?: string }): Promise<ExecuteResult> {
-  const { refundId, provider, adminId } = params;
+  const { refundId, adminId } = params;
   const refund = await prisma.refund.findUnique({ where: { id: refundId }, include: { payment: true } });
   if (!refund) throw new FinanceError("ההחזר לא נמצא", "NOT_FOUND");
   if (refund.status !== "PENDING") return { status: "ALREADY_FINAL", refundId };
   const payment = refund.payment;
+  const provider = await providerFor(prisma, payment.provider, params.provider);
   if (!payment.providerPaymentId || payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
     throw new FinanceError("התשלום אינו שייך לספק הנוכחי", "INVALID");
   }

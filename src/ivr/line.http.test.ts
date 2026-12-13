@@ -1,0 +1,449 @@
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import type { RunningApp } from "@/ivr/test-harness";
+
+// בדיקות הקו מקצה לקצה: נתב ימות המשיח האמיתי, הזרימות האמיתיות ו-PostgreSQL מקומי ייעודי, בבקשות HTTP אמיתיות.
+// רצות רק כש-IVR_TEST_DATABASE_URL מצביע על מסד מקומי בשם *_test (npm run test:db -- ivr).
+const testUrl = process.env.IVR_TEST_DATABASE_URL;
+
+function assertLocalTestDatabase(url: string) {
+  const parsed = new URL(url);
+  const local = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsed.hostname);
+  if (!local || !parsed.pathname.endsWith("_test")) throw new Error("IVR_TEST_DATABASE_URL חייב להצביע על מסד מקומי ששמו מסתיים ב-_test");
+}
+
+const SECRET = "http-test-secret-xyz";
+const PASSWORD = "739182";
+const PHONE = "0501110011";
+const STRANGER = "0501110099";
+const OUTSIDER = "0501110077";
+const NEWCOMER = "0501110055";
+const UNVERIFIED = "0501110044";
+
+describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABASE_URL לא מוגדר" }, () => {
+  let prisma: typeof import("@/lib/prisma").prisma;
+  let h: typeof import("@/ivr/test-harness");
+  let app: RunningApp;
+  let userId: string;
+  let bookingDate: string;
+  let packageId: string;
+
+  before(async () => {
+    assertLocalTestDatabase(testUrl!);
+    process.env.DATABASE_URL = testUrl;
+    Object.assign(process.env, {
+      IVR_PAYMENTS_ENABLED: "true",
+      IVR_SIMULATED_PAYMENTS: "true",
+      ONLINE_BOOKING_PAYMENT_ENABLED: "true",
+      SHIFTS_ENABLED: "true",
+      ONLINE_SHIFT_PAYMENT_ENABLED: "true",
+      IVR_TEST_CALLERS: `${PHONE},${STRANGER},${NEWCOMER},${UNVERIFIED}`,
+      EMAIL_PROVIDER: "resend",
+      RESEND_API_KEY: "test-key",
+      EMAIL_STAGING_ALLOWLIST: "@example.com",
+      AUTH_SECRET: "test-auth-secret",
+      PAYMENT_PROVIDER: "none",
+    });
+    delete process.env.RENDER_EXTERNAL_HOSTNAME;
+    delete process.env.SMTP_HOST;
+    ({ prisma } = await import("@/lib/prisma"));
+    h = await import("@/ivr/test-harness");
+    const { createIvrApp } = await import("@/ivr/app");
+    const { readLineConfig } = await import("@/ivr/config");
+    const { lineHandler } = await import("@/ivr/flows/entry");
+    const { hashPassword } = await import("@/lib/password");
+    const { ensureRooms } = await import("@/lib/rooms-db");
+    const { TEST_DATABASE_MARKER } = await import("@/lib/payments/sim-provider");
+    const { jerusalemTodayIso } = await import("@/lib/jerusalem-time");
+
+    await prisma.mockProviderRecord.upsert({ where: { key: TEST_DATABASE_MARKER }, create: { key: TEST_DATABASE_MARKER, data: {} }, update: {} });
+    await ensureRooms();
+    const user = await prisma.user.create({
+      data: {
+        name: "שרה כהן", firstName: "שרה", lastName: "כהן", phone: PHONE, idNumber: "123456782", gender: "FEMALE",
+        status: "APPROVED", adultDeclaredAt: new Date(), passwordHash: await hashPassword(PASSWORD),
+      },
+    });
+    userId = user.id;
+    packageId = (
+      await prisma.hoursPackage.create({
+        data: { userId, hours: 5, pricePaidAgorot: 13000, minutesTotal: 300, minutesRemaining: 300, expiresAt: new Date(Date.now() + 300 * 86_400_000) },
+      })
+    ).id;
+
+    // יום עתידי (לפחות 3 ימים, לא שבת) עם חלון פתוח מפורש
+    let at = Date.parse(`${jerusalemTodayIso()}T00:00:00Z`) + 3 * 86_400_000;
+    if (new Date(at).getUTCDay() === 6) at += 86_400_000;
+    bookingDate = new Date(at).toISOString().slice(0, 10);
+    await prisma.openingWindow.create({ data: { date: bookingDate, startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
+    // שעות שבועיות לאותו יום: בסיס לססיה של 12 שבועות
+    await prisma.openingWindow.create({ data: { weekday: new Date(at).getUTCDay(), startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
+
+    app = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig()) }));
+  });
+
+  // המיילים נתפסים כאן ואינם יוצאים לשום מקום
+  const mails: { to: string[]; text: string }[] = [];
+  const realFetch = globalThis.fetch;
+  before(() => {
+    globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (!String(url).startsWith("https://api.resend.com/")) return realFetch(url, init);
+      mails.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ id: "test" }), { status: 200 });
+    }) as typeof fetch;
+  });
+  const mailedCode = () => mails.findLast((m) => /\b\d{6}\b/.test(m.text))!.text.match(/\b\d{6}\b/)![0];
+
+  after(async () => {
+    globalThis.fetch = realFetch;
+    await app?.close();
+    await prisma?.$disconnect();
+  });
+
+  let counter = 0;
+  /** שיחה כמו בימות: כל הקשה נוספת מצטברת לפרמטרים. press מחזיר את תשובת השרת הבאה */
+  async function dial(phone = PHONE) {
+    const callId = `line-${Date.now()}-${counter++}`;
+    const params: [string, string][] = [["ApiPhone", phone], ["ApiDID", "035551234"], ["ApiExtension", ""], ["ApiCallId", callId]];
+    const request = async () => (await h.send(app.base, `/line-${SECRET}`, "POST", params)).text;
+    let last = await request();
+    const call = {
+      get reply() {
+        return last;
+      },
+      async press(...answers: string[]) {
+        for (const answer of answers) {
+          const name = h.nextValName(last);
+          assert.ok(name, `אין קלט ממתין, התשובה: ${last}`);
+          params.push([name, answer]);
+          last = await request();
+        }
+        return last;
+      },
+      async hangup() {
+        params.push(["hangup", "yes"]);
+        await request();
+        await h.sleep(300);
+      },
+    };
+    return call;
+  }
+
+  const ddmm = () => `${bookingDate.slice(8)}${bookingDate.slice(5, 7)}`;
+  const remaining = async () => (await prisma.hoursPackage.findUniqueOrThrow({ where: { id: packageId } })).minutesRemaining;
+  const appointments = (status: "CONFIRMED" | "PENDING_PAYMENT" | "CANCELLED") =>
+    prisma.appointment.findMany({ where: { userId, status }, include: { room: true }, orderBy: { startTime: "asc" } });
+
+  test("מספר שאינו בודק נחסם לפני כל דבר", async () => {
+    const call = await dial(OUTSIDER);
+    assert.match(call.reply, /הקו בהקמה/);
+    assert.match(call.reply, /go_to_folder=hangup|g-hangup/);
+  });
+
+  test("בודק לא רשום שומע את תפריט הפתיחה", async () => {
+    const call = await dial(STRANGER);
+    assert.match(call.reply, /להרשמה למערכת הקישו 1/);
+  });
+
+  test("סיסמה שגויה נספרת, ועזרה חוזרת לסיסמה", async () => {
+    const call = await dial();
+    assert.match(call.reply, /להתחברות הקישו סיסמה/);
+    assert.ok(!call.reply.includes("שרה"), "אין שם לפני אימות");
+    await call.press("111222");
+    assert.match(call.reply, /הסיסמה שגויה, נותרו 4 ניסיונות/);
+    await call.press("*");
+    await call.press(PASSWORD);
+    assert.match(call.reply, /שלום שרה/);
+    assert.match(call.reply, /להזמנת קליניקה 1/);
+  });
+
+  test("סיסמה לא נקלטת ב-GET", async () => {
+    const r = await h.send(app.base, `/line-${SECRET}`, "GET", [["ApiPhone", PHONE], ["ApiDID", "1"], ["ApiExtension", ""], ["ApiCallId", "get-1"]]);
+    assert.match(r.text, /אימות בסיסמה אינו זמין/);
+  });
+
+  test("ניתוק לפני אישור: אין ניכוי והקליניקה משתחררת", async () => {
+    const call = await dial();
+    await call.press(PASSWORD, "1", "4", ddmm(), "9", "2", "3");
+    assert.match(call.reply, /ינוכו שעה מהיתרה/);
+    assert.equal((await appointments("PENDING_PAYMENT")).length, 1);
+    await call.hangup();
+    assert.equal((await appointments("PENDING_PAYMENT")).length, 0);
+    assert.equal(await remaining(), 300);
+  });
+
+  test("הזמנה מהיתרה לקפסולה 3, בשעה הנכונה לפי ירושלים", async () => {
+    const call = await dial();
+    await call.press(PASSWORD, "1", "4", ddmm(), "9", "2", "3", "1");
+    assert.match(call.reply, /ההזמנה אושרה/);
+    const [booked] = await appointments("CONFIRMED");
+    assert.equal(booked.room.key, "ROOM3");
+    assert.equal(booked.source, "IVR");
+    const local = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", hour: "2-digit", hourCycle: "h23" }).format(booked.startTime);
+    assert.equal(local, "09");
+    assert.equal(await remaining(), 240);
+  });
+
+  test("ביטול מעל 24 שעות מחזיר את השעה", async () => {
+    const call = await dial();
+    await call.press(PASSWORD, "2");
+    assert.match(call.reply, /קפסולה 3/);
+    await call.press("3");
+    assert.match(call.reply, /יוחזרו ליתרה/);
+    await call.press("1");
+    assert.match(call.reply, /ההזמנה בוטלה/);
+    assert.equal(await remaining(), 300);
+  });
+
+  test("תשלום מדומה: כשל אינו יוצר הזמנה, הצלחה יוצרת, וביטול מחזיר", async () => {
+    const fail = await dial();
+    await fail.press(PASSWORD, "1", "4", ddmm(), "10", "1", "5");
+    assert.match(fail.reply, /לתשלום/);
+    await fail.press("1");
+    assert.match(fail.reply, /עסקת בדיקה/);
+    await fail.press("2");
+    assert.match(fail.reply, /התשלום לא בוצע/);
+    assert.equal((await appointments("CONFIRMED")).length, 0);
+
+    const ok = await dial();
+    await ok.press(PASSWORD, "1", "4", ddmm(), "10", "1", "5", "1", "1");
+    assert.match(ok.reply, /תשלום הבדיקה התקבל/);
+    const [booked] = await appointments("CONFIRMED");
+    assert.ok(booked.paidCashAgorot > 0);
+    assert.equal(booked.paidFromBalanceMinutes, 0);
+    assert.equal(await remaining(), 300);
+
+    const cancel = await dial();
+    await cancel.press(PASSWORD, "2", "3", "1");
+    assert.match(cancel.reply, /התשלום הוחזר/);
+    const payment = await prisma.payment.findFirstOrThrow({ where: { appointmentId: booked.id, status: "SUCCEEDED" }, include: { refunds: true } });
+    assert.equal(payment.provider, "ivr-sim");
+    assert.equal(payment.environment, "SANDBOX");
+    assert.equal(payment.refunds[0].status, "SUCCEEDED");
+  });
+
+  test("רכישת כרטיסייה בתשלום מדומה: ביטול, ואז הצלחה פעם אחת", async () => {
+    const cancel = await dial();
+    await cancel.press(PASSWORD, "3", "2", "1", "1", "3");
+    assert.equal(await prisma.payment.count({ where: { userId, purpose: "PACKAGE", status: "PENDING" } }), 0);
+
+    const buy = await dial();
+    await buy.press(PASSWORD, "3", "2", "2", "1", "1");
+    assert.match(buy.reply, /הכרטיסייה הופעלה/);
+    assert.equal(await prisma.hoursPackage.count({ where: { userId, hours: 10 } }), 1);
+  });
+
+  test("אחרי 5 סיסמאות שגויות החשבון חסום גם בחיוג חדש", async () => {
+    for (let i = 0; i < 5; i++) {
+      const call = await dial();
+      await call.press("000111");
+    }
+    const call = await dial();
+    await call.press(PASSWORD);
+    assert.match(call.reply, /יותר מדי ניסיונות/);
+    await prisma.pinThrottle.deleteMany({});
+  });
+
+  test("שלוחה 7: מידע, שעות פעילות ותקנון סעיף אחר סעיף", async () => {
+    const call = await dial(STRANGER);
+    await call.press("7");
+    assert.match(call.reply, /איך משתמשים בקו 3/);
+    await call.press("4");
+    assert.match(call.reply, /פתוח משעה|סגור/);
+    await call.press("5", "1");
+    assert.match(call.reply, /סעיפים/);
+    await call.press("1");
+    assert.match(call.reply, /לסעיף הבא 1/);
+    await call.press("*");
+    assert.match(call.reply, /להצהרת הנגישות 4/);
+  });
+
+  test("שלוחה 8: מחיר שעה ומחירי כרטיסיות", async () => {
+    const call = await dial(STRANGER);
+    await call.press("8", "1");
+    assert.match(call.reply, /שעה בקפסולה/);
+    await call.press("*", "2", "1");
+    assert.match(call.reply, /לשעה, סך הכל/);
+  });
+
+  test("שלוחה 9: הודעה נשמרת כפנייה רק אחרי אישור שליחה", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const dropped = await dial(STRANGER);
+    await dropped.press("9", "2", "1", "/99/inquiries/a.wav");
+    await dropped.hangup();
+    assert.equal(await prisma.lineInquiry.count(), 0);
+
+    const call = await dial(STRANGER);
+    await call.press("9", "2", "1", "/99/inquiries/b.wav", "1");
+    assert.match(call.reply, /ההודעה נשלחה/);
+    const [inquiry] = await prisma.lineInquiry.findMany();
+    assert.equal(inquiry.kind, "MESSAGE");
+    assert.equal(inquiry.callbackPhone, STRANGER);
+    assert.equal(inquiry.recordingPath, "/99/inquiries/b.wav");
+    assert.equal(inquiry.userId, null);
+  });
+
+  test("שלוחה 9: בקשת ביטול עסקה אינה משנה דבר ומוסרת מספר פנייה", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const before = await prisma.appointment.count({ where: { userId, status: "CANCELLED" } });
+    const call = await dial();
+    await call.press(PASSWORD, "9", "3", "2", "1", "/99/inquiries/c.wav", "1");
+    assert.match(call.reply, /בקשת הביטול נמסרה/);
+    const [inquiry] = await prisma.lineInquiry.findMany();
+    assert.equal(inquiry.kind, "CANCEL_TRANSACTION");
+    assert.equal(inquiry.userId, userId);
+    assert.equal(inquiry.detail, "כרטיסיית שעות");
+    assert.equal(await prisma.appointment.count({ where: { userId, status: "CANCELLED" } }), before);
+  });
+
+  const REGISTRATION = ["1", "1", "1", "1", "1", "דנה", "1", "לוי", "1"];
+
+  test("הרשמה בטלפון: ניתוק לפני שליחה לא שומר, ושליחה יוצרת לקוח ממתין עם אישורים", async () => {
+    const dropped = await dial(NEWCOMER);
+    await dropped.press(...REGISTRATION, "111111118", "1", "284917", "284917");
+    assert.match(dropped.reply, /לשליחה 1/);
+    await dropped.hangup();
+    assert.equal(await prisma.user.count({ where: { phone: NEWCOMER } }), 0);
+
+    const call = await dial(NEWCOMER);
+    await call.press(...REGISTRATION, "111111118", "1", "284917", "284917", "1");
+    assert.match(call.reply, /ההרשמה התקבלה וממתינה לאישור/);
+    const user = await prisma.user.findUniqueOrThrow({ where: { phone: NEWCOMER } });
+    assert.equal(user.status, "PENDING");
+    assert.equal(user.name, "דנה לוי");
+    assert.equal(user.email, null);
+    assert.equal(user.gender, null);
+    assert.equal(user.adultDeclarationSource, "PHONE");
+    assert.equal(await prisma.legalAcceptance.count({ where: { userId: user.id, method: "PHONE" } }), 2);
+
+    const again = await dial(NEWCOMER);
+    await again.press("284917");
+    assert.match(again.reply, /ממתין לאישור/);
+    assert.ok(!again.reply.includes("להזמנת קליניקה 1"));
+    await again.press("6", "1");
+    assert.match(again.reply, /מצב החשבון ממתין/);
+  });
+
+  test("הרשמה עם זהות קיימת: לא נוצר חשבון, לא מתגלה דבר, ונפתחת פנייה", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const before = await prisma.user.count();
+    const call = await dial(STRANGER);
+    await call.press(...REGISTRATION, "123456782", "1", "284917", "284917", "1");
+    assert.match(call.reply, /לא ניתן להשלים את ההרשמה בטלפון/);
+    assert.equal(await prisma.user.count(), before);
+    assert.equal((await prisma.lineInquiry.findFirstOrThrow()).kind, "EXISTING_ID");
+  });
+
+  test("איפוס סיסמה בקוד מהמייל: קוד שגוי נדחה, קוד נכון מחליף ומנתק התחברויות", async () => {
+    await prisma.user.update({ where: { id: userId }, data: { email: "sara@example.com", emailVerifiedAt: new Date() } });
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const call = await dial();
+    await call.press("*", "4", "1");
+    const code = mailedCode();
+    await call.press(code === "000000" ? "000001" : "000000");
+    assert.match(call.reply, /הקוד שגוי/);
+    await call.press(code, "111111");
+    assert.match(call.reply, /פשוטה מדי/);
+    await call.press("918273", "918273");
+    assert.match(call.reply, /הסיסמה הוחלפה/);
+    await call.press("918273");
+    assert.match(call.reply, /להזמנת קליניקה 1/);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    assert.equal(after.sessionVersion, before.sessionVersion + 1);
+  });
+
+  test("סיסמה זמנית מהניהול: ספרות בלבד, וחובה להחליף בקו", async () => {
+    const { setTemporaryPassword, updateCustomerDetails } = await import("@/lib/admin-customer-tools");
+    const temporary = await setTemporaryPassword("admin-test", userId);
+    assert.ok(temporary.ok && /^\d{8}$/.test(temporary.temporaryPassword));
+    const call = await dial();
+    await call.press(temporary.temporaryPassword);
+    assert.match(call.reply, /זו סיסמה זמנית/);
+    await call.press(PASSWORD, PASSWORD);
+    assert.match(call.reply, /להזמנת קליניקה 1/);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).mustChangePassword, false);
+
+    const taken = await updateCustomerDetails("admin-test", userId, { phone: NEWCOMER });
+    assert.equal(taken.ok, false);
+  });
+
+  test("שינוי מייל בניהול נשמר רק אחרי אימות הקוד", async () => {
+    const { sendEmailCode, confirmEmailCode } = await import("@/lib/admin-customer-tools");
+    assert.equal((await sendEmailCode("admin-test", userId, "new@example.com")).ok, true);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email, "sara@example.com");
+    assert.equal((await confirmEmailCode("admin-test", userId, "new@example.com", mailedCode())).ok, true);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email, "new@example.com");
+  });
+
+  test("הרשמה מהאתר שלא אומתה: משלימים אימות בקו, בלי כניסה לחשבון", async () => {
+    const pending = await prisma.user.create({
+      data: { name: "רות", phone: UNVERIFIED, email: "ruth@example.com", signupPending: true, passwordHash: "x" },
+    });
+    const call = await dial(UNVERIFIED);
+    assert.match(call.reply, /ההרשמה שלכם לא הושלמה/);
+    await call.press("1");
+    await call.press(mailedCode());
+    assert.match(call.reply, /האימות הושלם/);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: pending.id } });
+    assert.equal(after.signupPending, false);
+    assert.ok(after.emailVerifiedAt);
+    assert.equal(after.status, "PENDING");
+  });
+
+  test("ססיה: ביטול בתשלום משחרר את המפגשים, הצלחה מפעילה, ובקשת ביטול נרשמת", async () => {
+    // משבצת שבתוך שעות הפעילות ופנויה ל-12 המפגשים
+    const { quoteShiftPurchase } = await import("@/lib/shifts/purchase");
+    const { listShiftWindows } = await import("@/lib/shifts/windows-db");
+    let free = 0;
+    for (const [i, w] of (await listShiftWindows({ activeOnly: true })).entries()) {
+      const quote = await quoteShiftPurchase({ userId, roomKey: "ROOM1", windowId: w.id, startDate: bookingDate });
+      if (!quote.conflicts.length) {
+        free = i + 1;
+        break;
+      }
+    }
+    assert.ok(free, "אין משבצת פנויה לבדיקה");
+    const toPayment = [PASSWORD, "4", "3", "1", String(free), ddmm(), "1"];
+    const cancelled = await dial();
+    await cancelled.press(...toPayment);
+    assert.match(cancelled.reply, /עסקת בדיקה/);
+    await cancelled.press("3");
+    assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: { not: "CANCELLED" } } }), 0);
+
+    const call = await dial();
+    await call.press(...toPayment);
+    await call.press("1");
+    assert.match(call.reply, /הססיה הופעלה/);
+    const [shift] = await prisma.shift.findMany({ where: { userId, status: "ACTIVE" } });
+    assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: "CONFIRMED" } }), 12);
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: shift.purchasePaymentId! } });
+    assert.equal(payment.provider, "ivr-sim");
+    assert.equal(payment.status, "SUCCEEDED");
+
+    const view = await dial();
+    await view.press(PASSWORD, "4", "1");
+    assert.match(view.reply, /נותרו 12 מפגשים/);
+    await view.press("2");
+    assert.match(view.reply, /שולמה בעסקה אחת/);
+    await view.press("5", "1");
+    assert.match(view.reply, /הבקשה נרשמה/);
+    assert.equal(await prisma.shiftChangeRequest.count({ where: { shiftId: shift.id, kind: "CANCEL", status: "PENDING" } }), 1);
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).status, "ACTIVE");
+  });
+
+  test("שלוחה 5: היסטוריית התנועות, ורכישה פתוחה מהאתר אפשר לבטל", async () => {
+    const history = await dial();
+    await history.press(PASSWORD, "5", "2");
+    assert.match(history.reply, /לבאה 1, לקודמת 2/);
+
+    const { startPackagePurchase } = await import("@/lib/payments/packages");
+    const { SimPaymentProvider } = await import("@/lib/payments/sim-provider");
+    const started = await startPackagePurchase({ userId, hours: 5, clientKey: "site-open-0001", provider: new SimPaymentProvider(prisma) });
+    const call = await dial();
+    await call.press(PASSWORD, "5");
+    assert.match(call.reply, /יש רכישה שממתינה לתשלום/);
+    await call.press("2");
+    assert.match(call.reply, /הרכישה בוטלה/);
+    assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: started.paymentId } })).status, "CANCELLED");
+  });
+});
