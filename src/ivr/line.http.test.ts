@@ -220,4 +220,56 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /יותר מדי ניסיונות/);
     await prisma.pinThrottle.deleteMany({});
   });
+
+  test("שלוחה 7: מידע, שעות פעילות ותקנון סעיף אחר סעיף", async () => {
+    const call = await dial(STRANGER);
+    await call.press("7");
+    assert.match(call.reply, /איך משתמשים בקו 3/);
+    await call.press("4");
+    assert.match(call.reply, /פתוח משעה|סגור/);
+    await call.press("5", "1");
+    assert.match(call.reply, /סעיפים/);
+    await call.press("1");
+    assert.match(call.reply, /לסעיף הבא 1/);
+    await call.press("*");
+    assert.match(call.reply, /להצהרת הנגישות 4/);
+  });
+
+  test("שלוחה 8: מחיר שעה ומחירי כרטיסיות", async () => {
+    const call = await dial(STRANGER);
+    await call.press("8", "1");
+    assert.match(call.reply, /שעה בקפסולה/);
+    await call.press("*", "2", "1");
+    assert.match(call.reply, /לשעה, סך הכל/);
+  });
+
+  test("שלוחה 9: הודעה נשמרת כפנייה רק אחרי אישור שליחה", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const dropped = await dial(STRANGER);
+    await dropped.press("9", "2", "1", "/99/inquiries/a.wav");
+    await dropped.hangup();
+    assert.equal(await prisma.lineInquiry.count(), 0);
+
+    const call = await dial(STRANGER);
+    await call.press("9", "2", "1", "/99/inquiries/b.wav", "1");
+    assert.match(call.reply, /ההודעה נשלחה/);
+    const [inquiry] = await prisma.lineInquiry.findMany();
+    assert.equal(inquiry.kind, "MESSAGE");
+    assert.equal(inquiry.callbackPhone, STRANGER);
+    assert.equal(inquiry.recordingPath, "/99/inquiries/b.wav");
+    assert.equal(inquiry.userId, null);
+  });
+
+  test("שלוחה 9: בקשת ביטול עסקה אינה משנה דבר ומוסרת מספר פנייה", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const before = await prisma.appointment.count({ where: { userId, status: "CANCELLED" } });
+    const call = await dial();
+    await call.press(PASSWORD, "9", "3", "2", "1", "/99/inquiries/c.wav", "1");
+    assert.match(call.reply, /בקשת הביטול נמסרה/);
+    const [inquiry] = await prisma.lineInquiry.findMany();
+    assert.equal(inquiry.kind, "CANCEL_TRANSACTION");
+    assert.equal(inquiry.userId, userId);
+    assert.equal(inquiry.detail, "כרטיסיית שעות");
+    assert.equal(await prisma.appointment.count({ where: { userId, status: "CANCELLED" } }), before);
+  });
 });

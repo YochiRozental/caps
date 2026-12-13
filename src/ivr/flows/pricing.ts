@@ -1,0 +1,61 @@
+import { getRegularPricing, hoursPackageOptions, workshopHoursPackageOptions } from "@/lib/payments/pricing-db";
+import { TRIAL_DISCOUNT_PERCENT, trialDiscountAgorot } from "@/lib/payments/pricing";
+import { listShiftWindows } from "@/lib/shifts/windows-db";
+import { minutesLabel } from "@/lib/shifts/labels";
+import { isShiftsEnabled } from "@/lib/shifts/flag";
+import { menuLoop, type Dialog } from "@/ivr/engine";
+import * as say from "@/ivr/say";
+import type { Line } from "@/ivr/session";
+
+/** שמיעת הודעה עם חזרה לפי בקשה */
+async function repeatable(d: Dialog, text: string) {
+  await menuLoop(
+    () => d.menu(`${text}, לשמיעה חוזרת 1, לחזרה כוכבית`, ["1"]),
+    async () => {},
+  );
+}
+
+async function single() {
+  const p = await getRegularPricing();
+  return `שעה בקפסולה ${say.money(p.hourlyAgorot)}, בקפסולה 1 ו2 יחד ${say.money(p.hourlyAgorot * 2)}, בחדר סדנאות ${say.money(p.workshopHourlyAgorot)}`;
+}
+
+async function cards(d: Dialog) {
+  const kind = await d.menu("לקפסולות 1, לסדנאות 2", ["1", "2"]);
+  const p = await getRegularPricing();
+  const options = kind === "1" ? hoursPackageOptions(p) : workshopHoursPackageOptions(p);
+  const lines = options.map((o) => `${o.hours} שעות, ${say.money(Math.round(o.priceAgorot / o.hours))} לשעה, סך הכל ${say.money(o.priceAgorot)}`);
+  await repeatable(d, `${lines.join(", ")}${kind === "2" ? ", כרטיסיית סדנאות מנוצלת רק בחדר הסדנאות" : ""}`);
+}
+
+async function sessions(d: Dialog) {
+  const windows = isShiftsEnabled() ? await listShiftWindows({ activeOnly: true }) : [];
+  if (!windows.length) {
+    await repeatable(d, "המחירון אינו זמין כרגע");
+    return;
+  }
+  const lines = windows.map(
+    (w) =>
+      `${w.name}, משעה ${minutesLabel(w.startMinutes)} עד ${minutesLabel(w.endMinutes)}, בקפסולה ${say.money(w.monthlyPriceAgorot)} לחודש, בסדנאות ${say.money(w.workshopMonthlyPriceAgorot)}`,
+  );
+  await repeatable(d, `${lines.join(", ")}, בקפסולה 1 ו2 כפול, 12 מפגשים בעסקה אחת`);
+}
+
+async function trial() {
+  const p = await getRegularPricing();
+  return `${TRIAL_DISCOUNT_PERCENT} אחוז הנחה להזמנה הראשונה או לכרטיסיית 5 שעות הראשונה, אחת מהן בלבד, שעה בקפסולה ${say.money(p.hourlyAgorot - trialDiscountAgorot(p.hourlyAgorot))} במקום ${say.money(p.hourlyAgorot)}`;
+}
+
+/** שלוחה 8 */
+export async function pricing(line: Line): Promise<void> {
+  const { d } = line;
+  await menuLoop(
+    () => d.menu("להזמנה בודדת 1, לכרטיסיות 2, לססיות 3, להטבת התנסות 4", ["1", "2", "3", "4"]),
+    async (key) => {
+      if (key === "1") await repeatable(d, await single());
+      else if (key === "2") await cards(d);
+      else if (key === "3") await sessions(d);
+      else await repeatable(d, await trial());
+    },
+  );
+}

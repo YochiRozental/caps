@@ -92,6 +92,7 @@ model User {
   /// הרשמה עצמית שטרם אומתה (נוצרה בהרשמה רגילה). רק רשומות כאלה ניתנות לדריסה/מחיקה בהרשמה חוזרת לאותה כתובת. משתמש ותיק (ללא אימות) אינו כזה
   signupPending Boolean        @default(false)
   emailVerifications EmailVerification[]
+  lineInquiries      LineInquiry[]
   role        Role          @default(CLIENT)
   status       UserStatus    @default(PENDING)
   appointments Appointment[]
@@ -1061,4 +1062,29 @@ model LegalAcceptance {
 
   @@unique([userId, documentVersionId, context, paymentId])
   @@index([userId, acceptedAt])
+}
+
+/// פנייה מהקו הטלפוני לטיפול ההנהלה. אינה משנה הזמנה, תשלום או חשבון. kind: MESSAGE | CANCEL_TRANSACTION |
+/// PASSWORD_RESET | EXISTING_ID | BLOCKED_CANCEL | REGISTRATION_NAME. status: OPEN | DONE
+model LineInquiry {
+  id            String    @id @default(cuid())
+  reference     String    @unique
+  kind          String
+  status        String    @default("OPEN")
+  userId        String?
+  user          User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointmentId String?
+  /// המספר שממנו התקשרו, והמספר שביקשו לחזור אליו
+  callerPhone   String?
+  callbackPhone String?
+  detail        String?
+  /// נתיב ההקלטה במערכת ימות המשיח (לא נשמר אודיו אצלנו)
+  recordingPath String?
+  handledById   String?
+  handledAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([callerPhone, createdAt])
+  @@index([appointmentId])
 }

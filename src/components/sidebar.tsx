@@ -263,6 +263,12 @@ export function Sidebar({
       active: pathname?.startsWith("/admin/gallery") ?? false,
     },
     {
+      href: "/admin/inquiries",
+      label: "פניות מהקו",
+      icon: "list",
+      active: pathname?.startsWith("/admin/inquiries") ?? false,
+    },
+    {
       href: "/admin/hours",
       label: "שעות פעילות",
       icon: "clock",
