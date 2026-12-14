@@ -7,11 +7,12 @@ import { normalizeIdNumber } from "@/lib/profile";
 import { isValidIsraeliId } from "@/lib/validators";
 import { createInquiry, newReference } from "@/lib/line-inquiries";
 import { LEGAL_NOTICES } from "@/content/legal/notices";
-import { Nav } from "@/ivr/engine";
+import { G, Nav } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import type { Line } from "@/ivr/session";
 import { documentOf, sectionText } from "@/ivr/flows/legal";
-import { alertAdminsNewUser, choosePassword } from "@/ivr/flows/password";
+import { passwordPolicyError } from "@/lib/password-policy";
+import { alertAdminsNewUser } from "@/ivr/flows/password";
 import { RECORDINGS_PATH } from "@/ivr/flows/service";
 
 /** ב8: שלוש שליחות הרשמה ביום למספר, ותקרה שעתית כללית. שיחה שנקטעה לפני השליחה אינה נספרת */
@@ -20,53 +21,15 @@ export const PHONE_REGISTER_LIMITS = {
   all: { max: 30, windowMs: 60 * 60_000 },
 } as const;
 
-async function recordPart(line: Line, prompt: string): Promise<string> {
-  const { d } = line;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const file = await d.record(`${prompt}, ובסיום הקישו סולמית`, RECORDINGS_PATH, `name${newReference()}`, { min: 1, max: 15 });
-    if (file) return file;
-    d.say("לא נקלטה הקלטה");
-  }
-  throw new Nav("back");
-}
-
-/** שם פרטי ושם משפחה כהקלטות בלבד (בלי תמלול): הלקוח שומע ומאשר או מקליט מחדש. ההנהלה מקלידה את השם באישור */
-async function recordName(line: Line): Promise<{ first: string; last: string }> {
-  const { d } = line;
-  for (;;) {
-    const first = await recordPart(line, "הקליטו את שמכם הפרטי אחרי הצפצוף");
-    const last = await recordPart(line, "הקליטו את שם המשפחה אחרי הצפצוף");
-    let key: "1" | "2" | "3";
-    do {
-      d.say("זה מה שהוקלט").playback(first).playback(last);
-      key = await d.menu("לאישור 1, להקלטה מחדש 2, לשמיעה חוזרת 3", ["1", "2", "3"]);
-    } while (key === "3");
-    if (key === "1") return { first, last };
-  }
-}
-
-async function askId(line: Line): Promise<string> {
-  const { d } = line;
-  let invalid = 0;
-  for (;;) {
-    const digits = await d.number("הקישו את מספר הזהות, תשע ספרות, וסולמית", 9, (raw) => raw);
-    if (digits.length !== 9 || !isValidIsraeliId(normalizeIdNumber(digits))) {
-      if (++invalid >= 3) throw new Nav("back");
-      d.say("מספר הזהות אינו תקין, נסו שוב");
-      continue;
-    }
-    if ((await d.menu(`הקשתם ${say.spell(digits)}, לאישור 1, להקשה מחדש 2`, ["1", "2"])) === "1") return digits;
-  }
-}
-
-/** שמיעת מסמך שלם ברצף סעיפים; אפשר לעצור בכוכבית */
+/** שמיעת מסמך שלם ברצף סעיפים; אפשר לעצור בכוכבית או באפס */
 async function hearDocument(line: Line, key: "terms" | "privacy") {
   const { d } = line;
   try {
     for (const section of documentOf(key).sections) await d.menu(`${sectionText(section)}, לסעיף הבא 1`, ["1"]);
     d.say("סוף המסמך");
   } catch (err) {
-    if (!(err instanceof Nav) || err.to !== "back") throw err;
+    // כוכבית, אפס או הקשות שגויות בזמן ההאזנה מחזירים לאישור, בלי לבטל את ההרשמה
+    if (!(err instanceof Nav)) throw err;
   }
 }
 
@@ -90,11 +53,148 @@ async function submit(
   }
 }
 
+type Form = { first?: string; last?: string; idNumber?: string; password?: string };
+type Step = "consent" | "first" | "last" | "id" | "password" | "confirm" | "summary";
+
+/** ניסיונות שגויים באותו שלב לפני שההרשמה מבוטלת */
+const ATTEMPTS = 3;
+
+/** 0: ביטול רק באישור מפורש */
+async function confirmCancel(line: Line): Promise<boolean> {
+  const { d } = line;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const key = await d.step("לביטול ההרשמה הקישו 1, להמשך 2, בביטול ההרשמה לא תישמר", 1);
+    if (key === "1") return true;
+    if (key === "2" || key === "*") return false;
+    d.say(G.invalid);
+  }
+  return false;
+}
+
+/**
+ * פרטי ההרשמה, שלב אחר שלב. כוכבית חוזרת שלב אחד והנתונים שנאספו נשמרים; קלט שגוי או שתיקה נשארים בשלב.
+ * שם ומספר זהות שמתוקנים מהסיכום חוזרים ישר לסיכום. בזמן הקלטה ימות אינה מעבירה כוכבית או אפס.
+ * null = המתקשר ביטל או מיצה ניסיונות
+ */
+async function collect(line: Line): Promise<Required<Form> | null> {
+  const { d } = line;
+  const form: Form = {};
+  let step = "consent" as Step;
+  let invalid = 0;
+  /** השלב הנוכחי הוא תיקון שנבחר בסיכום */
+  let fixing: "name" | "id" | null = null;
+
+  const go = (next: Step) => {
+    step = next;
+    invalid = 0;
+  };
+  /** false = מוצו הניסיונות בשלב */
+  const retry = (message: string) => {
+    if (++invalid >= ATTEMPTS) return false;
+    d.say(message);
+    return true;
+  };
+
+  // הודעת הפרטיות מושמעת פעם אחת, לפני תפריט האישור; אחרי שמיעת מסמך חוזרים לתפריט בלבד
+  d.say(LEGAL_NOTICES.phonePrivacy);
+
+  for (;;) {
+    let key = "";
+    switch (step) {
+      case "consent": {
+        key = await d.step(
+          "בני 18 ומעלה שקראו את התקנון ואת מדיניות הפרטיות ומסכימים לתקנון, הקישו 1, לשמיעת התקנון הקישו 2, לשמיעת מדיניות הפרטיות הקישו 3",
+          1,
+        );
+        if (key === "1") go("first");
+        else if (key === "2" || key === "3") await hearDocument(line, key === "2" ? "terms" : "privacy");
+        else if (key === "*") throw new Nav("back");
+        else if (key !== "0" && !retry(G.invalid)) return null;
+        break;
+      }
+      case "first":
+      case "last": {
+        const first = step === "first";
+        const file = await d.record(
+          first ? "אמרו את שמכם הפרטי לאחר הצפצוף, לסיום הקישו סולמית" : "אמרו את שם המשפחה לאחר הצפצוף, לסיום הקישו סולמית",
+          RECORDINGS_PATH,
+          `name${newReference()}`,
+          { min: 1, max: 15 },
+        );
+        if (!file) {
+          if (!retry("לא נקלטה הקלטה")) return null;
+        } else if (first) {
+          form.first = file;
+          go("last");
+        } else {
+          form.last = file;
+          go(fixing === "name" ? "summary" : "id");
+        }
+        break;
+      }
+      case "id": {
+        // תשע ספרות: ימות שולחת עם הספרה התשיעית. כוכבית ואפס קצרים ומסתיימים בסולמית
+        key = await d.step("הקישו את מספר הזהות שלכם, תשע ספרות", 9);
+        if (key.includes("*")) go(fixing === "id" ? "summary" : "last");
+        else if (key === "0") break;
+        else if (!/^\d{9}$/.test(key) || !isValidIsraeliId(key)) {
+          if (!retry("מספר הזהות אינו תקין, נסו שוב")) return null;
+        } else {
+          form.idNumber = key;
+          go(fixing === "id" ? "summary" : "password");
+        }
+        break;
+      }
+      case "password": {
+        key = await d.step("בחרו סיסמה בת שש ספרות לפחות, ובסיומה הקישו סולמית", 128, { secret: true });
+        if (key.includes("*")) go("id");
+        else if (key === "0") break;
+        else if (!/^\d+$/.test(key) || passwordPolicyError(key, { role: "CLIENT" })) {
+          if (!retry("הסיסמה פשוטה מדי, בחרו אחרת, לפחות שש ספרות")) return null;
+        } else {
+          form.password = key;
+          // מונה האימות אינו מתאפס כאן, כדי שאי-התאמה חוזרת לא תהיה מעגל אינסופי
+          step = "confirm";
+        }
+        break;
+      }
+      case "confirm": {
+        key = await d.step("הקישו שוב את הסיסמה ובסיומה סולמית", 128, { secret: true });
+        if (key.includes("*")) go("password");
+        else if (key === "0") break;
+        else if (key !== form.password) {
+          if (!retry("שתי ההקשות אינן זהות, נתחיל מחדש")) return null;
+          step = "password";
+        } else go("summary");
+        break;
+      }
+      case "summary": {
+        fixing = null;
+        d.say("השם שהוקלט").playback(form.first!).playback(form.last!).say("מספר הזהות שהוקש");
+        key = await d.step(
+          `${say.spell(form.idNumber!)}, לאישור ההרשמה הקישו 1, לתיקון השם הקישו 2, לתיקון מספר הזהות הקישו 3`,
+          1,
+        );
+        if (key === "1") return form as Required<Form>;
+        if (key === "2") {
+          fixing = "name";
+          go("first");
+        } else if (key === "3") {
+          fixing = "id";
+          go("id");
+        } else if (key === "*") go("confirm");
+        else if (key !== "0" && !retry(G.invalid)) return null;
+        break;
+      }
+    }
+    if (key === "0" && (await confirmCancel(line))) return null;
+  }
+}
+
 /** שלוחה 1 למספר לא רשום. לפני האישור הסופי לא נשמר דבר */
 export async function register(line: Line): Promise<void> {
   const { d, phone } = line;
   if (!phone) return;
-  await d.menu("ההרשמה נמשכת כשלוש דקות, הכינו את מספר הזהות, להמשך 1, לחזרה כוכבית", ["1"]);
 
   const subject = createHash("sha256").update(`phone-register:${phone}`).digest("hex");
   const limits = [
@@ -109,44 +209,19 @@ export async function register(line: Line): Promise<void> {
     }
   }
 
-  await d.menu(`${LEGAL_NOTICES.accountPrivacy}, להמשך 1`, ["1"]);
-  if ((await d.menu("אם אתם בני 18 ומעלה הקישו 1, אם לא 2", ["1", "2"])) === "2") d.end("ההרשמה מיועדת לבני 18 ומעלה, להתראות");
-  for (;;) {
-    const key = await d.menu(
-      "ההרשמה מחייבת הסכמה לתקנון וקריאה של מדיניות הפרטיות, לשמיעת התקנון 2, לשמיעת מדיניות הפרטיות 3, אם קראתם או שמעתם ואתם מסכימים, הקישו 1",
-      ["1", "2", "3"],
-    );
-    if (key === "1") break;
-    await hearDocument(line, key === "2" ? "terms" : "privacy");
-  }
-
-  let names = await recordName(line);
-  let idNumber = await askId(line);
-  let password = await choosePassword(line, null);
-
-  for (;;) {
-    const key = await d.menu(
-      `נרשמים עם השם שהוקלט, זהות המסתיימת ב${say.spell(idNumber.slice(-4))}, לשליחה 1, לתיקון 2, לביטול 3`,
-      ["1", "2", "3"],
-    );
-    if (key === "3") {
-      d.say("הפעולה בוטלה, לא בוצע שינוי");
-      return;
-    }
-    if (key === "1") break;
-    const fix = await d.menu("לתיקון השם 1, הזהות 2, הסיסמה 3", ["1", "2", "3"]);
-    if (fix === "1") names = await recordName(line);
-    else if (fix === "2") idNumber = await askId(line);
-    else password = await choosePassword(line, null);
+  const form = await collect(line);
+  if (!form) {
+    d.say(G.cancelled);
+    return;
   }
 
   const result = await submit(limits, {
     phone,
-    idNumber: normalizeIdNumber(idNumber),
-    passwordHash: await hashPassword(password),
+    idNumber: normalizeIdNumber(form.idNumber),
+    passwordHash: await hashPassword(form.password),
     nameRecordings: [
-      { reference: newReference(), detail: "שם פרטי", recordingPath: names.first },
-      { reference: newReference(), detail: "שם משפחה", recordingPath: names.last },
+      { reference: newReference(), detail: "שם פרטי", recordingPath: form.first },
+      { reference: newReference(), detail: "שם משפחה", recordingPath: form.last },
     ],
   });
   if (!result) {
@@ -155,11 +230,12 @@ export async function register(line: Line): Promise<void> {
   }
   if (result.kind === "exists") {
     // לא מגלים דבר על החשבון הקיים. ההנהלה מאמתת זהות ומטפלת
-    await createInquiry({ kind: "EXISTING_ID", callerPhone: phone, detail: `זהות המסתיימת ב-${idNumber.slice(-4)}` });
+    await createInquiry({ kind: "EXISTING_ID", callerPhone: phone, detail: `זהות המסתיימת ב-${form.idNumber.slice(-4)}` });
     d.say("לא ניתן להשלים את ההרשמה בטלפון, לשירות לקוחות 9");
     return;
   }
 
-  await alertAdminsNewUser(result.userId);
-  d.end("ההרשמה התקבלה וממתינה לאישור, נודיע לכם כשהחשבון יאושר, להתראות");
+  // בלי להמתין: שליחת המייל לא מעכבת את הודעת ההצלחה, והשירות ממשיך לרוץ אחרי השיחה
+  void alertAdminsNewUser(result.userId).catch(() => console.error("[ivr] new user alert failed"));
+  d.end("הרשמתכם לקפסולה התקבלה בהצלחה וממתינה לאישור ההנהלה, תודה ולהתראות");
 }

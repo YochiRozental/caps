@@ -135,6 +135,22 @@ export class Dialog {
     return !raw || raw.includes("*") ? null : raw;
   }
 
+  /**
+   * שלב בתהליך שמנהל בעצמו את כוכבית ואפס (הרשמה): מחזיר את ההקשה כמו שהיא, כולל "*" ו-"0".
+   * שתיקה חוזרת על השלב, ופעם שנייה מנתקת. secret = רק מגוף POST ולא נרשם בשום לוג
+   */
+  async step(prompt: string, maxDigits: number, { secret = false } = {}): Promise<string> {
+    let silent = 0;
+    for (;;) {
+      if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
+      const raw = await this.read(this.take(prompt), maxDigits);
+      if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
+      if (raw) return raw;
+      if (++silent >= 2) this.end(G.goodbye);
+      this.say(G.noInput);
+    }
+  }
+
   /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
   async record(prompt: string, path: string, fileName: string, seconds = { min: 2, max: 120 }): Promise<string | null> {
     const value = await this.call.read(this.take(prompt), "record", {
