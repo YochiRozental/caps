@@ -68,7 +68,7 @@ async function message(line: Line) {
   const inquiry = await recordInquiry(line, {
     kind: "MESSAGE",
     callbackPhone,
-    prompt: `${userIdOf(line) ? "" : "אמרו את שמכם ואז "}הקליטו את ההודעה אחרי הצפצוף`,
+    prompt: userIdOf(line) ? "הקליטו את ההודעה אחרי הצפצוף" : "אמרו את שמכם ואז הקליטו את ההודעה אחרי הצפצוף",
   });
   if (inquiry) line.d.say("ההודעה נשלחה, נחזור אליכם בהקדם");
 }

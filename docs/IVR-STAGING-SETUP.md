@@ -83,3 +83,5 @@ api_url_post=yes
 ## אופציונלי
 
 `YEMOT_API_TOKEN` ב-`caps-staging`: האזנה להקלטות מתוך מסך "פניות מהקו".
+
+`YEMOT_RECORDINGS_API_KEY` ב-`caps-ivr` (רק כשרוצים להחליף הקראה בהקלטות, ראו [IVR-RECORDINGS.md](IVR-RECORDINGS.md)): מפתח קבוע מ-https://www.call2all.co.il/firewall, מוגבל לשירות `GetIVR2Dir` בלבד. לא להשתמש בסיסמת המערכת ולא במפתח מלא.
