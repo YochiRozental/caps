@@ -7,7 +7,7 @@
 ב-SQL Editor, בענף של **Staging** (ודאי שזה אותו מסד שמוגדר ב-`DATABASE_URL` של `caps-staging`):
 
 ```sql
-INSERT INTO "MockProviderRecord" (key, data) VALUES ('environment:test-database', '{}') ON CONFLICT (key) DO NOTHING;
+INSERT INTO "MockProviderRecord" (key, data) VALUES ('environment:test-database', '{"host":"ep-rough-math-b96trr0j","database":"caps_staging"}') ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data;
 ```
 
 **לעולם לא בענף Production.**

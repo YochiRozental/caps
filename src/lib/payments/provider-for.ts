@@ -20,6 +20,6 @@ export async function providerFor(
     const real = fallback.name === SIM_PROVIDER_NAME ? runtime() : null;
     return real?.name === providerName ? real : fallback;
   }
-  if (simulationProblems(env).length > 0 || !(await isTestDatabase(db))) return fallback;
+  if (simulationProblems(env).length > 0 || !(await isTestDatabase(db, env))) return fallback;
   return new SimPaymentProvider(db);
 }
