@@ -51,7 +51,7 @@ function logTiming(req: Request, res: Response, next: NextFunction) {
   const callId = String(values?.ApiCallId ?? "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
   const step = Object.keys(values ?? {}).filter((key) => /^val_\d+$/.test(key)).length;
   const started = Date.now();
-  res.on("finish", () => console.log(`[ivr] answered callId=${callId} step=${step} ms=${Date.now() - started}`));
+  res.on("finish", () => console.log(`[ivr] answered callId=${callId} step=${step} status=${res.statusCode} ms=${Date.now() - started}`));
   next();
 }
 
