@@ -34,8 +34,28 @@ export function simulationProblems(env: Env = process.env): string[] {
   return problems;
 }
 
-export async function isTestDatabase(db: PrismaClient): Promise<boolean> {
-  return !!(await db.mockProviderRecord.findUnique({ where: { key: TEST_DATABASE_MARKER }, select: { key: true } }));
+/** המסד שאליו מחוברים, מתוך DATABASE_URL: מזהה השרת (בנאון: ה-endpoint, בלי -pooler) ושם המסד. בלי משתמש וסיסמה */
+export function databaseTarget(env: Env = process.env): { host: string; database: string } | null {
+  try {
+    const url = new URL(env.DATABASE_URL ?? "");
+    const host = url.hostname.split(".")[0].replace(/-pooler$/, "");
+    const database = decodeURIComponent(url.pathname.slice(1));
+    return host && database ? { host, database } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * מסד בדיקות = שורת הסימון קיימת וגם קשורה לשרת ולמסד שאליהם מחוברים בפועל. כך שורה שהועתקה למסד אחר
+ * (ענף Neon חדש, שחזור, העתקה ל-Production) אינה מפעילה שם תשלומי דמה.
+ */
+export async function isTestDatabase(db: PrismaClient, env: Env = process.env): Promise<boolean> {
+  const target = databaseTarget(env);
+  if (!target) return false;
+  const row = await db.mockProviderRecord.findUnique({ where: { key: TEST_DATABASE_MARKER }, select: { data: true } });
+  const marker = row?.data as { host?: unknown; database?: unknown } | null | undefined;
+  return marker?.host === target.host && marker?.database === target.database;
 }
 
 interface SimRecord {

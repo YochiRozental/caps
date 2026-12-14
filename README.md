@@ -79,7 +79,7 @@ npm run ivr:dev    # ריסטארט אוטומטי בפיתוח
 **תשלום מדומה (בדיקות בלבד):** דורש את `IVR_SIMULATED_PAYMENTS=true`, סביבה שאינה Production, בלי שום הגדרת live, ושורת סימון שנוצרת ידנית **במסד הבדיקות בלבד**:
 
 ```sql
-INSERT INTO "MockProviderRecord" (key, data) VALUES ('environment:test-database', '{}') ON CONFLICT (key) DO NOTHING;
+INSERT INTO "MockProviderRecord" (key, data) VALUES ('environment:test-database', '{"host":"<first part of the DB host, without -pooler>","database":"<database name>"}') ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data;
 ```
 
 **בדיקות:** `npm run test:db -- ivr_test` מריץ את הקו מקצה לקצה מול נתב ימות המשיח האמיתי ו-PostgreSQL מקומי.

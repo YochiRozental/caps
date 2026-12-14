@@ -53,10 +53,10 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const { lineHandler } = await import("@/ivr/flows/entry");
     const { hashPassword } = await import("@/lib/password");
     const { ensureRooms } = await import("@/lib/rooms-db");
-    const { TEST_DATABASE_MARKER } = await import("@/lib/payments/sim-provider");
+    const { TEST_DATABASE_MARKER, databaseTarget } = await import("@/lib/payments/sim-provider");
     const { jerusalemTodayIso } = await import("@/lib/jerusalem-time");
 
-    await prisma.mockProviderRecord.upsert({ where: { key: TEST_DATABASE_MARKER }, create: { key: TEST_DATABASE_MARKER, data: {} }, update: {} });
+    await prisma.mockProviderRecord.upsert({ where: { key: TEST_DATABASE_MARKER }, create: { key: TEST_DATABASE_MARKER, data: databaseTarget()! }, update: { data: databaseTarget()! } });
     await ensureRooms();
     const user = await prisma.user.create({
       data: {
