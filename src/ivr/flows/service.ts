@@ -1,3 +1,4 @@
+import { spokenNotice } from "@/ivr/flows/legal";
 import { LEGAL_NOTICES } from "@/content/legal/notices";
 import { createInquiry, inquiryLimitReached, newReference, type InquiryKind } from "@/lib/line-inquiries";
 import { normalizeCallerPhone } from "@/ivr/identify";
@@ -75,7 +76,7 @@ async function message(line: Line) {
 
 async function cancelTransaction(line: Line) {
   const { d } = line;
-  d.say(LEGAL_NOTICES.cancellationPrivacy);
+  d.say(spokenNotice(LEGAL_NOTICES.cancellationPrivacy));
   const types = { "1": "הזמנת חדר", "2": "כרטיסיית שעות", "3": "מסלול ססיות", "4": "אחר" } as const;
   const key = await d.menu("להזמנת חדר 1, לכרטיסיית שעות 2, למסלול ססיות 3, לאחר 4", ["1", "2", "3", "4"]);
   const callbackPhone = await callbackNumber(line);

@@ -164,7 +164,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
   test("בודק לא רשום שומע את תפריט הפתיחה", async () => {
     const call = await dial(STRANGER);
-    assert.match(call.reply, /להרשמה למערכת הקישו 1/);
+    assert.match(call.reply, /להרשמה הקישו 1/);
   });
 
   test("סיסמה שגויה נספרת, ועזרה חוזרת לסיסמה", async () => {
@@ -318,18 +318,22 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await prisma.appointment.count({ where: { userId, status: "CANCELLED" } }), before);
   });
 
-  const REGISTRATION = ["1", "1", "1", "1", "1", REC, REC, "1"];
+  // הרשמה, אישור גיל ותקנון, שם פרטי, שם משפחה
+  const REGISTRATION = ["1", "1", REC, REC];
+  const SUCCESS = /t-הרשמתכם לקפסולה התקבלה בהצלחה וממתינה לאישור ההנהלה, תודה ולהתראות/;
+  const played = (reply: string) => [...reply.matchAll(/f-(\/99\/inquiries\/[^.=]+)/g)].map((m) => m[1]);
+  const freshQuota = () => prisma.pinThrottle.deleteMany({ where: { scope: { startsWith: "PHONE_REGISTER" } } });
 
   test("הרשמה בטלפון: ניתוק לפני שליחה לא שומר, ושליחה יוצרת לקוח ממתין עם אישורים", async () => {
     const dropped = await dial(NEWCOMER);
-    await dropped.press(...REGISTRATION, "111111118", "1", "284917", "284917");
-    assert.match(dropped.reply, /לשליחה 1/);
+    await dropped.press(...REGISTRATION, "111111118", "284917", "284917");
+    assert.match(dropped.reply, /לאישור ההרשמה הקישו 1/);
     await dropped.hangup();
     assert.equal(await prisma.user.count({ where: { phone: NEWCOMER } }), 0);
 
     const call = await dial(NEWCOMER);
-    await call.press(...REGISTRATION, "111111118", "1", "284917", "284917", "1");
-    assert.match(call.reply, /ההרשמה התקבלה וממתינה לאישור/);
+    await call.press(...REGISTRATION, "111111118", "284917", "284917", "1");
+    assert.match(call.reply, SUCCESS);
     const user = await prisma.user.findUniqueOrThrow({ where: { phone: NEWCOMER } });
     assert.equal(user.status, "PENDING");
     assert.equal(user.name, "שם להשלמה");
@@ -350,16 +354,140 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(again.reply, /מצב החשבון ממתין/);
   });
 
-  test("רצף מלא כמו בשיחה האמיתית: הקלטה, השמעה, אישור והשלמת ההרשמה", async () => {
+  test("רצף מלא כמו בשיחה: הנוסח המדויק של כל שלב, בלי אישורי ביניים ובלי {privacy}", async () => {
+    await freshQuota();
     const call = await dial("0501110088");
-    await call.press("1", "1", "1", "1", "1", REC, REC);
-    assert.match(call.reply, /^read=t-זה מה שהוקלט\.f-\/99\/inquiries\/name[0-9A-ZL]+\.f-\/99\/inquiries\/name[0-9A-ZL]+\.t-לאישור 1/, call.reply);
-    await call.press("1");
-    assert.match(call.reply, /מספר הזהות/);
-    await call.press("222222226", "1", "284917", "284917");
-    assert.match(call.reply, /לשליחה 1/);
-    await call.press("1");
-    assert.match(call.reply, /ההרשמה התקבלה וממתינה לאישור/);
+    const replies = [call.reply];
+    for (const answer of ["1", "1", REC, REC, "222222226", "284917", "284917", "1"]) replies.push(await call.press(answer));
+    const [opening, consent, first, last, id, password, confirm, summary, done] = replies;
+
+    assert.match(opening, /^read=t-ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה\.t-להרשמה הקישו 1, להסבר על המערכת הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9=/, opening);
+    assert.match(consent, /^read=t-הפרטים שתמסרו ישמשו לניהול החשבון[^=]*ניתן לבקש לעיין במידע ולתקנו[^=]*t-בני 18 ומעלה שקראו את התקנון ואת מדיניות הפרטיות ומסכימים לתקנון, הקישו 1, לשמיעת התקנון הקישו 2, לשמיעת מדיניות הפרטיות הקישו 3=/, consent);
+    assert.match(first, /^read=t-אמרו את שמכם הפרטי לאחר הצפצוף, לסיום הקישו סולמית=val_\d+,no,record,/, first);
+    assert.match(last, /^read=t-אמרו את שם המשפחה לאחר הצפצוף, לסיום הקישו סולמית=val_\d+,no,record,/, last);
+    // תשע ספרות בדיוק, בלי צורך בסולמית
+    assert.match(id, /^read=t-הקישו את מספר הזהות שלכם, תשע ספרות=val_\d+,no,9,1,/, id);
+    assert.match(password, /^read=t-בחרו סיסמה בת שש ספרות לפחות, ובסיומה הקישו סולמית=/, password);
+    assert.match(confirm, /^read=t-הקישו שוב את הסיסמה ובסיומה סולמית=/, confirm);
+    assert.match(summary, /^read=t-השם שהוקלט\.f-\/99\/inquiries\/name[0-9A-ZL]+\.f-\/99\/inquiries\/name[0-9A-ZL]+\.t-מספר הזהות שהוקש\.t-2 2 2 2 2 2 2 2 6, לאישור ההרשמה הקישו 1, לתיקון השם הקישו 2, לתיקון מספר הזהות הקישו 3=/, summary);
+    assert.match(done, SUCCESS);
+    // ההקלטות מושמעות פעם אחת בלבד, בסיכום
+    assert.deepEqual(replies.map((r) => played(r).length).filter(Boolean), [2]);
+    for (const reply of replies) assert.ok(!/[{}]/.test(reply), reply);
+  });
+
+  test("שמיעת תקנון ומדיניות חוזרת לאישור בלי הודעת הפרטיות, ובקשת ביטול בשירות לא מקריאה סוגריים", async () => {
+    await freshQuota();
+    const call = await dial("0501110066");
+    await call.press("1", "2");
+    assert.match(call.reply, /לסעיף הבא 1/);
+    await call.press("*");
+    assert.match(call.reply, /^read=t-בני 18 ומעלה/, call.reply);
+    await call.press("3", "0");
+    assert.match(call.reply, /^read=t-בני 18 ומעלה/, call.reply);
+    assert.ok(!call.reply.includes("הפרטים שתמסרו"), call.reply);
+    await call.press("*");
+    assert.match(call.reply, /להרשמה הקישו 1/);
+    await call.press("9", "3");
+    assert.match(call.reply, /פרטים נוספים במדיניות הפרטיות/, call.reply);
+    assert.ok(!/[{}]/.test(call.reply), call.reply);
+    await call.hangup();
+  });
+
+  test("כוכבית: שלב אחד אחורה, והנתונים שנאספו נשמרים", async () => {
+    await freshQuota();
+    const call = await dial("0501110066");
+    await call.press(...REGISTRATION, "123456782", "284917", "*");
+    assert.match(call.reply, /בחרו סיסמה/);
+    await call.press("*");
+    assert.match(call.reply, /מספר הזהות שלכם/);
+    await call.press("*");
+    assert.match(call.reply, /שם המשפחה/);
+    await call.press(REC, "222222226", "284917", "284917", "*");
+    assert.match(call.reply, /הקישו שוב את הסיסמה/);
+    // אימות חוזר מול הסיסמה שכבר נבחרה, ומשם שוב לסיכום
+    await call.press("284917");
+    assert.match(call.reply, /2 2 2 2 2 2 2 2 6/);
+    await call.hangup();
+  });
+
+  test("תיקון מהסיכום חוזר ישר לסיכום", async () => {
+    await freshQuota();
+    const call = await dial("0501110066");
+    await call.press(...REGISTRATION, "123456782", "284917", "284917");
+    const names = played(call.reply);
+    await call.press("2");
+    assert.match(call.reply, /שמכם הפרטי/);
+    await call.press(REC);
+    assert.match(call.reply, /שם המשפחה/);
+    await call.press(REC);
+    assert.match(call.reply, /לאישור ההרשמה/);
+    assert.notDeepEqual(played(call.reply), names);
+    await call.press("3");
+    assert.match(call.reply, /מספר הזהות שלכם/);
+    await call.press("222222226");
+    assert.match(call.reply, /2 2 2 2 2 2 2 2 6, לאישור ההרשמה/, call.reply);
+    await call.press("3", "*");
+    assert.match(call.reply, /2 2 2 2 2 2 2 2 6, לאישור ההרשמה/, call.reply);
+    await call.hangup();
+  });
+
+  test("אפס: ביטול רק באישור, והמשך חוזר לאותו שלב. ביטול לא שומר כלום", async () => {
+    await freshQuota();
+    const phone = "0501110066";
+    const call = await dial(phone);
+    for (const [before, prompt] of [
+      [["1"], /בני 18 ומעלה/],
+      [["1", REC, REC], /מספר הזהות שלכם/],
+      [["123456782"], /בחרו סיסמה/],
+      [["284917"], /הקישו שוב את הסיסמה/],
+      [["284917"], /לאישור ההרשמה/],
+    ] as const) {
+      await call.press(...before, "0");
+      assert.match(call.reply, /לביטול ההרשמה הקישו 1, להמשך 2, בביטול ההרשמה לא תישמר/, call.reply);
+      await call.press("2");
+      assert.match(call.reply, prompt);
+    }
+    await call.press("0", "1");
+    assert.match(call.reply, /הפעולה בוטלה, לא בוצע שינוי\.t-ברוכים|הפעולה בוטלה, לא בוצע שינוי\.t-להרשמה/, call.reply);
+    await call.hangup();
+    assert.equal(await prisma.user.count({ where: { phone } }), 0);
+  });
+
+  test("קלט שגוי ושתיקה נשארים בשלב, עם מגבלת ניסיונות", async () => {
+    await freshQuota();
+    const phone = "0501110066";
+    const call = await dial(phone);
+    await call.press("1", "7");
+    assert.match(call.reply, /ההקשה אינה תקינה\.t-בני 18/, call.reply);
+    await call.press("NONE");
+    assert.match(call.reply, /לא התקבלה הקשה\.t-בני 18/, call.reply);
+    await call.press("1", "NONE");
+    assert.match(call.reply, /לא נקלטה הקלטה\.t-אמרו את שמכם הפרטי/, call.reply);
+    await call.press(REC, REC, "123456789");
+    assert.match(call.reply, /מספר הזהות אינו תקין, נסו שוב\.t-הקישו את מספר הזהות/, call.reply);
+    await call.press("12345");
+    assert.match(call.reply, /מספר הזהות אינו תקין/);
+    await call.press("123456782", "111111");
+    assert.match(call.reply, /הסיסמה פשוטה מדי[^=]*בחרו סיסמה בת/, call.reply);
+    await call.press("284917", "284918");
+    assert.match(call.reply, /שתי ההקשות אינן זהות[^=]*בחרו סיסמה בת/, call.reply);
+    assert.ok(!call.reply.includes("מספר הזהות"), call.reply);
+    // פעם שלישית באותו שלב: ההרשמה מבוטלת
+    await call.press("284917", "284918");
+    assert.match(call.reply, /הפעולה בוטלה, לא בוצע שינוי/, call.reply);
+    await call.hangup();
+
+    const silent = await dial(phone);
+    await silent.press("1", "NONE", "NONE");
+    assert.match(silent.reply, /לא התקבלה תגובה, תודה ולהתראות/);
+    assert.match(silent.reply, /g-hangup/);
+
+    const wrong = await dial(phone);
+    await wrong.press(...REGISTRATION, "1", "2", "3");
+    assert.match(wrong.reply, /הפעולה בוטלה/, wrong.reply);
+    await wrong.hangup();
+    assert.equal(await prisma.user.count({ where: { phone } }), 0);
   });
 
   test("לוגי השרת: בלי סיסמה, זהות, טלפון, הקלטות או הסוד, ועם זמני תשובה", async (t) => {
@@ -370,7 +498,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await prisma.pinThrottle.deleteMany({ where: { scope: { startsWith: "PHONE_REGISTER" } } });
     const phone = "0501110033";
     const call = await dial(phone);
-    await call.press(...REGISTRATION, "123456782", "1", "735192", "735192", "1");
+    await call.press(...REGISTRATION, "123456782", "735192", "735192", "1");
     await call.hangup();
     const login = await dial(PHONE);
     await login.press("908172");
@@ -390,9 +518,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     // הסגירה גם בכשל, אחרת תהליך הבדיקות לא מסתיים
     t.after(() => restarted.close());
     const call = await dial("0501110033");
-    await call.press("1", "1", "1", "1", "1", REC, REC);
+    await call.press(...REGISTRATION);
     call.moveTo(restarted.base);
-    await call.press("1");
+    await call.press("123456782");
     assert.match(call.reply, /השיחה נקטעה/, call.reply);
     assert.match(call.reply, /\.g-hangup/);
     assert.ok(!call.reply.includes("ברוכים הבאים"), call.reply);
@@ -404,44 +532,27 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await prisma.pinThrottle.deleteMany({ where: { scope: { startsWith: "PHONE_REGISTER" } } });
     for (let i = 0; i < 4; i++) {
       const dropped = await dial(phone);
-      await dropped.press("1", "1");
-      assert.match(dropped.reply, /הודעת|להמשך 1/, dropped.reply);
+      await dropped.press("1");
+      assert.match(dropped.reply, /בני 18 ומעלה/, dropped.reply);
       await dropped.hangup();
     }
     // שלוש שליחות עם זהות קיימת: כל אחת נספרת
     for (let i = 0; i < 3; i++) {
       const call = await dial(phone);
-      await call.press(...REGISTRATION, "123456782", "1", "284917", "284917", "1");
+      await call.press(...REGISTRATION, "123456782", "284917", "284917", "1");
       assert.match(call.reply, /לא ניתן להשלים את ההרשמה/, call.reply);
       await call.hangup();
     }
     const blocked = await dial(phone);
-    await blocked.press("1", "1");
+    await blocked.press("1");
     assert.match(blocked.reply, /לא ניתן להירשם כרגע/, blocked.reply);
-  });
-
-  test("הקלטת שם: השמעה לפני אישור, שמיעה חוזרת והקלטה מחדש, בלי זיהוי דיבור", async () => {
-    const played = (reply: string) => [...reply.matchAll(/f-(\/99\/inquiries\/[^.=]+)/g)].map((m) => m[1]);
-    const call = await dial("0501110066");
-    await call.press("1", "1", "1", "1", "1", REC, REC);
-    const first = played(call.reply);
-    assert.equal(first.length, 2, call.reply);
-    await call.press("3");
-    assert.deepEqual(played(call.reply), first);
-    await call.press("2");
-    assert.match(call.reply, /,record,/);
-    assert.ok(!call.reply.includes("voice"));
-    await call.press(REC, REC);
-    assert.equal(played(call.reply).length, 2);
-    assert.notDeepEqual(played(call.reply), first);
-    await call.hangup();
   });
 
   test("הרשמה עם זהות קיימת: לא נוצר חשבון, לא מתגלה דבר, ונפתחת פנייה", async () => {
     await prisma.lineInquiry.deleteMany({});
     const before = await prisma.user.count();
     const call = await dial(STRANGER);
-    await call.press(...REGISTRATION, "123456782", "1", "284917", "284917", "1");
+    await call.press(...REGISTRATION, "123456782", "284917", "284917", "1");
     assert.match(call.reply, /לא ניתן להשלים את ההרשמה בטלפון/);
     assert.equal(await prisma.user.count(), before);
     assert.equal((await prisma.lineInquiry.findFirstOrThrow()).kind, "EXISTING_ID");

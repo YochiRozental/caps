@@ -14,6 +14,10 @@ function blockText(block: LegalBlock): string {
 export const sectionText = (section: LegalSection) =>
   `${section.number ? `סעיף ${section.number}, ` : ""}${section.heading}, ${section.blocks.map(blockText).join(", ")}`;
 
+/** הודעה קצרה מהאתר בהקראה: מציין מקום ({privacy}) מוחלף בשם המסמך, ולא מוקרא כמו שהוא */
+export const spokenNotice = (text: string) =>
+  text.replace(/\{(\w+)\}/g, (match, key) => (key in LEGAL_DOCUMENTS ? LEGAL_DOCUMENTS[key as LegalDocKey].doc.title : match));
+
 export const documentOf = (key: LegalDocKey) => LEGAL_DOCUMENTS[key].doc;
 
 /** הסעיפים שהאתר מצטט באותו שלב (§7.11) */

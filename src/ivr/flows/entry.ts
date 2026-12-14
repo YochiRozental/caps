@@ -51,7 +51,7 @@ export function lineHandler(config: LineConfig, recordings?: Recordings) {
 /** מספר לא רשום (כולל הרשמה), או חסוי, תקלה ומנהל (ציבורי בלבד) */
 async function guestMenu(line: Line, canRegister: boolean) {
   const { d } = line;
-  const prompt = `${canRegister ? "להרשמה למערכת הקישו 1, " : ""}להסבר על המערכת הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9`;
+  const prompt = `${canRegister ? "להרשמה הקישו 1, " : ""}להסבר על המערכת הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9`;
   const keys = canRegister ? (["1", "7", "8", "9"] as const) : (["7", "8", "9"] as const);
   for (;;) {
     try {
