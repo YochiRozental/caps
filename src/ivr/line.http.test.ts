@@ -37,7 +37,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       ONLINE_BOOKING_PAYMENT_ENABLED: "true",
       SHIFTS_ENABLED: "true",
       ONLINE_SHIFT_PAYMENT_ENABLED: "true",
-      IVR_TEST_CALLERS: `${PHONE},${STRANGER},${NEWCOMER},${UNVERIFIED}`,
+      IVR_TEST_CALLERS: `${PHONE},${STRANGER},${NEWCOMER},${UNVERIFIED},0501110066`,
       EMAIL_PROVIDER: "resend",
       RESEND_API_KEY: "test-key",
       EMAIL_STAGING_ALLOWLIST: "@example.com",
@@ -296,7 +296,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await prisma.appointment.count({ where: { userId, status: "CANCELLED" } }), before);
   });
 
-  const REGISTRATION = ["1", "1", "1", "1", "1", "דנה", "1", "לוי", "1"];
+  const REGISTRATION = ["1", "1", "1", "1", "1", "/99/inquiries/first.wav", "/99/inquiries/last.wav", "1"];
 
   test("הרשמה בטלפון: ניתוק לפני שליחה לא שומר, ושליחה יוצרת לקוח ממתין עם אישורים", async () => {
     const dropped = await dial(NEWCOMER);
@@ -310,7 +310,10 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /ההרשמה התקבלה וממתינה לאישור/);
     const user = await prisma.user.findUniqueOrThrow({ where: { phone: NEWCOMER } });
     assert.equal(user.status, "PENDING");
-    assert.equal(user.name, "דנה לוי");
+    assert.equal(user.name, "שם להשלמה");
+    assert.equal(user.firstName, null);
+    const recordings = await prisma.lineInquiry.findMany({ where: { userId: user.id, kind: "REGISTRATION_NAME" }, orderBy: { detail: "desc" } });
+    assert.deepEqual(recordings.map((r) => [r.detail, r.recordingPath]), [["שם פרטי", "/99/inquiries/first.wav"], ["שם משפחה", "/99/inquiries/last.wav"]]);
     assert.equal(user.email, null);
     assert.equal(user.gender, null);
     assert.equal(user.adultDeclarationSource, "PHONE");
@@ -322,6 +325,21 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.ok(!again.reply.includes("להזמנת קליניקה 1"));
     await again.press("6", "1");
     assert.match(again.reply, /מצב החשבון ממתין/);
+  });
+
+  test("הקלטת שם: השמעה לפני אישור, שמיעה חוזרת והקלטה מחדש, בלי זיהוי דיבור", async () => {
+    const call = await dial("0501110066");
+    await call.press("1", "1", "1", "1", "1", "/99/inquiries/a1.wav", "/99/inquiries/a2.wav");
+    assert.match(call.reply, /f-\/99\/inquiries\/a1\./);
+    assert.match(call.reply, /f-\/99\/inquiries\/a2\./);
+    await call.press("3");
+    assert.match(call.reply, /f-\/99\/inquiries\/a1\./);
+    await call.press("2");
+    assert.match(call.reply, /record/);
+    assert.ok(!call.reply.includes("voice"));
+    await call.press("/99/inquiries/b1.wav", "/99/inquiries/b2.wav");
+    assert.match(call.reply, /f-\/99\/inquiries\/b1\./);
+    await call.hangup();
   });
 
   test("הרשמה עם זהות קיימת: לא נוצר חשבון, לא מתגלה דבר, ונפתחת פנייה", async () => {

@@ -5,7 +5,7 @@ import { consumeWindowedQuota } from "@/lib/db-rate-limit";
 import { createPhoneRegistration } from "@/lib/registration";
 import { normalizeIdNumber } from "@/lib/profile";
 import { isValidIsraeliId } from "@/lib/validators";
-import { createInquiry } from "@/lib/line-inquiries";
+import { createInquiry, newReference } from "@/lib/line-inquiries";
 import { LEGAL_NOTICES } from "@/content/legal/notices";
 import { Nav } from "@/ivr/engine";
 import * as say from "@/ivr/say";
@@ -20,22 +20,29 @@ export const PHONE_REGISTER_LIMITS = {
   all: { max: 30, windowMs: 60 * 60_000 },
 } as const;
 
-/** שם שזוהה בדיבור: אותיות, רווח וגרש בלבד */
-export function cleanName(raw: string | null): string | null {
-  const name = (raw ?? "").replace(/[^\p{L}' -]/gu, " ").replace(/\s+/g, " ").trim();
-  return name.length >= 2 && name.length <= 30 ? name : null;
-}
-
-/** שם בזיהוי דיבור עם אישור. אחרי שלושה כשלים: הקלטה, וההנהלה משלימה */
-async function askName(line: Line, prompt: string): Promise<{ name: string | null; recording?: string }> {
+async function recordPart(line: Line, prompt: string): Promise<string> {
   const { d } = line;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const name = cleanName(await d.speech(attempt ? "לא הצלחנו להבין, אמרו שוב, לאט וברור" : prompt));
-    if (!name) continue;
-    if ((await d.menu(`שמעתי ${name}, לאישור 1, לאמירה חוזרת 2`, ["1", "2"])) === "1") return { name };
+    const file = await d.record(`${prompt}, ובסיום הקישו סולמית`, RECORDINGS_PATH, `name-${newReference()}`, { min: 1, max: 15 });
+    if (file) return file;
+    d.say("לא נקלטה הקלטה");
   }
-  const recording = await d.record(`${prompt}, וסיימו בסולמית`, RECORDINGS_PATH, `name-${Date.now()}`);
-  return { name: null, recording: recording ?? undefined };
+  throw new Nav("back");
+}
+
+/** שם פרטי ושם משפחה כהקלטות בלבד (בלי תמלול): הלקוח שומע ומאשר או מקליט מחדש. ההנהלה מקלידה את השם באישור */
+async function recordName(line: Line): Promise<{ first: string; last: string }> {
+  const { d } = line;
+  for (;;) {
+    const first = await recordPart(line, "הקליטו את שמכם הפרטי אחרי הצפצוף");
+    const last = await recordPart(line, "הקליטו את שם המשפחה אחרי הצפצוף");
+    let key: "1" | "2" | "3";
+    do {
+      d.say("זה מה שהוקלט").playback(first).playback(last);
+      key = await d.menu("לאישור 1, להקלטה מחדש 2, לשמיעה חוזרת 3", ["1", "2", "3"]);
+    } while (key === "3");
+    if (key === "1") return { first, last };
+  }
 }
 
 async function askId(line: Line): Promise<string> {
@@ -89,19 +96,13 @@ export async function register(line: Line): Promise<void> {
     await hearDocument(line, key === "2" ? "terms" : "privacy");
   }
 
-  const name = async () => {
-    const first = await askName(line, "אמרו את שמכם הפרטי אחרי הצפצוף");
-    const last = await askName(line, "אמרו את שם המשפחה");
-    return { first, last };
-  };
-  let names = await name();
+  let names = await recordName(line);
   let idNumber = await askId(line);
   let password = await choosePassword(line, null);
 
   for (;;) {
-    const full = [names.first.name, names.last.name].filter(Boolean).join(" ");
     const key = await d.menu(
-      `נרשמים ${full ? `בשם ${full}, ` : ""}זהות המסתיימת ב${say.spell(idNumber.slice(-4))}, לשליחה 1, לתיקון 2, לביטול 3`,
+      `נרשמים עם השם שהוקלט, זהות המסתיימת ב${say.spell(idNumber.slice(-4))}, לשליחה 1, לתיקון 2, לביטול 3`,
       ["1", "2", "3"],
     );
     if (key === "3") {
@@ -110,17 +111,19 @@ export async function register(line: Line): Promise<void> {
     }
     if (key === "1") break;
     const fix = await d.menu("לתיקון השם 1, הזהות 2, הסיסמה 3", ["1", "2", "3"]);
-    if (fix === "1") names = await name();
+    if (fix === "1") names = await recordName(line);
     else if (fix === "2") idNumber = await askId(line);
     else password = await choosePassword(line, null);
   }
 
   const result = await createPhoneRegistration(prisma, {
-    firstName: names.first.name,
-    lastName: names.last.name,
     phone,
     idNumber: normalizeIdNumber(idNumber),
     passwordHash: await hashPassword(password),
+    nameRecordings: [
+      { reference: newReference(), detail: "שם פרטי", recordingPath: names.first },
+      { reference: newReference(), detail: "שם משפחה", recordingPath: names.last },
+    ],
   });
   if (result.kind === "exists") {
     // לא מגלים דבר על החשבון הקיים. ההנהלה מאמתת זהות ומטפלת
@@ -129,10 +132,6 @@ export async function register(line: Line): Promise<void> {
     return;
   }
 
-  const recordings = [names.first.recording, names.last.recording].filter(Boolean);
-  if (!names.first.name || !names.last.name) {
-    await createInquiry({ kind: "REGISTRATION_NAME", userId: result.userId, callerPhone: phone, recordingPath: recordings[0], detail: recordings.join(" , ") });
-  }
   await alertAdminsNewUser(result.userId);
   d.end("ההרשמה התקבלה וממתינה לאישור, נודיע לכם כשהחשבון יאושר, להתראות");
 }

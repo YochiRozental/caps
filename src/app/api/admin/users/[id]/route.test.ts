@@ -80,3 +80,17 @@ test("לא מנהל: 403 ואין כתיבה", async () => {
   assert.equal((await patch({ status: "APPROVED", gender: "MALE" })).status, 403);
   assert.equal(updates.length, 0);
 });
+
+test("לקוח שנרשם בטלפון ובלי שם: אין אישור בלי שם פרטי ושם משפחה", async () => {
+  row = { ...row, name: "שם להשלמה", gender: "FEMALE" };
+  assert.equal((await patch({ status: "APPROVED" })).status, 409);
+  assert.equal((await patch({ status: "APPROVED", firstName: "דנה" })).status, 400);
+  assert.equal(updates.length, 0);
+  assert.equal((await patch({ status: "APPROVED", firstName: "דנה", lastName: "לוי" })).status, 200);
+  assert.deepEqual(updates[0], { status: "APPROVED", firstName: "דנה", lastName: "לוי", name: "דנה לוי" });
+});
+
+test("שם קיים אינו נדרס דרך מסך האישור", async () => {
+  assert.equal((await patch({ firstName: "דנה", lastName: "לוי" })).status, 409);
+  assert.equal(updates.length, 0);
+});

@@ -36,7 +36,7 @@ export function secureTransport(call: Call): boolean {
 }
 
 export class Dialog {
-  private queue: string[] = [];
+  private queue: (string | Msg)[] = [];
 
   constructor(readonly call: Call) {}
 
@@ -47,9 +47,15 @@ export class Dialog {
   }
 
   private take(prompt: string): Msg[] {
-    const all = [...this.queue, prompt].flatMap(toMessages);
+    const all = [...this.queue, prompt].flatMap((item) => (typeof item === "string" ? toMessages(item) : [item]));
     this.queue = [];
     return all;
+  }
+
+  /** השמעת הקלטה שמורה (נתיב בלי סיומת) לפני הקלט הבא */
+  playback(file: string): this {
+    this.queue.push({ type: "file", data: file.replace(/\.wav$/i, "") } as Msg);
+    return this;
   }
 
   /** משמיע את ההודעות ומנתק. תמיד זורק */
@@ -120,26 +126,21 @@ export class Dialog {
     return !raw || raw.includes("*") ? null : raw;
   }
 
-  /** זיהוי דיבור. null = לא זוהה */
-  async speech(prompt: string): Promise<string | null> {
-    const value = await this.call.read(this.take(prompt), "stt", { timeout: STEP_TIMEOUT_MS } as Parameters<Call["read"]>[2]);
-    const text = String(value ?? "").trim();
-    return text.length >= 2 && !/^\d+$/.test(text) ? text : null;
-  }
-
-  /** הקלטה. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
-  async record(prompt: string, path: string, fileName: string): Promise<string | null> {
+  /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
+  async record(prompt: string, path: string, fileName: string, seconds = { min: 2, max: 120 }): Promise<string | null> {
     const value = await this.call.read(this.take(prompt), "record", {
       path,
       file_name: fileName,
       no_confirm_menu: true,
       save_on_hangup: false,
-      min_length: 2,
-      max_length: 120,
+      min_length: seconds.min,
+      max_length: seconds.max,
       timeout: STEP_TIMEOUT_MS * 2,
     } as Parameters<Call["read"]>[2]);
     const file = String(value ?? "").trim();
-    return file && file !== EMPTY ? file : null;
+    if (!file || file === EMPTY) return null;
+    const full = file.includes("/") ? `/${file.replace(/^\/+/, "")}` : `${path}/${file}`;
+    return /\.wav$/i.test(full) ? full : `${full}.wav`;
   }
 }
 

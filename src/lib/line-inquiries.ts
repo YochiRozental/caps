@@ -17,7 +17,7 @@ export const INQUIRY_LIMIT = { max: 5, windowMs: 10 * 60_000 };
 
 export async function inquiryLimitReached(callerPhone: string | null): Promise<boolean> {
   const count = await prisma.lineInquiry.count({
-    where: { callerPhone, createdAt: { gt: new Date(Date.now() - INQUIRY_LIMIT.windowMs) } },
+    where: { callerPhone, kind: { not: "REGISTRATION_NAME" }, createdAt: { gt: new Date(Date.now() - INQUIRY_LIMIT.windowMs) } },
   });
   return count >= INQUIRY_LIMIT.max;
 }
