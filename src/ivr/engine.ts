@@ -1,5 +1,6 @@
 import type { Call, Msg } from "yemot-router2";
-import { toMessages } from "@/ivr/say";
+import { renderText } from "@/ivr/recordings/render";
+import type { Recordings } from "@/ivr/recordings/store";
 
 /**
  * מנוע התפריטים (אפיון §4): הקשה שגויה, אין תגובה, כוכבית לחזרה ואפס לתפריט הראשי. כל הקלט נקלט כאן בלבד.
@@ -38,7 +39,12 @@ export function secureTransport(call: Call): boolean {
 export class Dialog {
   private queue: (string | Msg)[] = [];
 
-  constructor(readonly call: Call) {}
+  constructor(
+    readonly call: Call,
+    private readonly recordings?: Recordings,
+  ) {
+    recordings?.refreshIfStale();
+  }
 
   /** הודעה שתושמע לפני הקלט הבא */
   say(text: string): this {
@@ -47,7 +53,7 @@ export class Dialog {
   }
 
   private take(prompt: string): Msg[] {
-    const all = [...this.queue, prompt].flatMap((item) => (typeof item === "string" ? toMessages(item) : [item]));
+    const all = [...this.queue, prompt].flatMap((item) => (typeof item === "string" ? renderText(item, this.recordings) : [item]));
     this.queue = [];
     return all;
   }

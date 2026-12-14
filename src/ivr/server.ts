@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createIvrApp } from "@/ivr/app";
 import { readLineConfig } from "@/ivr/config";
 import { lineHandler } from "@/ivr/flows/entry";
+import { YemotRecordings } from "@/ivr/recordings/store";
 import { databaseTarget, isTestDatabase } from "@/lib/payments/sim-provider";
 import { prisma } from "@/lib/prisma";
 
@@ -14,7 +15,10 @@ if (!secret) {
 
 // כשל סגור: קונפיגורציה אסורה (למשל תשלום מדומה מחוץ לבדיקות) מפילה את העלייה
 const config = readLineConfig();
-const app = createIvrApp({ secret, line: lineHandler(config) });
+// הקלטות המערכת: בלי מפתח אין פניות לימות, והכול מוקרא
+const recordingsKey = process.env.YEMOT_RECORDINGS_API_KEY?.trim();
+const recordings = recordingsKey ? new YemotRecordings(recordingsKey) : undefined;
+const app = createIvrApp({ secret, line: lineHandler(config, recordings) });
 
 const port =
   Number(process.env.PORT) ||
@@ -27,7 +31,9 @@ async function main() {
   if (config.simulate && !(await isTestDatabase(prisma))) {
     throw new Error(`המסד ${target?.database}@${target?.host} אינו מסומן כמסד בדיקות. השירות לא עולה.`);
   }
+  recordings?.refreshIfStale();
   app.listen(port, () => {
+    console.log(`[ivr] systemRecordings=${recordings ? "yemot" : "off"}`);
     console.log(`[ivr] Yemot IVR server listening on port ${port}`);
     // הנתיב כולל את IVR_SHARED_SECRET, ולכן לא מודפס ללוג. מציגים רק את התבנית
     console.log(`[ivr] שלוחת API אחת (api_url_post=yes) -> http://<your-domain>:${port}/line-<IVR_SHARED_SECRET>`);

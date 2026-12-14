@@ -104,6 +104,19 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
   /** שיחה כמו בימות: כל הקשה נוספת מצטברת לפרמטרים. press מחזיר את תשובת השרת הבאה */
   const REC = "<record>";
 
+  test("הקלטת מערכת קיימת מושמעת במקום הקראה, והשאר מוקרא", async () => {
+    const { createIvrApp } = await import("@/ivr/app");
+    const { lineHandler } = await import("@/ivr/flows/entry");
+    const { readLineConfig } = await import("@/ivr/config");
+    const recordings = { has: (file: string) => file === "/90/2/001", refreshIfStale() {} };
+    const other = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig(), recordings) }));
+    const { text } = await h.send(other.base, `/line-${SECRET}`, "POST", [["ApiPhone", "0501110066"], ["ApiDID", "1"], ["ApiExtension", ""], ["ApiCallId", "rec-1"]]);
+    assert.match(text, /^read=f-\/90\/2\/001\.t-/, text);
+    assert.ok(!text.includes("ברוכים הבאים"), text);
+    await h.send(other.base, `/line-${SECRET}`, "POST", [["ApiPhone", "0501110066"], ["ApiCallId", "rec-1"], ["hangup", "yes"]]);
+    await other.close();
+  });
+
   async function dial(phone = PHONE) {
     const callId = `line-${Date.now()}-${counter++}`;
     const params: [string, string][] = [["ApiPhone", phone], ["ApiDID", "035551234"], ["ApiExtension", ""], ["ApiCallId", callId]];

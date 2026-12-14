@@ -2,6 +2,7 @@ import type { Call } from "yemot-router2";
 import { prisma } from "@/lib/prisma";
 import { identifyCaller, normalizeCallerPhone } from "@/ivr/identify";
 import type { LineConfig } from "@/ivr/config";
+import type { Recordings } from "@/ivr/recordings/store";
 import { Dialog, Nav, menuLoop } from "@/ivr/engine";
 import type { Line } from "@/ivr/session";
 import { login } from "@/ivr/flows/auth";
@@ -12,9 +13,9 @@ import { completeSignup } from "@/ivr/flows/password";
 const WELCOME = "ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה";
 
 /** שלוחת ה-API היחידה של הקו */
-export function lineHandler(config: LineConfig) {
+export function lineHandler(config: LineConfig, recordings?: Recordings) {
   return async (call: Call) => {
-    const d = new Dialog(call);
+    const d = new Dialog(call, recordings);
     const phone = normalizeCallerPhone(call.phone);
     // בדיקות: הגישה למורשים בלבד, לפני כל דבר אחר (כולל שלוחות ציבוריות)
     if (config.testers && !(phone && config.testers.has(phone))) d.end("הקו בהקמה, להתראות");
