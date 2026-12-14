@@ -11,6 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Branch and deploy workflow
 
 - `staging` -> Render `caps-staging`; `main` -> Render `caps` (Production). Auto-Deploy is off in both.
+- Never deploy or restart `caps-ivr` while a phone call is active: call state is in memory (procedure in DEPLOY.md).
 - Phone line: Render `caps-ivr` (`hakapsula-ivr`) is a test-environment service on `staging` (staging DB only). Moving it to `main` is part of the Production launch and needs separate approval.
 - Develop in feature branches. Merge to `staging` only what is ready for testing, then deploy with "Deploy latest commit" or `trigger_deploy`.
 - Merge to `main` (and deploy Production) only what was approved on Staging. Never merge unapproved work together with approved work; merge the approved feature branch, not `staging`, when `staging` holds unapproved work.

@@ -58,6 +58,7 @@ Settings → Branch → `staging`. אם לא התחילה פריסה: Manual Dep
 ```
 type=api
 api_link=https://hakapsula-ivr.onrender.com/line-<IVR_SHARED_SECRET>
+api_log=no
 api_url_post=yes
 ```
 
@@ -85,3 +86,26 @@ api_url_post=yes
 `YEMOT_API_TOKEN` ב-`caps-staging`: האזנה להקלטות מתוך מסך "פניות מהקו".
 
 `YEMOT_RECORDINGS_API_KEY` ב-`caps-ivr` (רק כשרוצים להחליף הקראה בהקלטות, ראו [IVR-RECORDINGS.md](IVR-RECORDINGS.md)): מפתח קבוע מ-https://www.call2all.co.il/firewall, מוגבל לשירות `GetIVR2Dir` בלבד. לא להשתמש בסיסמת המערכת ולא במפתח מלא.
+
+## לוגים ומידע רגיש
+
+**חובה בכל שלוחת API** (בקובץ `ext.ini` של השלוחה): `api_log=no`. בלעדיה ימות שומרת ב-`Log/LogApi.ymgr` כל בקשה ותשובה בטקסט גלוי, כולל סיסמה, זהות, קודי אימות וכתובת הקו עם הסוד. מקור: https://f2.freeivr.co.il/topic/56
+
+**בדיקה** (בנתוני בדיקה בלבד): רושמים את גודל `LogApi.ymgr` ומועד עדכונו, מחייגים ומקישים, ומוודאים ששניהם לא השתנו.
+
+**לוגים ישנים:** מוחקים בממשק הניהול של ימות את `Log/LogApi.ymgr`, את `Log/STT_FALLBACK-*.ymgr` ואת `Api/voice_log.ini`, ואז מרוקנים את סל המיחזור. אחר כך מחליפים את `IVR_SHARED_SECRET` (ב-Render וב-`api_link`, לפי נוהל הפריסה) ואת כל סיסמה שהוקשה בקו.
+
+**לא ניתן לאימות:** האם ימות שומרת הקשות במערכות פנימיות, וכמה זמן. יש לקבל תשובה בכתב לפני מעבר לייצור.
+
+**הלוגים שלנו** (Render): מזהה שיחה, שלב, סטטוס, זמן תשובה, סוג זיהוי, סוג שגיאה ומיקום בקוד. בלי טלפון, קלט, שמות או כתובת (נבדק אוטומטית).
+
+## איפוס מגבלת ההרשמה למספר בדיקה אחד
+
+ב-Neon, במסד `caps_staging` בלבד, עם המספר בפורמט `05XXXXXXXX`:
+
+```sql
+DELETE FROM "PinThrottle"
+WHERE "scope" = 'PHONE_REGISTER'
+  AND "subject" = encode(sha256('phone-register:05XXXXXXXX'::bytea), 'hex');
+```
+

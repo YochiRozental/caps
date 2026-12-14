@@ -362,6 +362,26 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /ההרשמה התקבלה וממתינה לאישור/);
   });
 
+  test("לוגי השרת: בלי סיסמה, זהות, טלפון, הקלטות או הסוד, ועם זמני תשובה", async (t) => {
+    const lines: string[] = [];
+    for (const method of ["log", "info", "warn", "error"] as const) {
+      t.mock.method(console, method, (...args: unknown[]) => lines.push(args.map(String).join(" ")));
+    }
+    await prisma.pinThrottle.deleteMany({ where: { scope: { startsWith: "PHONE_REGISTER" } } });
+    const phone = "0501110033";
+    const call = await dial(phone);
+    await call.press(...REGISTRATION, "123456782", "1", "735192", "735192", "1");
+    await call.hangup();
+    const login = await dial(PHONE);
+    await login.press("908172");
+    await login.hangup();
+    const out = lines.join("\n");
+    for (const secret of ["735192", "908172", "123456782", phone, PHONE, SECRET, "/99/inquiries", "val_"]) {
+      assert.ok(!out.includes(secret), `בלוג מופיע: ${secret}`);
+    }
+    assert.match(out, /\[ivr\] answered callId=line-[\d-]+ step=\d+ status=200 ms=\d+/);
+  });
+
   test("השרת הוחלף באמצע שיחה: לא חוזרים לתפריט הפתיחה כאילו זו שיחה חדשה", async (t) => {
     const { createIvrApp } = await import("@/ivr/app");
     const { lineHandler } = await import("@/ivr/flows/entry");
