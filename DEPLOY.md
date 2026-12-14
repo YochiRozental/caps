@@ -8,7 +8,7 @@
 | סביבה | שירות Render | ענף | Auto-Deploy |
 |---|---|---|---|
 | Staging | `caps-staging` | `staging` | כבוי |
-| Production | `caps` (וגם `hakapsula-ivr`) | `main` | כבוי |
+| Production | `caps` | `main` | כבוי |
 
 - פיתוחים מבוצעים בענפי feature (`feat/*`, `feature/*`).
 - פיתוח שמוכן לבדיקה ממוזג ל-`staging` ונפרס ל-`caps-staging` באמצעות **Deploy latest commit** (או `trigger_deploy` ללא commit).
@@ -85,6 +85,8 @@ npx prisma migrate status      # צפוי: Database schema is up to date
 **סדר פעולות:** (1) גיבוי, (2) מיגרציות, (3) הגדרת משתני הסביבה, (4) פריסת הקוד, (5) בדיקות תקינות, (6) יצירת ה-Cron.
 
 ### שירות ה-IVR (קו טלפוני)
+
+השירות `caps-ivr` (`hakapsula-ivr.onrender.com`) נמצא כיום בסביבת הבדיקות: ענף `staging`, מסד `caps_staging`, Auto-Deploy כבוי (מ-14.12.2026).
 
 - **Build:** כמו האתר (`npm ci && npx prisma generate`), **Start:** `npm run ivr`. המיגרציות מוחלות בפריסת האתר, ולכן פורסים קודם את האתר.
 - **שלוחה בימות:** אחת, `api`, `api_url_post=yes`, כתובת `/line-<IVR_SHARED_SECRET>`.
