@@ -3,7 +3,8 @@ import { requireAdmin } from "@/lib/require-admin";
 import { prisma } from "@/lib/prisma";
 import { sendApprovalNotification } from "@/lib/notifications";
 import { writeAudit } from "@/lib/finance/audit";
-import { approvalGenderError } from "@/lib/profile";
+import { approvalGenderError, profileFieldSchemas } from "@/lib/profile";
+import { NAME_PENDING } from "@/lib/name-pending";
 import { isUnverifiedNewUser } from "@/lib/unverified-signup";
 
 export async function PATCH(
@@ -20,7 +21,18 @@ export async function PATCH(
 
   const gender = body?.gender as "MALE" | "FEMALE" | undefined;
 
-  if (role === undefined && status === undefined && gender === undefined) {
+  // השלמת שם ללקוח שנרשם בטלפון, יחד עם האישור או לפניו
+  const rawFirst = typeof body?.firstName === "string" ? body.firstName : undefined;
+  const rawLast = typeof body?.lastName === "string" ? body.lastName : undefined;
+  let names: { firstName: string; lastName: string; name: string } | null = null;
+  if (rawFirst !== undefined || rawLast !== undefined) {
+    const first = profileFieldSchemas.firstName.safeParse(rawFirst ?? "");
+    const last = profileFieldSchemas.lastName.safeParse(rawLast ?? "");
+    if (!first.success || !last.success) return NextResponse.json({ error: "יש להזין שם פרטי ושם משפחה" }, { status: 400 });
+    names = { firstName: first.data, lastName: last.data, name: `${first.data} ${last.data}` };
+  }
+
+  if (role === undefined && status === undefined && gender === undefined && !names) {
     return NextResponse.json({ error: "אין נתונים לעדכון" }, { status: 400 });
   }
   if (role !== undefined && role !== "ADMIN" && role !== "CLIENT") {
@@ -41,6 +53,14 @@ export async function PATCH(
     select: { status: true, name: true, email: true, phone: true, role: true, gender: true, emailVerifiedAt: true, signupPending: true, passwordHash: true, createdAt: true, _count: { select: { oauthAccounts: true } } },
   });
   if (!existing) return NextResponse.json({ error: "משתמש לא נמצא" }, { status: 404 });
+
+  if (names && existing.name !== NAME_PENDING) {
+    return NextResponse.json({ error: "השם כבר קיים. לשינוי יש להשתמש בכלי הניהול ללקוח" }, { status: 409 });
+  }
+  // לקוח בלי שם (נרשם בטלפון) אינו ניתן לאישור או לביטול חסימה
+  if (status === "APPROVED" && existing.status !== "APPROVED" && existing.name === NAME_PENDING && !names) {
+    return NextResponse.json({ error: "יש להזין שם פרטי ושם משפחה בכרטיס המשתמש לפני האישור" }, { status: 409 });
+  }
 
   // משתמש חדש שלא אימת את כתובת המייל אינו ניתן לאישור, גם אם הבקשה הגיעה שלא דרך הממשק (עוקף-ממשק)
   if (status === "APPROVED" && existing.status !== "APPROVED") {
@@ -67,10 +87,14 @@ export async function PATCH(
         ...(role !== undefined && { role }),
         ...(status !== undefined && { status }),
         ...(gender !== undefined && { gender }),
+        ...(names ?? {}),
         ...(revokeSessions && { sessionVersion: { increment: 1 } }),
       },
       select: { id: true, name: true, email: true, phone: true, role: true, status: true, gender: true },
     });
+    if (names) {
+      await writeAudit(tx, { action: "CUSTOMER_DETAILS_CHANGED", adminId: session.user.id, userId: id, entityType: "User", entityId: id, outcome: "ok", reason: "admin_users_screen", after: { fields: ["firstName", "lastName"] } });
+    }
     // פעולות ניהול רגישות נרשמות ביומן הביקורת (נוספות בלבד), באותה טרנזקציה. בלי סיסמאות, טוקנים או פרטי קשר
     if (role !== undefined && role !== existing.role) {
       await writeAudit(tx, {

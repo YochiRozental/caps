@@ -4,6 +4,7 @@ import { PasswordInput } from "@/components/password-input";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { NAME_PENDING } from "@/lib/name-pending";
 import { EmptyState, Loading, PageHeader } from "@/components/ui";
 import {
   Pager,
@@ -497,7 +498,8 @@ export default function AdminUsersPage() {
                       <div className="flex gap-2">
                         <button
                           onClick={() => setStatus(u, "APPROVED")}
-                          disabled={savingId === u.id || (!u.gender && !approvalGender[u.id])}
+                          disabled={savingId === u.id || (!u.gender && !approvalGender[u.id]) || u.name === NAME_PENDING}
+                          title={u.name === NAME_PENDING ? "יש להזין שם בכרטיס המשתמש לפני האישור" : undefined}
                           className="btn btn-primary btn-sm"
                         >
                           אישור
@@ -527,7 +529,8 @@ export default function AdminUsersPage() {
                     {u.status === "BLOCKED" && (
                       <button
                         onClick={() => setStatus(u, "APPROVED")}
-                        disabled={savingId === u.id || (!u.gender && !approvalGender[u.id])}
+                        disabled={savingId === u.id || (!u.gender && !approvalGender[u.id]) || u.name === NAME_PENDING}
+                          title={u.name === NAME_PENDING ? "יש להזין שם בכרטיס המשתמש לפני האישור" : undefined}
                         className="btn btn-secondary btn-sm"
                       >
                         ביטול חסימה

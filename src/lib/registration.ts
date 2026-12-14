@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { Prisma } from "@/generated/prisma/client";
 import { last9Digits } from "@/ivr/phone";
+import { NAME_PENDING } from "@/lib/name-pending";
 import { ensureCurrentLegalVersions, recordRegistrationAcceptance } from "@/lib/legal";
 
 export type PendingRegistration = {
@@ -77,11 +78,16 @@ export async function discardPendingRegistration(db: PrismaClient, userId: strin
 
 /**
  * הרשמה בטלפון: בלי מייל ובלי מגדר (ההנהלה קובעת), ממתינה לאישור. כל טלפון או זהות שכבר קיימים במסד, גם בהרשמה
- * שלא אומתה: לא נוצר, לא מקושר ולא נמחק דבר (ה5). שם ריק = ההנהלה משלימה אותו מההקלטה.
+ * שלא אומתה: לא נוצר, לא מקושר ולא נמחק דבר (ה5). השם נשמר כהקלטות בלבד, וההנהלה מקלידה אותו באישור.
  */
 export async function createPhoneRegistration(
   db: PrismaClient,
-  input: { firstName: string | null; lastName: string | null; phone: string; idNumber: string; passwordHash: string },
+  input: {
+    phone: string;
+    idNumber: string;
+    passwordHash: string;
+    nameRecordings: { reference: string; detail: string; recordingPath: string }[];
+  },
 ): Promise<{ kind: "created"; userId: string } | { kind: "exists" }> {
   const phoneTail = last9Digits(input.phone) ?? input.phone;
   await ensureCurrentLegalVersions(db);
@@ -91,9 +97,8 @@ export async function createPhoneRegistration(
       if (taken) return { kind: "exists" as const };
       const user = await tx.user.create({
         data: {
-          name: [input.firstName, input.lastName].filter(Boolean).join(" ") || "שם להשלמה",
-          firstName: input.firstName,
-          lastName: input.lastName,
+          name: NAME_PENDING,
+          lineInquiries: { create: input.nameRecordings.map((r) => ({ ...r, kind: "REGISTRATION_NAME", callerPhone: input.phone })) },
           phone: input.phone,
           idNumber: input.idNumber,
           passwordHash: input.passwordHash,
