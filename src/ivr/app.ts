@@ -45,6 +45,16 @@ export function ivrRequestGuard(req: Request, res: Response, next: NextFunction)
   next();
 }
 
+/** זמן התשובה של השרת לכל בקשה: מבדיל בין עיכוב אצלנו לעיכוב בדרך או בימות. בלי טלפון, קלט או כתובת */
+function logTiming(req: Request, res: Response, next: NextFunction) {
+  const values = (req.method === "POST" ? req.body : req.query) as Record<string, unknown> | undefined;
+  const callId = String(values?.ApiCallId ?? "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
+  const step = Object.keys(values ?? {}).filter((key) => /^val_\d+$/.test(key)).length;
+  const started = Date.now();
+  res.on("finish", () => console.log(`[ivr] answered callId=${callId} step=${step} ms=${Date.now() - started}`));
+  next();
+}
+
 /** מטפל שגיאות אחרון: תשובה קבועה, והלוג כולל רק סוג וסטטוס — לעולם לא הודעת שגיאה, גוף או פרמטרים */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Express מזהה מטפל שגיאות לפי ארבעה פרמטרים
 function safeErrorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
@@ -108,6 +118,7 @@ export function createIvrApp(params: { secret: string; line: IvrHandler }) {
   // extended:false = ניתוח שטוח בלבד (בלי אובייקטים מקוננים), עם הגבלת גודל ומספר פרמטרים
   app.use(express.urlencoded({ extended: false, limit: MAX_BODY, parameterLimit: MAX_PARAMS }));
   app.use(ivrRequestGuard);
+  app.use(logTiming);
   app.use(router.asExpressRouter);
   app.use(safeErrorHandler);
   return app;

@@ -16,6 +16,11 @@ const WELCOME = "ברוכים הבאים לקפסולה, קליניקות מעו
 export function lineHandler(config: LineConfig, recordings?: Recordings) {
   return async (call: Call) => {
     const d = new Dialog(call, recordings);
+    // שיחה חדשה לשרת שכבר נושאת הקשות: מצב השיחה אבד (פריסה, קריסה או פקיעת המתנה). לא מתחילים מהתחלה
+    if (Object.keys(call.values).some((key) => /^val_\d+$/.test(key))) {
+      console.warn(`[ivr] call state lost callId=${call.callId}`);
+      d.end("השיחה נקטעה בגלל תקלה במערכת, ייתכן שהפעולה האחרונה לא הושלמה, אנא חייגו שוב");
+    }
     const phone = normalizeCallerPhone(call.phone);
     // בדיקות: הגישה למורשים בלבד, לפני כל דבר אחר (כולל שלוחות ציבוריות)
     if (config.testers && !(phone && config.testers.has(phone))) d.end("הקו בהקמה, להתראות");

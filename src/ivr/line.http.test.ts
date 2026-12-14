@@ -37,7 +37,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       ONLINE_BOOKING_PAYMENT_ENABLED: "true",
       SHIFTS_ENABLED: "true",
       ONLINE_SHIFT_PAYMENT_ENABLED: "true",
-      IVR_TEST_CALLERS: `${PHONE},${STRANGER},${NEWCOMER},${UNVERIFIED},0501110066`,
+      IVR_TEST_CALLERS: `${PHONE},${STRANGER},${NEWCOMER},${UNVERIFIED},0501110066,0501110088,0501110033`,
       EMAIL_PROVIDER: "resend",
       RESEND_API_KEY: "test-key",
       EMAIL_STAGING_ALLOWLIST: "@example.com",
@@ -120,7 +120,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
   async function dial(phone = PHONE) {
     const callId = `line-${Date.now()}-${counter++}`;
     const params: [string, string][] = [["ApiPhone", phone], ["ApiDID", "035551234"], ["ApiExtension", ""], ["ApiCallId", callId]];
-    const request = async () => (await h.send(app.base, `/line-${SECRET}`, "POST", params)).text;
+    let base = app.base;
+    const request = async () => (await h.send(base, `/line-${SECRET}`, "POST", params)).text;
     let last = await request();
     const call = {
       get reply() {
@@ -136,6 +137,10 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
           last = await request();
         }
         return last;
+      },
+      /** פריסה או קריסה באמצע שיחה: הבקשה הבאה מגיעה לשרת שאין לו זיכרון ממנה */
+      moveTo(other: string) {
+        base = other;
       },
       async hangup() {
         params.push(["hangup", "yes"]);
@@ -343,6 +348,56 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.ok(!again.reply.includes("להזמנת קליניקה 1"));
     await again.press("6", "1");
     assert.match(again.reply, /מצב החשבון ממתין/);
+  });
+
+  test("רצף מלא כמו בשיחה האמיתית: הקלטה, השמעה, אישור והשלמת ההרשמה", async () => {
+    const call = await dial("0501110088");
+    await call.press("1", "1", "1", "1", "1", REC, REC);
+    assert.match(call.reply, /^read=t-זה מה שהוקלט\.f-\/99\/inquiries\/name[0-9A-ZL]+\.f-\/99\/inquiries\/name[0-9A-ZL]+\.t-לאישור 1/, call.reply);
+    await call.press("1");
+    assert.match(call.reply, /מספר הזהות/);
+    await call.press("222222226", "1", "284917", "284917");
+    assert.match(call.reply, /לשליחה 1/);
+    await call.press("1");
+    assert.match(call.reply, /ההרשמה התקבלה וממתינה לאישור/);
+  });
+
+  test("השרת הוחלף באמצע שיחה: לא חוזרים לתפריט הפתיחה כאילו זו שיחה חדשה", async (t) => {
+    const { createIvrApp } = await import("@/ivr/app");
+    const { lineHandler } = await import("@/ivr/flows/entry");
+    const { readLineConfig } = await import("@/ivr/config");
+    const restarted = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig()) }));
+    // הסגירה גם בכשל, אחרת תהליך הבדיקות לא מסתיים
+    t.after(() => restarted.close());
+    const call = await dial("0501110033");
+    await call.press("1", "1", "1", "1", "1", REC, REC);
+    call.moveTo(restarted.base);
+    await call.press("1");
+    assert.match(call.reply, /השיחה נקטעה/, call.reply);
+    assert.match(call.reply, /\.g-hangup/);
+    assert.ok(!call.reply.includes("ברוכים הבאים"), call.reply);
+    assert.equal(await prisma.user.count({ where: { phone: "0501110033" } }), 0);
+  });
+
+  test("מגבלת ההרשמה: שיחה שנקטעה לפני שליחה לא נספרת, ושליחות כן", async () => {
+    const phone = "0501110033";
+    await prisma.pinThrottle.deleteMany({ where: { scope: { startsWith: "PHONE_REGISTER" } } });
+    for (let i = 0; i < 4; i++) {
+      const dropped = await dial(phone);
+      await dropped.press("1", "1");
+      assert.match(dropped.reply, /הודעת|להמשך 1/, dropped.reply);
+      await dropped.hangup();
+    }
+    // שלוש שליחות עם זהות קיימת: כל אחת נספרת
+    for (let i = 0; i < 3; i++) {
+      const call = await dial(phone);
+      await call.press(...REGISTRATION, "123456782", "1", "284917", "284917", "1");
+      assert.match(call.reply, /לא ניתן להשלים את ההרשמה/, call.reply);
+      await call.hangup();
+    }
+    const blocked = await dial(phone);
+    await blocked.press("1", "1");
+    assert.match(blocked.reply, /לא ניתן להירשם כרגע/, blocked.reply);
   });
 
   test("הקלטת שם: השמעה לפני אישור, שמיעה חוזרת והקלטה מחדש, בלי זיהוי דיבור", async () => {

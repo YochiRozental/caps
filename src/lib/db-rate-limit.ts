@@ -37,6 +37,12 @@ export async function isWindowedQuotaExhausted(
   return now.getTime() - row.windowStart.getTime() < windowMs && row.failedCount >= max;
 }
 
+/** החזרת צריכה אחת, כשהפעולה שנספרה נכשלה בגלל תקלה */
+export async function releaseWindowedQuota(db: PrismaClient, params: { scope: string; subject: string }) {
+  const { scope, subject } = params;
+  await db.pinThrottle.updateMany({ where: { scope, subject, failedCount: { gt: 0 } }, data: { failedCount: { decrement: 1 } } });
+}
+
 /** איפוס מונה (למשל אחרי התחברות מוצלחת) */
 export async function resetWindowedQuota(db: PrismaClient, scope: string, subject: string) {
   await db.pinThrottle.deleteMany({ where: { scope, subject } });

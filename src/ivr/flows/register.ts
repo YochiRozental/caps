@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
-import { consumeWindowedQuota } from "@/lib/db-rate-limit";
+import { consumeWindowedQuota, isWindowedQuotaExhausted, releaseWindowedQuota } from "@/lib/db-rate-limit";
 import { createPhoneRegistration } from "@/lib/registration";
 import { normalizeIdNumber } from "@/lib/profile";
 import { isValidIsraeliId } from "@/lib/validators";
@@ -14,7 +14,7 @@ import { documentOf, sectionText } from "@/ivr/flows/legal";
 import { alertAdminsNewUser, choosePassword } from "@/ivr/flows/password";
 import { RECORDINGS_PATH } from "@/ivr/flows/service";
 
-/** ב8: שלושה ניסיונות ביום למספר, ותקרה שעתית כללית */
+/** ב8: שלוש שליחות הרשמה ביום למספר, ותקרה שעתית כללית. שיחה שנקטעה לפני השליחה אינה נספרת */
 export const PHONE_REGISTER_LIMITS = {
   phone: { max: 3, windowMs: 24 * 60 * 60_000 },
   all: { max: 30, windowMs: 60 * 60_000 },
@@ -70,6 +70,26 @@ async function hearDocument(line: Line, key: "terms" | "privacy") {
   }
 }
 
+/** שליחה שנספרת במגבלה. null = המגבלה מוצתה; תקלה בשמירה מחזירה את הניסיון */
+async function submit(
+  limits: Parameters<typeof consumeWindowedQuota>[1][],
+  input: Parameters<typeof createPhoneRegistration>[1],
+) {
+  const taken: typeof limits = [];
+  let done = false;
+  try {
+    for (const limit of limits) {
+      if (!(await consumeWindowedQuota(prisma, limit))) return null;
+      taken.push(limit);
+    }
+    const result = await createPhoneRegistration(prisma, input);
+    done = true;
+    return result;
+  } finally {
+    if (!done) for (const limit of taken) await releaseWindowedQuota(prisma, limit);
+  }
+}
+
 /** שלוחה 1 למספר לא רשום. לפני האישור הסופי לא נשמר דבר */
 export async function register(line: Line): Promise<void> {
   const { d, phone } = line;
@@ -77,12 +97,16 @@ export async function register(line: Line): Promise<void> {
   await d.menu("ההרשמה נמשכת כשלוש דקות, הכינו את מספר הזהות, להמשך 1, לחזרה כוכבית", ["1"]);
 
   const subject = createHash("sha256").update(`phone-register:${phone}`).digest("hex");
-  if (
-    !(await consumeWindowedQuota(prisma, { scope: "PHONE_REGISTER", subject, ...PHONE_REGISTER_LIMITS.phone })) ||
-    !(await consumeWindowedQuota(prisma, { scope: "PHONE_REGISTER_ALL", subject: "*", ...PHONE_REGISTER_LIMITS.all }))
-  ) {
-    d.say("לא ניתן להירשם כרגע, לשירות לקוחות 9");
-    return;
+  const limits = [
+    { scope: "PHONE_REGISTER", subject, ...PHONE_REGISTER_LIMITS.phone },
+    { scope: "PHONE_REGISTER_ALL", subject: "*", ...PHONE_REGISTER_LIMITS.all },
+  ];
+  // כאן רק בודקים. הספירה בשליחה, כדי שתקלה או ניתוק באמצע לא ינצלו ניסיון
+  for (const limit of limits) {
+    if (await isWindowedQuotaExhausted(prisma, limit)) {
+      d.say("לא ניתן להירשם כרגע, לשירות לקוחות 9");
+      return;
+    }
   }
 
   await d.menu(`${LEGAL_NOTICES.accountPrivacy}, להמשך 1`, ["1"]);
@@ -116,7 +140,7 @@ export async function register(line: Line): Promise<void> {
     else password = await choosePassword(line, null);
   }
 
-  const result = await createPhoneRegistration(prisma, {
+  const result = await submit(limits, {
     phone,
     idNumber: normalizeIdNumber(idNumber),
     passwordHash: await hashPassword(password),
@@ -125,6 +149,10 @@ export async function register(line: Line): Promise<void> {
       { reference: newReference(), detail: "שם משפחה", recordingPath: names.last },
     ],
   });
+  if (!result) {
+    d.say("לא ניתן להירשם כרגע, לשירות לקוחות 9");
+    return;
+  }
   if (result.kind === "exists") {
     // לא מגלים דבר על החשבון הקיים. ההנהלה מאמתת זהות ומטפלת
     await createInquiry({ kind: "EXISTING_ID", callerPhone: phone, detail: `זהות המסתיימת ב-${idNumber.slice(-4)}` });
