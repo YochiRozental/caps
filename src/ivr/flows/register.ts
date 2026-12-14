@@ -23,7 +23,7 @@ export const PHONE_REGISTER_LIMITS = {
 async function recordPart(line: Line, prompt: string): Promise<string> {
   const { d } = line;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const file = await d.record(`${prompt}, ובסיום הקישו סולמית`, RECORDINGS_PATH, `name-${newReference()}`, { min: 1, max: 15 });
+    const file = await d.record(`${prompt}, ובסיום הקישו סולמית`, RECORDINGS_PATH, `name${newReference()}`, { min: 1, max: 15 });
     if (file) return file;
     d.say("לא נקלטה הקלטה");
   }
