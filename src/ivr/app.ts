@@ -63,6 +63,13 @@ function errorKind(error: unknown): string {
   return typeof e.code === "string" ? `${name}/${e.code}` : name;
 }
 
+/** המקום בקוד שלנו שממנו נזרקה השגיאה: קובץ ושורה בלבד, בלי ההודעה */
+function errorOrigin(error: unknown): string {
+  const stack = (error as { stack?: unknown } | null)?.stack;
+  const frames = typeof stack === "string" ? stack.match(/src[\\/](ivr|lib)[\\/][^\s():]+:\d+/g) : null;
+  return frames ? ` at ${frames.slice(0, 3).join(" < ")}` : "";
+}
+
 export function createIvrApp(params: { secret: string; line: IvrHandler }) {
   const { secret, line } = params;
 
@@ -74,7 +81,7 @@ export function createIvrApp(params: { secret: string; line: IvrHandler }) {
       removeInvalidChars: true,
     },
     uncaughtErrorHandler: (error, call) => {
-      console.error(`[ivr] uncaught error for call ${call.callId}: ${errorKind(error)}`);
+      console.error(`[ivr] uncaught error for call ${call.callId}: ${errorKind(error)}${errorOrigin(error)}`);
       // נשאר טקסט (ולא קובץ מוקלט) בכוונה: זו נפילת חירום גלובלית שיכולה לקרות בכל שלוחה,
       // ואין שלוחת-בית אחת שבה אפשר להקליט לה קובץ.
       // בלי נקודה בטקסט: הספרייה דוחה תווים כמו "." בהקראה, והמטפל עצמו היה נכשל ומפיל את התהליך (באג שהיה קיים)

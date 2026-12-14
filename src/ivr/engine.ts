@@ -54,7 +54,10 @@ export class Dialog {
 
   /** השמעת הקלטה שמורה (נתיב בלי סיומת) לפני הקלט הבא */
   playback(file: string): this {
-    this.queue.push({ type: "file", data: file.replace(/\.wav$/i, "") } as Msg);
+    const data = file.replace(/\.wav$/i, "");
+    // בפרוטוקול של ימות נקודה ומקף הם מפרידים: נתיב כזה היה מפיל את השיחה, ולכן לא מושמע
+    if (/[.\-"'&|=]/.test(data)) console.error("[ivr] recording path cannot be played (reserved character)");
+    else this.queue.push({ type: "file", data } as Msg);
     return this;
   }
 

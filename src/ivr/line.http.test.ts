@@ -102,6 +102,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
   let counter = 0;
   /** שיחה כמו בימות: כל הקשה נוספת מצטברת לפרמטרים. press מחזיר את תשובת השרת הבאה */
+  const REC = "<record>";
+
   async function dial(phone = PHONE) {
     const callId = `line-${Date.now()}-${counter++}`;
     const params: [string, string][] = [["ApiPhone", phone], ["ApiDID", "035551234"], ["ApiExtension", ""], ["ApiCallId", callId]];
@@ -115,7 +117,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
         for (const answer of answers) {
           const name = h.nextValName(last);
           assert.ok(name, `אין קלט ממתין, התשובה: ${last}`);
-          params.push([name, answer]);
+          // REC = כמו ימות: הקובץ נשמר בתיקייה ובשם שהקו ביקש
+          const [, folder, file] = answer === REC ? (last.match(/,record,([^,]*),([^,]*),/) ?? []) : [];
+          params.push([name, answer === REC ? `${folder}/${file}.wav` : answer]);
           last = await request();
         }
         return last;
@@ -296,7 +300,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await prisma.appointment.count({ where: { userId, status: "CANCELLED" } }), before);
   });
 
-  const REGISTRATION = ["1", "1", "1", "1", "1", "/99/inquiries/first.wav", "/99/inquiries/last.wav", "1"];
+  const REGISTRATION = ["1", "1", "1", "1", "1", REC, REC, "1"];
 
   test("הרשמה בטלפון: ניתוק לפני שליחה לא שומר, ושליחה יוצרת לקוח ממתין עם אישורים", async () => {
     const dropped = await dial(NEWCOMER);
@@ -313,7 +317,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(user.name, "שם להשלמה");
     assert.equal(user.firstName, null);
     const recordings = await prisma.lineInquiry.findMany({ where: { userId: user.id, kind: "REGISTRATION_NAME" }, orderBy: { detail: "desc" } });
-    assert.deepEqual(recordings.map((r) => [r.detail, r.recordingPath]), [["שם פרטי", "/99/inquiries/first.wav"], ["שם משפחה", "/99/inquiries/last.wav"]]);
+    assert.deepEqual(recordings.map((r) => r.detail), ["שם פרטי", "שם משפחה"]);
+    for (const recording of recordings) assert.match(recording.recordingPath!, /^\/99\/inquiries\/name[0-9A-ZL]+\.wav$/);
     assert.equal(user.email, null);
     assert.equal(user.gender, null);
     assert.equal(user.adultDeclarationSource, "PHONE");
@@ -328,17 +333,19 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
   });
 
   test("הקלטת שם: השמעה לפני אישור, שמיעה חוזרת והקלטה מחדש, בלי זיהוי דיבור", async () => {
+    const played = (reply: string) => [...reply.matchAll(/f-(\/99\/inquiries\/[^.=]+)/g)].map((m) => m[1]);
     const call = await dial("0501110066");
-    await call.press("1", "1", "1", "1", "1", "/99/inquiries/a1.wav", "/99/inquiries/a2.wav");
-    assert.match(call.reply, /f-\/99\/inquiries\/a1\./);
-    assert.match(call.reply, /f-\/99\/inquiries\/a2\./);
+    await call.press("1", "1", "1", "1", "1", REC, REC);
+    const first = played(call.reply);
+    assert.equal(first.length, 2, call.reply);
     await call.press("3");
-    assert.match(call.reply, /f-\/99\/inquiries\/a1\./);
+    assert.deepEqual(played(call.reply), first);
     await call.press("2");
-    assert.match(call.reply, /record/);
+    assert.match(call.reply, /,record,/);
     assert.ok(!call.reply.includes("voice"));
-    await call.press("/99/inquiries/b1.wav", "/99/inquiries/b2.wav");
-    assert.match(call.reply, /f-\/99\/inquiries\/b1\./);
+    await call.press(REC, REC);
+    assert.equal(played(call.reply).length, 2);
+    assert.notDeepEqual(played(call.reply), first);
     await call.hangup();
   });
 
