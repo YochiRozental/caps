@@ -153,14 +153,12 @@ export class Dialog {
 
   /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
   async record(prompt: string, path: string, fileName: string, seconds = { min: 2, max: 120 }): Promise<string | null> {
-    // הודעות שהצטברו (למשל הודעת הפרטיות) נשלחות כפעולה נפרדת של ימות, id_list_message, ששורשרה לפני קריאת ההקלטה.
-    // קריאת ההקלטה עצמה נושאת הנחיה אחת בלבד, כמו שהיתה בהקלטות שהושמעו בשיחות הקודמות
-    if (this.queue.length > 0) {
-      const queued = this.queue.flatMap((item) => (typeof item === "string" ? renderText(item, this.recordings) : [item]));
-      this.queue = [];
-      this.call.id_list_message(queued, { prependToNextAction: true });
-    }
-    const value = await this.call.read(this.take(prompt), "record", {
+    // ימות לא משמיעה את הודעת קריאת ההקלטה עצמה (נקבע בשיחות בדיקה: הודעה בתוך ה-read לא נשמעה, והודעת
+    // id_list_message שלפניה נשמעה). לכן כל מה שצריך להישמע לפני ההקלטה, כולל ההנחיה, נשלח כ-id_list_message
+    // משורשר, וקריאת ההקלטה נושאת את ההנחיה רק כי הספרייה דורשת הודעה
+    const spoken = this.take(prompt);
+    this.call.id_list_message(spoken, { prependToNextAction: true });
+    const value = await this.call.read(spoken.slice(-1), "record", {
       path,
       file_name: fileName,
       no_confirm_menu: true,
