@@ -1,5 +1,6 @@
 import type { Call, Msg } from "yemot-router2";
 import { renderText } from "@/ivr/recordings/render";
+import { toMessages } from "@/ivr/say";
 import type { Recordings } from "@/ivr/recordings/store";
 
 /**
@@ -56,6 +57,17 @@ export class Dialog {
     const all = [...this.queue, prompt].flatMap((item) => (typeof item === "string" ? renderText(item, this.recordings) : [item]));
     this.queue = [];
     return all;
+  }
+
+  /**
+   * הנחיה להקלטה: הודעות שהצטברו והנחיית ההקלטה נשלחות כהודעת טקסט אחת. בקריאת הקלטה (record) ימות לא השמיעה כלל
+   * רצף של כמה הודעות מופרדות בנקודה (בקריאת הקשה הוא מושמע כרגיל), והקלטה התחילה בשקט.
+   */
+  private takeForRecord(prompt: string): Msg[] {
+    if (this.queue.length === 0 || this.queue.some((item) => typeof item !== "string")) return this.take(prompt);
+    const text = [...(this.queue as string[]), prompt].map((part) => part.replace(/[.,\s]+$/, "")).join(", ");
+    this.queue = [];
+    return toMessages(text);
   }
 
   /** השמעת הקלטה שמורה (נתיב בלי סיומת) לפני הקלט הבא */
@@ -153,7 +165,7 @@ export class Dialog {
 
   /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
   async record(prompt: string, path: string, fileName: string, seconds = { min: 2, max: 120 }): Promise<string | null> {
-    const value = await this.call.read(this.take(prompt), "record", {
+    const value = await this.call.read(this.takeForRecord(prompt), "record", {
       path,
       file_name: fileName,
       no_confirm_menu: true,
