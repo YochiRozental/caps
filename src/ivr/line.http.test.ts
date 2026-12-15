@@ -553,6 +553,22 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await prisma.user.count({ where: { phone: "0501110033" } }), 0);
   });
 
+  test("סולמית אחרי תשע ספרות של זהות נבלעת: אין \"לא התקבלה הקשה\" והסיסמה נשארת לפני המתקשרת", async () => {
+    await freshQuota();
+    const call = await dial("0501110066");
+    await call.press(...REGISTRATION, "123456782");
+    assert.match(call.reply, /בחרו סיסמה בת שש ספרות/, call.reply);
+    // הסולמית מגיעה מיד כהקשה ריקה לשלב הבא
+    await call.press("NONE");
+    assert.match(call.reply, /^read=t-בחרו סיסמה בת שש ספרות לפחות, ובסיומה הקישו סולמית=/, call.reply);
+    assert.ok(!call.reply.includes("לא התקבלה הקשה"), call.reply);
+    // שתיקה אמיתית אחר כך עדיין נספרת
+    await call.press("NONE");
+    assert.match(call.reply, /לא התקבלה הקשה/, call.reply);
+    await call.press("284917", "284917");
+    assert.match(call.reply, /בני 18/, call.reply);
+  });
+
   test("מגבלת ההרשמה: שיחה שנקטעה לפני שליחה לא נספרת, ושליחות כן", async () => {
     const phone = "0501110033";
     await prisma.pinThrottle.deleteMany({ where: { scope: { startsWith: "PHONE_REGISTER" } } });
