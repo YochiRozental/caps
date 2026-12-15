@@ -83,7 +83,7 @@ api_url_post=yes
 
 ## אופציונלי
 
-`YEMOT_API_TOKEN` ב-`caps-staging`: האזנה להקלטות מתוך מסך "פניות מהקו".
+`YEMOT_DOWNLOAD_API_KEY` ב-`caps-staging`: האזנה להקלטות בנגן, בכרטיס המשתמש (שם פרטי ושם משפחה מההרשמה בטלפון) ובמסך "פניות מהקו". מפתח קבוע ייעודי מ-https://www.call2all.co.il/firewall, מוגבל להורדת קבצים (`DownloadFile`) בלבד. אסור להשתמש בו לדבר אחר, ואין להשתמש כאן במפתח של `GetIVR2Dir` (`YEMOT_RECORDINGS_API_KEY`), במפתח הזיהוי של הקו או בטוקן שיחות האישור (`YEMOT_API_TOKEN`). הגישה: מנהלים בלבד, דרך השרת; הטוקן לא מגיע לדפדפן; הנתיב נקרא מהמסד ומוגבל לקובצי `/99/inquiries/*.wav`.
 
 `YEMOT_RECORDINGS_API_KEY` ב-`caps-ivr` (רק כשרוצים להחליף הקראה בהקלטות, ראו [IVR-RECORDINGS.md](IVR-RECORDINGS.md)): מפתח קבוע מ-https://www.call2all.co.il/firewall, מוגבל לשירות `GetIVR2Dir` בלבד. לא להשתמש בסיסמת המערכת ולא במפתח מלא.
 

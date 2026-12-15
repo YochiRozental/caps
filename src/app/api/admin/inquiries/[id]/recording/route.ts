@@ -2,24 +2,34 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminUser } from "@/lib/payments/flow";
 import { messageBody } from "@/lib/booking-messages";
+import { MAX_RECORDING_BYTES, recordingDownloadPath, recordingsKey } from "@/lib/yemot-recording";
 
 /**
  * האזנה להקלטה, דרך השרת: הטוקן של ימות המשיח אינו מגיע לדפדפן ואינו נרשם בלוג.
- * דורש YEMOT_API_TOKEN באתר; בלעדיו ההקלטה נשמעת בממשק של ימות.
+ * מנהלים בלבד. הנתיב נקרא מהמסד לפי מזהה הפנייה, לא מהבקשה, ומוגבל לקובצי הקלטה תחת /99/inquiries.
+ * דורש YEMOT_DOWNLOAD_API_KEY באתר; בלעדיו ההקלטה נשמעת בממשק של ימות.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdminUser();
   if ("response" in admin) return admin.response;
   const { id } = await params;
   const inquiry = await prisma.lineInquiry.findUnique({ where: { id }, select: { recordingPath: true } });
-  const token = process.env.YEMOT_API_TOKEN?.trim();
-  if (!inquiry?.recordingPath || !token) return NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
+  const path = recordingDownloadPath(inquiry?.recordingPath);
+  const token = recordingsKey();
+  if (!path || !token) return NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
 
   const res = await fetch("https://www.call2all.co.il/ym/api/DownloadFile", {
     method: "POST",
-    body: new URLSearchParams({ token, path: `ivr2:${inquiry.recordingPath}` }),
+    body: new URLSearchParams({ token, path }),
+    redirect: "error",
     signal: AbortSignal.timeout(20_000),
   }).catch(() => null);
-  if (!res?.ok || (res.headers.get("content-type") ?? "").includes("json")) return NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
-  return new NextResponse(res.body, { headers: { "Content-Type": "audio/wav", "Cache-Control": "private, no-store" } });
+  const type = res?.headers.get("content-type") ?? "";
+  const length = Number(res?.headers.get("content-length") ?? 0);
+  if (!res?.ok || !res.body || type.includes("json") || type.includes("text") || length > MAX_RECORDING_BYTES) {
+    return NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
+  }
+  return new NextResponse(res.body, {
+    headers: { "Content-Type": "audio/wav", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
+  });
 }

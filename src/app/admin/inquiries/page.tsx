@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Loading, PageHeader } from "@/components/ui";
+import { RecordingPlayer } from "@/components/recording-player";
 
 type Inquiry = {
   id: string;
@@ -99,12 +100,10 @@ export default function AdminInquiriesPage() {
                 {row.callbackPhone || row.callerPhone ? ` · לחזרה: ${row.callbackPhone ?? row.callerPhone}` : ""}
               </p>
               {row.detail && <p className="text-sm text-stone-700">{row.detail}</p>}
-              {row.recordingPath && data?.recordingsAvailable && (
-                <audio controls preload="none" src={`/api/admin/inquiries/${row.id}/recording`} />
-              )}
-              {row.recordingPath && (
+              {row.recordingPath && data?.recordingsAvailable && <RecordingPlayer inquiryId={row.id} label="הקלטת הפנייה" />}
+              {row.recordingPath && !data?.recordingsAvailable && (
                 <p className="text-sm text-stone-500">
-                  הקלטה בימות המשיח: <span dir="ltr">{row.recordingPath}</span>
+                  להאזנה כאן חסר חיבור לימות המשיח. הקובץ בימות: <span dir="ltr">{row.recordingPath}</span>
                 </p>
               )}
               <button type="button" className="btn btn-primary self-start" onClick={() => setStatus(row.id, row.status === "OPEN" ? "DONE" : "OPEN")}>

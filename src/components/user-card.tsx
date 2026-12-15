@@ -71,12 +71,15 @@ export function UserCard({
   now,
   actions,
   showGender = false,
+  details,
 }: {
   user: UserCardData;
   now: number;
   actions?: ReactNode;
   /** מגדר הוא שדה פנימי: מוצג רק בכרטיס שמנהל צופה בו */
   showGender?: boolean;
+  /** במקום רשימת הפרטים הקבועה: אזור הפרטים הניתן לעריכה (ניהול) */
+  details?: ReactNode;
 }) {
   const confirmed = user.appointments.filter((a) => a.status === "CONFIRMED");
   const upcoming = confirmed.filter((a) => a.endTime.getTime() >= now).length;
@@ -111,6 +114,7 @@ export function UserCard({
         <div className="hairline-bronze my-6" />
 
         <SectionTitle index="1">פרטים אישיים</SectionTitle>
+        {details ?? (
         <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <Detail label="שם פרטי">{user.firstName}</Detail>
           <Detail label="שם משפחה">{user.lastName}</Detail>
@@ -140,6 +144,7 @@ export function UserCard({
             {dateFmt.format(user.createdAt)}
           </Detail>
         </dl>
+        )}
       </div>
 
       <div className="card p-6 sm:p-8">
