@@ -67,7 +67,7 @@ export default async function Home() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }}
       />
-      <section className="relative -mx-4 sm:-mx-6 lg:-mx-8 -mt-6 sm:-mt-10 bg-cream-50">
+      <section className="relative -mx-4 sm:-mx-6 lg:-mx-8 -mt-6 sm:-mt-10 bg-hero-wall">
         <div className="grid lg:grid-cols-[5fr_7fr] lg:min-h-[40rem] xl:min-h-[44rem]">
           <div className="relative z-10 order-2 lg:order-1 px-6 sm:px-10 lg:ps-10 lg:pe-6 pt-4 pb-14 lg:py-20 flex flex-col justify-center">
             <h1 className="font-display text-6xl sm:text-7xl font-bold leading-none text-brand-800 mb-5">
@@ -116,13 +116,13 @@ export default async function Home() {
               aria-hidden="true"
               viewBox="0 0 200 800"
               preserveAspectRatio="none"
-              className="hidden lg:block absolute inset-y-0 start-[-1px] h-full w-16 text-cream-50"
+              className="hidden lg:block absolute inset-y-0 start-[-1px] h-full w-16 text-hero-wall"
             >
               <path d="M200 0H0C70 150 20 290 60 420 100 560 40 680 0 800H200Z" fill="currentColor" />
             </svg>
             <div
               aria-hidden="true"
-              className="lg:hidden absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-cream-50 to-transparent"
+              className="lg:hidden absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-hero-wall to-transparent"
             />
           </div>
         </div>
