@@ -21,7 +21,7 @@ export const PHONE_REGISTER_LIMITS = {
   all: { max: 30, windowMs: 60 * 60_000 },
 } as const;
 
-/** שמיעת מסמך שלם ברצף סעיפים; אפשר לעצור בכוכבית או באפס */
+/** שמיעת מסמך שלם ברצף סעיפים; אפשר לעצור בכוכבית או באפס, וחוזרים לתפריט ההסכמה */
 async function hearDocument(line: Line, key: "terms" | "privacy") {
   const { d } = line;
   try {
@@ -54,7 +54,7 @@ async function submit(
 }
 
 type Form = { first?: string; last?: string; idNumber?: string; password?: string };
-type Step = "consent" | "first" | "last" | "id" | "password" | "confirm" | "summary";
+type Step = "first" | "last" | "id" | "password" | "confirm" | "summary" | "fix";
 
 /** ניסיונות שגויים באותו שלב לפני שההרשמה מבוטלת */
 const ATTEMPTS = 3;
@@ -72,21 +72,25 @@ async function confirmCancel(line: Line): Promise<boolean> {
 }
 
 /**
- * פרטי ההרשמה, שלב אחר שלב. כוכבית חוזרת שלב אחד והנתונים שנאספו נשמרים; קלט שגוי או שתיקה נשארים בשלב.
- * שם ומספר זהות שמתוקנים מהסיכום חוזרים ישר לסיכום. בזמן הקלטה ימות אינה מעבירה כוכבית או אפס.
+ * פרטי ההרשמה, שלב אחר שלב: הודעת פרטיות, שני שמות, זהות, סיסמה פעמיים, ובסוף הסכמה ושליחה בהקשה אחת.
+ * כוכבית חוזרת שלב אחד והנתונים שנאספו נשמרים; קלט שגוי או שתיקה נשארים בשלב. בזמן הקלטה ימות אינה מעבירה
+ * כוכבית או אפס. הנתונים נשמרים בזיכרון השיחה בלבד (נמחק בניתוק), ובמסד רק אחרי ההסכמה.
  * null = המתקשר ביטל או מיצה ניסיונות
  */
 async function collect(line: Line): Promise<Required<Form> | null> {
   const { d } = line;
   const form: Form = {};
-  let step = "consent" as Step;
+  let step = "first" as Step;
   let invalid = 0;
-  /** השלב הנוכחי הוא תיקון שנבחר בסיכום */
+  /** השלב הנוכחי הוא תיקון שנבחר בתפריט התיקון */
   let fixing: "name" | "id" | null = null;
+  /** הסיכום (שמות וזהות) מושמע בכניסה אליו; אחרי מסמך או הקשה שגויה חוזרים לתפריט בלבד */
+  let showSummary = true;
 
   const go = (next: Step) => {
     step = next;
     invalid = 0;
+    showSummary = true;
   };
   /** false = מוצו הניסיונות בשלב */
   const retry = (message: string) => {
@@ -95,23 +99,12 @@ async function collect(line: Line): Promise<Required<Form> | null> {
     return true;
   };
 
-  // הודעת הפרטיות מושמעת פעם אחת, לפני תפריט האישור; אחרי שמיעת מסמך חוזרים לתפריט בלבד
+  // הודעת הפרטיות (חובת יידוע) מושמעת פעם אחת לפני ההקלטה הראשונה, בלי הקשה
   d.say(LEGAL_NOTICES.phonePrivacy);
 
   for (;;) {
     let key = "";
     switch (step) {
-      case "consent": {
-        key = await d.step(
-          "בני 18 ומעלה שקראו את התקנון ואת מדיניות הפרטיות ומסכימים לתקנון, הקישו 1, לשמיעת התקנון הקישו 2, לשמיעת מדיניות הפרטיות הקישו 3",
-          1,
-        );
-        if (key === "1") go("first");
-        else if (key === "2" || key === "3") await hearDocument(line, key === "2" ? "terms" : "privacy");
-        else if (key === "*") throw new Nav("back");
-        else if (key !== "0" && !retry(G.invalid)) return null;
-        break;
-      }
       case "first":
       case "last": {
         const first = step === "first";
@@ -170,19 +163,29 @@ async function collect(line: Line): Promise<Required<Form> | null> {
       }
       case "summary": {
         fixing = null;
-        d.say("השם שהוקלט").playback(form.first!).playback(form.last!).say("מספר הזהות שהוקש");
+        if (showSummary) d.say("השם שהוקלט").playback(form.first!).playback(form.last!).say("מספר הזהות שהוקש").say(say.spell(form.idNumber!));
+        showSummary = false;
         key = await d.step(
-          `${say.spell(form.idNumber!)}, לאישור ההרשמה הקישו 1, לתיקון השם הקישו 2, לתיקון מספר הזהות הקישו 3`,
+          "בני 18 ומעלה שקראו או שמעו את התקנון ואת מדיניות הפרטיות ומסכימים לתקנון, להשלמת ההרשמה הקישו 1, לשמיעת התקנון הקישו 2, לשמיעת מדיניות הפרטיות הקישו 3, לתיקון הפרטים הקישו 4",
           1,
         );
+        // ההקשה 1 היא ההסכמה והשליחה: אין אישור נוסף אחריה
         if (key === "1") return form as Required<Form>;
-        if (key === "2") {
+        if (key === "2" || key === "3") await hearDocument(line, key === "2" ? "terms" : "privacy");
+        else if (key === "4") go("fix");
+        else if (key === "*") go("confirm");
+        else if (key !== "0" && !retry(G.invalid)) return null;
+        break;
+      }
+      case "fix": {
+        key = await d.step("לתיקון השם הקישו 1, לתיקון מספר הזהות הקישו 2", 1);
+        if (key === "1") {
           fixing = "name";
           go("first");
-        } else if (key === "3") {
+        } else if (key === "2") {
           fixing = "id";
           go("id");
-        } else if (key === "*") go("confirm");
+        } else if (key === "*") go("summary");
         else if (key !== "0" && !retry(G.invalid)) return null;
         break;
       }
