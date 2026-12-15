@@ -234,8 +234,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await prisma.lineInquiry.deleteMany({});
     const call = await dial();
     await call.press("*", "4");
-    assert.match(call.reply, /^read=t-לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית=/, call.reply);
-    await call.press("2");
+    assert.match(call.reply, /^read=t-לקבלת קוד בשיחת טלפון הקישו 1, לקבלת קוד בדואר האלקטרוני הרשום הקישו 2, לפנייה להנהלה הקישו 3, לחזרה כוכבית=/, call.reply);
+    await call.press("3");
     assert.match(call.reply, /אמרו את שמכם ומספר לחזרה, וסיימו בסולמית/);
     await call.press(REC);
     assert.match(call.reply, /הפנייה נרשמה, ניצור קשר לאחר אימות/, call.reply);
@@ -250,7 +250,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       await prisma.user.update({ where: { id: userId }, data: { ...data, emailVerifiedAt: null } });
       const sent = mails.length;
       const call = await dial();
-      await call.press("*", "4", "1");
+      await call.press("*", "4", "2");
       assert.match(call.reply, /^read=t-אם רשום דואר אלקטרוני בחשבון, נשלח אליו קוד\.t-הקישו את שש הספרות וסולמית=/, call.reply);
       assert.equal(mails.length, sent);
       await call.hangup();
