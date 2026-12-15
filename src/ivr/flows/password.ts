@@ -115,8 +115,9 @@ async function resetInquiry(line: Line, userId: string) {
 }
 
 /**
- * איפוס סיסמה מתפריט העזרה (ב4). חשבון חסום: אין איפוס, כמו באתר. קוד נשלח רק לדואר מאומת;
- * בלי דואר מאומת לא מוצעת אפשרות שאינה יכולה לעבוד, אלא פנייה להנהלה לאימות זהות.
+ * איפוס סיסמה מתפריט העזרה (ב4). חשבון חסום: אין איפוס, כמו באתר. קוד נשלח רק לדואר מאומת.
+ * התפריט וההשמעה זהים לכולם: שיחה אינה מגלה לפני התחברות אם יש בחשבון דואר מאומת.
+ * בלי דואר מאומת לא נשלח קוד, והמתקשר מגיע לפנייה להנהלה אחרי ניסיונות הקוד (או בבחירת 2).
  * מחזיר true רק אם הסיסמה הוחלפה (ההנחיה הבאה היא "הסיסמה הוחלפה, להתחברות הקישו אותה")
  */
 export async function resetPassword(line: Line, userId: string): Promise<boolean> {
@@ -127,21 +128,19 @@ export async function resetPassword(line: Line, userId: string): Promise<boolean
     return false;
   }
   const email = user.email && user.emailVerifiedAt ? user.email : null;
-  const key = email
-    ? await d.menu("לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית", ["1", "2"])
-    : await d.menu("לפנייה להנהלה לאיפוס הסיסמה הקישו 2, לחזרה כוכבית", ["2"]);
-  if (key === "2" || !email) {
+  const key = await d.menu("לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית", ["1", "2"]);
+  if (key === "2") {
     await resetInquiry(line, userId);
     return false;
   }
 
-  await send(userId, email, "RESET");
+  if (email) await send(userId, email, "RESET");
   d.say("אם רשום דואר אלקטרוני בחשבון, נשלח אליו קוד");
   if ((await enterCode(line, userId, email, "RESET")) === "management") {
     await resetInquiry(line, userId);
     return false;
   }
-  const password = await choosePassword(line, email);
+  const password = await choosePassword(line, user.email);
   await savePassword(userId, password, "email_code");
   return true;
 }
