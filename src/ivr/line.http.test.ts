@@ -43,6 +43,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       EMAIL_STAGING_ALLOWLIST: "@example.com",
       AUTH_SECRET: "test-auth-secret",
       PAYMENT_PROVIDER: "none",
+      PHONE_RESET_TZINTUK_ENABLED: "true",
+      YEMOT_TZINTUK_API_KEY: "test-tzintuk-key",
+      PHONE_RESET_PEPPER: "p".repeat(40),
     });
     delete process.env.RENDER_EXTERNAL_HOSTNAME;
     delete process.env.SMTP_HOST;
@@ -84,9 +87,16 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
   // המיילים נתפסים כאן ואינם יוצאים לשום מקום
   const mails: { to: string[]; text: string }[] = [];
+  // ימות מדומה: הצינתוק לא יוצא לשום מקום, והקוד שהיא "מחזירה" נקבע בבדיקה
+  const tzCalls: URLSearchParams[] = [];
+  let tzCode = "0482";
   const realFetch = globalThis.fetch;
   before(() => {
     globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(url).startsWith("https://www.call2all.co.il/ym/api/RunTzintuk")) {
+        tzCalls.push(new URLSearchParams(String(init?.body)));
+        return new Response(JSON.stringify({ responseStatus: "OK", verifyCode: tzCode }), { status: 200 });
+      }
       if (!String(url).startsWith("https://api.resend.com/")) return realFetch(url, init);
       mails.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify({ id: "test" }), { status: 200 });
@@ -604,7 +614,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await prisma.user.update({ where: { id: userId }, data: { email: "sara@example.com", emailVerifiedAt: new Date() } });
     const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const call = await dial();
-    await call.press("*", "4", "1");
+    await call.press("*", "4", "2");
     const code = mailedCode();
     await call.press(code === "000000" ? "000001" : "000000");
     assert.match(call.reply, /הקוד שגוי/);
@@ -616,6 +626,118 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /להזמנת קליניקה 1/);
     const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     assert.equal(after.sessionVersion, before.sessionVersion + 1);
+  });
+
+  const clearTz = async () => {
+    await prisma.phoneResetCode.deleteMany({ where: { userId } });
+    await prisma.pinThrottle.deleteMany({ where: { scope: { startsWith: "PHRESET_" } } });
+    tzCalls.length = 0;
+  };
+
+  test("איפוס בצינתוק: שליחה למספר הרשום, חיוג חוזר, קוד שגוי ונכון, החלפת סיסמה וצינון", async () => {
+    await clearTz();
+    tzCode = "0482";
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const { result: first, output } = await h.captureConsole(async () => {
+      const call = await dial();
+      await call.press("*", "4", "1");
+      return call;
+    });
+    assert.match(first.reply, /בעוד רגע יתקבל צינתוק/);
+    assert.ok(!output.includes("0482"), "הקוד אינו נרשם בלוג");
+    assert.equal(tzCalls.length, 1);
+    assert.equal(tzCalls[0].get("phones"), PHONE);
+    assert.equal(tzCalls[0].get("callerId"), "RAND");
+    const stored = await prisma.phoneResetCode.findFirstOrThrow({ where: { userId } });
+    assert.notEqual(stored.codeHmac, "0482");
+    assert.equal(stored.codeHmac.length, 64);
+    assert.ok(stored.expiresAt.getTime() - stored.createdAt.getTime() === 5 * 60_000);
+
+    const again = await dial();
+    assert.match(again.reply, /יש לכם איפוס סיסמה פעיל/);
+    await again.press("1");
+    await again.press("9999");
+    assert.match(again.reply, /הקוד שגוי/);
+    await again.press("0482");
+    assert.match(again.reply, /הקוד אומת/);
+    await again.press("918274", "918274");
+    assert.match(again.reply, /הסיסמה הוחלפה/);
+
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    assert.equal(after.sessionVersion, before.sessionVersion + 1);
+    const hours = (after.coolingOffUntil!.getTime() - Date.now()) / 3_600_000;
+    assert.ok(hours > 23.9 && hours <= 24, String(hours));
+    assert.ok((await prisma.phoneResetCode.findFirstOrThrow({ where: { userId } })).usedAt);
+    assert.equal(await prisma.auditLog.count({ where: { userId, action: "PASSWORD_RESET_TZINTUK_SENT" } }), 1);
+
+    const login = await dial();
+    assert.match(login.reply, /להתחברות הקישו סיסמה/);
+    await login.press("918274");
+    assert.match(login.reply, /להזמנת קליניקה 1/);
+    // הקוד חד-פעמי
+    const { verifyPhoneReset } = await import("@/lib/phone-reset");
+    assert.equal(await verifyPhoneReset(prisma, { userId, code: "0482" }), "none");
+  });
+
+  test("איפוס בצינתוק: שלושה קודים שגויים מבטלים את הקוד, וקוד חדש מבטל את הקודם", async () => {
+    await clearTz();
+    tzCode = "1357";
+    const c1 = await dial();
+    await c1.press("*", "4", "1");
+    await prisma.phoneResetCode.updateMany({ where: { userId }, data: { createdAt: new Date(Date.now() - 120_000) } });
+    tzCode = "2468";
+    const c2 = await dial();
+    assert.match(c2.reply, /יש לכם איפוס סיסמה פעיל/);
+    // 2 = התחלה מחדש, ואז 1 = קוד בשיחת טלפון
+    await c2.press("2", "1");
+    assert.match(c2.reply, /בעוד רגע יתקבל צינתוק/);
+    const rows = await prisma.phoneResetCode.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
+    assert.equal(rows.length, 2);
+    assert.ok(rows[0].invalidatedAt, "הקוד הקודם בוטל");
+    assert.equal(rows.filter((r) => !r.invalidatedAt && !r.usedAt).length, 1);
+
+    const c3 = await dial();
+    await c3.press("1", "1111", "2222", "3333");
+    assert.match(c3.reply, /יותר מדי ניסיונות/);
+    const { verifyPhoneReset } = await import("@/lib/phone-reset");
+    assert.equal(await verifyPhoneReset(prisma, { userId, code: "2468" }), "none");
+  });
+
+  test("איפוס בצינתוק: חשבון חסום ומנהל אינם זכאים, כשל ימות לא שומר קוד, ותקרות", async () => {
+    const { requestPhoneReset } = await import("@/lib/phone-reset");
+    await clearTz();
+    const sent: string[] = [];
+    const ok = async (phone: string) => (sent.push(phone), { ok: true as const, code: "1234" });
+
+    await prisma.user.update({ where: { id: userId }, data: { status: "BLOCKED" } });
+    assert.equal((await requestPhoneReset(prisma, { userId, send: ok })).outcome, "ineligible");
+    await prisma.user.update({ where: { id: userId }, data: { status: "APPROVED", role: "ADMIN" } });
+    assert.equal((await requestPhoneReset(prisma, { userId, send: ok })).outcome, "ineligible");
+    await prisma.user.update({ where: { id: userId }, data: { role: "CLIENT" } });
+    assert.equal(sent.length, 0);
+
+    const t0 = new Date();
+    const at = (seconds: number) => new Date(t0.getTime() + seconds * 1000);
+    const failed = await requestPhoneReset(prisma, { userId, now: t0, send: async () => ({ ok: false as const, reason: "no_code" as const }) });
+    assert.equal(failed.outcome, "failed");
+    assert.equal(await prisma.phoneResetCode.count({ where: { userId } }), 0);
+    assert.equal((await requestPhoneReset(prisma, { userId, now: at(1), send: ok })).outcome, "sent");
+    assert.equal((await requestPhoneReset(prisma, { userId, now: at(10), send: ok })).outcome, "cooldown");
+    assert.equal((await requestPhoneReset(prisma, { userId, now: at(130), send: ok })).outcome, "sent");
+    // התקרה לשעה: שלוש שליחות (כולל הכושלת) ואז חסימה
+    assert.equal((await requestPhoneReset(prisma, { userId, now: at(260), send: ok })).outcome, "limited");
+    assert.deepEqual(sent, [PHONE, PHONE]);
+
+    await clearTz();
+    sent.length = 0;
+    const cap = { PHONE_RESET_TZINTUK_DAILY_CAP: "1" };
+    assert.equal((await requestPhoneReset(prisma, { userId, send: ok, env: cap })).outcome, "sent");
+    await prisma.phoneResetCode.updateMany({ where: { userId }, data: { createdAt: new Date(Date.now() - 120_000) } });
+    assert.equal((await requestPhoneReset(prisma, { userId, send: ok, env: cap })).outcome, "limited");
+    assert.equal(sent.length, 1);
+    await clearTz();
+    // הצינון נגמר: לא משפיע על שאר הבדיקות (ביטולים בהחזר כספי)
+    await prisma.user.update({ where: { id: userId }, data: { coolingOffUntil: null } });
   });
 
   test("סיסמה זמנית מהניהול: ספרות בלבד, וחובה להחליף בקו", async () => {

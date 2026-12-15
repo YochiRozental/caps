@@ -92,6 +92,9 @@ model User {
   /// הרשמה עצמית שטרם אומתה (נוצרה בהרשמה רגילה). רק רשומות כאלה ניתנות לדריסה/מחיקה בהרשמה חוזרת לאותה כתובת. משתמש ותיק (ללא אימות) אינו כזה
   signupPending Boolean        @default(false)
   emailVerifications EmailVerification[]
+  phoneResetCodes    PhoneResetCode[]
+  /// צינון אחרי איפוס סיסמה בצינתוק: עד המועד הזה אין שינוי פרטי זיהוי עצמי ואין החזר כספי אוטומטי. null = אין צינון
+  coolingOffUntil    DateTime?
   lineInquiries      LineInquiry[]
   role        Role          @default(CLIENT)
   status       UserStatus    @default(PENDING)
@@ -1015,6 +1018,22 @@ model EmailVerification {
 
   @@index([userId, createdAt])
   @@index([email])
+}
+
+/// קוד איפוס סיסמה בצינתוק: ארבע הספרות האחרונות של המספר המחייג. נשמר רק HMAC (עם מפתח שרת), לעולם לא הקוד.
+/// חד-פעמי, תקף 5 דקות, עד 3 ניסיונות. קוד חדש מבטל את הפתוחים של אותו משתמש
+model PhoneResetCode {
+  id            String    @id
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHmac      String
+  attempts      Int       @default(0)
+  expiresAt     DateTime
+  usedAt        DateTime?
+  invalidatedAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 /// טוקן לאיפוס סיסמה ("שכחתי סיסמה"). נשמר רק hash (SHA-256) של הטוקן; הטוקן עצמו נשלח במייל ואינו נשמר.

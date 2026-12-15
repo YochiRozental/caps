@@ -8,6 +8,8 @@ import { sendPasswordChangedEmail } from "@/lib/notifications";
 import { sendVerificationCode } from "@/lib/email-verification-flow";
 import { allowVerifyAttempt, verifyCode, CODE_LENGTH, MAX_CODE_ATTEMPTS, type CodePurpose } from "@/lib/email-verification";
 import { notifyNewUserPending } from "@/lib/new-user-alert";
+import { coolingOffEnd, hasPendingPhoneReset, requestPhoneReset, verifyPhoneReset } from "@/lib/phone-reset";
+import { tzintukResetEnabled } from "@/lib/yemot-tzintuk";
 import { G, Nav } from "@/ivr/engine";
 import type { Line } from "@/ivr/session";
 import { recordInquiry } from "@/ivr/flows/service";
@@ -32,15 +34,22 @@ export async function choosePassword(line: Line, email: string | null): Promise<
 }
 
 /** שמירת סיסמה חדשה: מבטלת את כל ההתחברויות (גם באתר) ומנקה חסימות התחברות. מחזירה את sessionVersion החדש */
-async function savePassword(userId: string, password: string, proof: "temporary" | "email_code"): Promise<number> {
+async function savePassword(userId: string, password: string, proof: "temporary" | "email_code" | "tzintuk_code"): Promise<number> {
   const passwordHash = await hashPassword(password);
+  const now = new Date();
   const user = await prisma.$transaction(async (tx) => {
     const updated = await tx.user.update({
       where: { id: userId },
-      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
+      // איפוס בצינתוק: צינון של 24 שעות לשינוי פרטי זיהוי ולהחזרים כספיים
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 }, ...(proof === "tzintuk_code" ? { coolingOffUntil: coolingOffEnd(now) } : {}) },
       select: { email: true, name: true, emailVerifiedAt: true, sessionVersion: true },
     });
     if (proof === "email_code" && !updated.emailVerifiedAt) await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+    if (proof === "tzintuk_code") {
+      // קודים וקישורים פתוחים אחרים של אותו משתמש מתבטלים
+      await tx.phoneResetCode.updateMany({ where: { userId, usedAt: null, invalidatedAt: null }, data: { invalidatedAt: now } });
+      await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
+    }
     await writeAudit(tx, { action: "PASSWORD_CHANGED_BY_PHONE", userId, entityType: "User", entityId: userId, outcome: "ok", reason: proof });
     return updated;
   });
@@ -113,6 +122,78 @@ async function resetInquiry(line: Line, userId: string) {
   if (inquiry) line.d.say("הפנייה נרשמה, ניצור קשר לאחר אימות");
 }
 
+/** שליחת צינתוק. מסתיימת בניתוק כשנשלח (הצינתוק לא מגיע בזמן שהמתקשר על הקו). אחרת מחזירה אחרי הודעה */
+async function sendPhoneCode(line: Line, userId: string): Promise<void> {
+  const { d } = line;
+  if (!tzintukResetEnabled()) {
+    d.say("קבלת קוד בשיחת טלפון אינה זמינה כרגע, אפשר לבחור קבלת קוד בדואר האלקטרוני או לפנות להנהלה");
+    return;
+  }
+  const result = await requestPhoneReset(prisma, { userId });
+  if (result.outcome === "sent") {
+    await writeAudit(prisma, { action: "PASSWORD_RESET_TZINTUK_SENT", userId, entityType: "User", entityId: userId, outcome: "ok" });
+    d.end("בעוד רגע יתקבל צינתוק, שיחה שמצלצלת פעם אחת. ארבע הספרות האחרונות של המספר המחייג הן הקוד. הקוד תקף חמש דקות. אין לענות. חייגו שוב לקו והקישו את הקוד");
+  }
+  if (result.outcome === "ineligible") d.say(G.forbidden);
+  else if (result.outcome === "cooldown") d.say(`אפשר לבקש קוד חדש בעוד ${result.retryAfterSeconds} שניות`);
+  else if (result.outcome === "limited") d.say("לא ניתן לשלוח קוד כרגע, אפשר לבחור קבלת קוד בדואר האלקטרוני או לפנות להנהלה");
+  else d.say("לא הצלחנו לשלוח צינתוק, נסו שוב מאוחר יותר או בחרו קבלת קוד בדואר האלקטרוני");
+}
+
+/** הקשת ארבע הספרות מהצינתוק, ואז בחירת סיסמה חדשה. כוכבית או שלושה כשלי הקשה = חזרה */
+async function completePhoneReset(line: Line, userId: string): Promise<void> {
+  const { d } = line;
+  let malformed = 0;
+  for (;;) {
+    const code = await d.secret("הקישו את ארבע הספרות האחרונות של המספר המחייג, וסולמית");
+    if (code === null) throw new Nav("back");
+    if (!/^\d{4}$/.test(code)) {
+      d.say(G.invalid);
+      if (++malformed >= 3) throw new Nav("back");
+      continue;
+    }
+    const result = await verifyPhoneReset(prisma, { userId, code });
+    if (result === "ok") break;
+    if (result === "wrong") {
+      d.say("הקוד שגוי, נסו שוב");
+      continue;
+    }
+    const key = await d.menu(
+      result === "expired" || result === "none" ? "הקוד פג, לקוד חדש הקישו 1, לפנייה להנהלה הקישו 3" : "יותר מדי ניסיונות, לקוד חדש הקישו 1, לפנייה להנהלה הקישו 3",
+      ["1", "3"],
+    );
+    if (key === "3") return resetInquiry(line, userId);
+    return sendPhoneCode(line, userId);
+  }
+
+  // בין הבקשה לאימות החשבון יכול היה להיחסם או להשתנות
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { status: true, role: true, email: true } });
+  if (user.status === "BLOCKED" || user.role !== "CLIENT") {
+    d.say(G.forbidden);
+    return;
+  }
+  d.say("הקוד אומת, בחרו סיסמה חדשה");
+  const password = await choosePassword(line, user.email);
+  await savePassword(userId, password, "tzintuk_code");
+  d.say("הסיסמה הוחלפה, היא משמשת גם באתר. מטעמי בטיחות, שינוי פרטי זיהוי והחזרים כספיים יהיו זמינים בעוד 24 שעות");
+}
+
+/**
+ * חיוג חוזר אחרי צינתוק: יש תהליך איפוס פעיל, ומציעים להקיש את הקוד ישירות. כוכבית = המשך רגיל להקשת הסיסמה.
+ * מוצע רק למי שזוהה לפי המספר המחייג (כמו כל הקו), ולכן אינו חושף כלום למתקשר ממספר אחר.
+ */
+export async function offerPendingPhoneReset(line: Line, userId: string): Promise<void> {
+  if (!tzintukResetEnabled() || !(await hasPendingPhoneReset(prisma, userId))) return;
+  const { d } = line;
+  try {
+    const key = await d.menu("יש לכם איפוס סיסמה פעיל. להקשת הקוד שהתקבל בצינתוק הקישו 1, להתחלה מחדש הקישו 2, להמשך רגיל כוכבית", ["1", "2"]);
+    if (key === "1") await completePhoneReset(line, userId);
+    else await resetPassword(line, userId);
+  } catch (err) {
+    if (!(err instanceof Nav)) throw err;
+  }
+}
+
 /** איפוס סיסמה מתפריט העזרה (ב4). חשבון חסום: אין איפוס, כמו באתר */
 export async function resetPassword(line: Line, userId: string): Promise<void> {
   const { d } = line;
@@ -121,15 +202,25 @@ export async function resetPassword(line: Line, userId: string): Promise<void> {
     d.say(G.forbidden);
     return;
   }
-  const key = await d.menu("לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית", ["1", "2"]);
-  if (key === "2") return resetInquiry(line, userId);
+  for (;;) {
+    const key = await d.menu(
+      "לקבלת קוד בשיחת טלפון הקישו 1, לקבלת קוד בדואר האלקטרוני הרשום הקישו 2, לפנייה להנהלה הקישו 3, לחזרה כוכבית",
+      ["1", "2", "3"],
+    );
+    if (key === "3") return resetInquiry(line, userId);
+    if (key === "1") {
+      await sendPhoneCode(line, userId);
+      continue;
+    }
 
-  if (user.email) await send(userId, user.email, "RESET");
-  d.say("אם רשום דואר אלקטרוני בחשבון, נשלח אליו קוד");
-  if ((await enterCode(line, userId, user.email, "RESET")) === "management") return resetInquiry(line, userId);
-  const password = await choosePassword(line, user.email);
-  await savePassword(userId, password, "email_code");
-  d.say("הסיסמה הוחלפה, היא משמשת גם באתר");
+    if (user.email) await send(userId, user.email, "RESET");
+    d.say("אם רשום דואר אלקטרוני בחשבון, נשלח אליו קוד");
+    if ((await enterCode(line, userId, user.email, "RESET")) === "management") return resetInquiry(line, userId);
+    const password = await choosePassword(line, user.email);
+    await savePassword(userId, password, "email_code");
+    d.say("הסיסמה הוחלפה, היא משמשת גם באתר");
+    return;
+  }
 }
 
 /** הרשמה מהאתר שלא אומתה: קוד לדואר, ואז ממתין לאישור. לא נוצר ולא נמחק חשבון */

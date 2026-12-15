@@ -5,7 +5,7 @@ import { IVR_PIN_POLICY } from "@/lib/ivr-pin/policy";
 import { Nav } from "@/ivr/engine";
 import { linePayments, type Line, type Session } from "@/ivr/session";
 import { publicExtension } from "@/ivr/flows/public";
-import { replaceTemporaryPassword, resetPassword } from "@/ivr/flows/password";
+import { offerPendingPhoneReset, replaceTemporaryPassword, resetPassword } from "@/ivr/flows/password";
 
 const SCOPE = "IVR_LOGIN";
 const MAX_HELP_ENTRIES = 3;
@@ -30,6 +30,8 @@ async function help(line: Line, userId: string) {
 export async function login(line: Line, userId: string): Promise<Session | null> {
   const { d } = line;
   let silentHelp = 0;
+  // חיוג חוזר אחרי צינתוק: מציעים להקיש את הקוד לפני הקשת הסיסמה
+  await offerPendingPhoneReset(line, userId);
   for (;;) {
     const password = await d.secret("להתחברות הקישו סיסמה ובסיומה סולמית, לעזרה הקישו כוכבית");
     if (password === null) {
