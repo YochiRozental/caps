@@ -219,13 +219,12 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /שלום שרה/);
   });
 
-  test("איפוס בלי דואר מאומת: רק פנייה להנהלה, בלי אישור ביניים, והודעה אחרי שמירה", async () => {
+  test("איפוס: תפריט אחיד גם בלי דואר מאומת, פנייה להנהלה נשלחת בלי אישור ביניים", async () => {
     await prisma.user.update({ where: { id: userId }, data: { email: null, emailVerifiedAt: null } });
     await prisma.lineInquiry.deleteMany({});
     const call = await dial();
     await call.press("*", "4");
-    assert.match(call.reply, /^read=t-לפנייה להנהלה לאיפוס הסיסמה הקישו 2, לחזרה כוכבית=/, call.reply);
-    assert.ok(!call.reply.includes("קוד"), call.reply);
+    assert.match(call.reply, /^read=t-לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית=/, call.reply);
     await call.press("2");
     assert.match(call.reply, /אמרו את שמכם ומספר לחזרה, וסיימו בסולמית/);
     await call.press(REC);
@@ -236,14 +235,16 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.hangup();
   });
 
-  test("איפוס: דואר לא מאומת לא מקבל קוד", async () => {
-    await prisma.user.update({ where: { id: userId }, data: { email: "unverified@example.com", emailVerifiedAt: null } });
-    const sent = mails.length;
-    const call = await dial();
-    await call.press("*", "4");
-    assert.match(call.reply, /^read=t-לפנייה להנהלה לאיפוס הסיסמה הקישו 2/, call.reply);
-    assert.equal(mails.length, sent);
-    await call.hangup();
+  test("איפוס: בלי דואר מאומת (או דואר לא מאומת) אין שליחת קוד, וההשמעה זהה", async () => {
+    for (const data of [{ email: null }, { email: "unverified@example.com" }]) {
+      await prisma.user.update({ where: { id: userId }, data: { ...data, emailVerifiedAt: null } });
+      const sent = mails.length;
+      const call = await dial();
+      await call.press("*", "4", "1");
+      assert.match(call.reply, /^read=t-אם רשום דואר אלקטרוני בחשבון, נשלח אליו קוד\.t-הקישו את שש הספרות וסולמית=/, call.reply);
+      assert.equal(mails.length, sent);
+      await call.hangup();
+    }
     await prisma.user.update({ where: { id: userId }, data: { email: null, emailVerifiedAt: null } });
   });
 
