@@ -36,6 +36,9 @@ export function secureTransport(call: Call): boolean {
   return req?.method === "POST" && Object.keys(req.query ?? {}).length === 0;
 }
 
+/** חלון אחרי קלט שנשלח אוטומטית, שבו הקשה ריקה נחשבת סולמית מיותרת ולא שתיקה */
+const STRAY_TERMINATOR_MS = 4000;
+
 export class Dialog {
   private queue: (string | Msg)[] = [];
 
@@ -51,6 +54,8 @@ export class Dialog {
     this.queue.push(text);
     return this;
   }
+
+  private strayUntil = 0;
 
   private take(prompt: string): Msg[] {
     const all = [...this.queue, prompt].flatMap((item) => (typeof item === "string" ? renderText(item, this.recordings) : [item]));
@@ -139,15 +144,26 @@ export class Dialog {
    * שלב בתהליך שמנהל בעצמו את כוכבית ואפס (הרשמה): מחזיר את ההקשה כמו שהיא, כולל "*" ו-"0".
    * שתיקה חוזרת על השלב, ופעם שנייה מנתקת. secret = רק מגוף POST ולא נרשם בשום לוג
    */
-  async step(prompt: string, maxDigits: number, { secret = false } = {}): Promise<string> {
+  async step(prompt: string, maxDigits: number, { secret = false, autoSubmit = false } = {}): Promise<string> {
     let silent = 0;
+    let messages = this.take(prompt);
     for (;;) {
       if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-      const raw = await this.read(this.take(prompt), maxDigits);
+      const raw = await this.read(messages, maxDigits);
       if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-      if (raw) return raw;
+      // ימות שולחת מיד עם הספרה האחרונה. מי שמסיימת בסולמית בכל זאת: הסולמית מגיעה כהקשה ריקה לשלב הבא,
+      // תוך שניות ספורות. היא נבלעת, וההנחיה מושמעת שוב, בלי "לא התקבלה הקשה" ובלי להיחשב שתיקה
+      if (!raw && this.strayUntil > Date.now()) {
+        this.strayUntil = 0;
+        continue;
+      }
+      if (raw) {
+        this.strayUntil = autoSubmit && raw.length === maxDigits ? Date.now() + STRAY_TERMINATOR_MS : 0;
+        return raw;
+      }
       if (++silent >= 2) this.end(G.goodbye);
       this.say(G.noInput);
+      messages = this.take(prompt);
     }
   }
 

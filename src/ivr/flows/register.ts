@@ -127,7 +127,7 @@ async function collect(line: Line): Promise<Required<Form> | null> {
       }
       case "id": {
         // תשע ספרות: ימות שולחת עם הספרה התשיעית. כוכבית ואפס קצרים ומסתיימים בסולמית
-        key = await d.step("הקישו את מספר הזהות שלכם, תשע ספרות", 9);
+        key = await d.step("הקישו את מספר הזהות שלכם, תשע ספרות", 9, { autoSubmit: true });
         if (key.includes("*")) go(fixing === "id" ? "summary" : "last");
         else if (key === "0") break;
         else if (!/^\d{9}$/.test(key) || !isValidIsraeliId(key)) {
