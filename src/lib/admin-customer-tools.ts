@@ -17,13 +17,13 @@ const fail = (error: string) => ({ ok: false as const, error });
 const client = (id: string) =>
   prisma.user.findFirst({
     where: { id, role: "CLIENT" },
-    select: { id: true, firstName: true, lastName: true, phone: true, idNumber: true, email: true, signupPending: true },
+    select: { id: true, firstName: true, lastName: true, phone: true, idNumber: true, email: true, gender: true, signupPending: true },
   });
 
 export async function updateCustomerDetails(
   adminId: string,
   userId: string,
-  input: { firstName?: string; lastName?: string; phone?: string; idNumber?: string },
+  input: { firstName?: string; lastName?: string; phone?: string; idNumber?: string; gender?: "MALE" | "FEMALE" },
 ): Promise<ToolResult> {
   const user = await client(userId);
   if (!user) return fail("הלקוח לא נמצא");
@@ -37,6 +37,7 @@ export async function updateCustomerDetails(
     const value = key === "phone" ? normalizePhone(parsed.data) : key === "idNumber" ? normalizeIdNumber(parsed.data) : parsed.data;
     if (value !== user[key]) data[key] = value;
   }
+  if (input.gender && input.gender !== user.gender) data.gender = input.gender;
   if (!Object.keys(data).length) return fail("אין שינוי לשמור");
 
   const conflict = await findIdentityConflict({ phone: data.phone, idNumber: data.idNumber }, userId);
@@ -47,7 +48,8 @@ export async function updateCustomerDetails(
   await prisma.$transaction(async (tx) => {
     await tx.user.update({
       where: { id: userId },
-      data: { ...data, ...(first && last ? { name: `${first} ${last}` } : {}), sessionVersion: { increment: 1 } },
+      // שינוי מגדר בלבד אינו מנתק את הלקוח
+      data: { ...data, ...(first && last ? { name: `${first} ${last}` } : {}), ...(Object.keys(data).some((key) => key !== "gender") ? { sessionVersion: { increment: 1 } } : {}) },
     });
     await writeAudit(tx, { action: "CUSTOMER_DETAILS_CHANGED", adminId, userId, entityType: "User", entityId: userId, outcome: "ok", after: { fields: Object.keys(data) } });
   });

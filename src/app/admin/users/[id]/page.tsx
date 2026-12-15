@@ -5,7 +5,8 @@ import { requireAdmin } from "@/lib/require-admin";
 import { PageHeader } from "@/components/ui";
 import { UserCard } from "@/components/user-card";
 import { UserActions } from "./user-actions";
-import { CustomerTools } from "./customer-tools";
+import { UserDetails } from "./user-details";
+import { recordingsAvailable } from "@/lib/yemot-recording";
 import { getFinanceProvider } from "@/lib/finance/gate";
 import { NAME_PENDING } from "@/lib/name-pending";
 
@@ -25,7 +26,11 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
     },
   });
   if (!user) notFound();
-  const recordingsAvailable = !!process.env.YEMOT_API_TOKEN?.trim();
+  // הקלטות שם מההרשמה בטלפון, לפי השדה שהן שייכות אליו. בלי הקלטות אין אזור הקלטות
+  const recording = (detail: string) => {
+    const row = user.lineInquiries.find((item) => item.detail === detail && item.recordingPath);
+    return row?.recordingPath ? { id: row.id, path: row.recordingPath } : undefined;
+  };
 
   return (
     <div>
@@ -49,38 +54,28 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
       <UserCard
         showGender
         user={user}
+        details={
+          user.role === "CLIENT" ? (
+            <UserDetails
+              id={user.id}
+              signupPending={user.signupPending}
+              firstName={user.firstName}
+              lastName={user.lastName}
+              phone={user.phone}
+              idNumber={user.idNumber}
+              email={user.email}
+              gender={user.gender}
+              joined={new Intl.DateTimeFormat("he-IL", { dateStyle: "medium", timeZone: "Asia/Jerusalem" }).format(user.createdAt)}
+              firstNameRecording={recording("שם פרטי")}
+              lastNameRecording={recording("שם משפחה")}
+              recordingsAvailable={recordingsAvailable()}
+            />
+          ) : undefined
+        }
         // eslint-disable-next-line react-hooks/purity -- server component, rendered once per request
         now={Date.now()}
-        actions={<UserActions id={user.id} name={user.name} status={user.status} gender={user.gender} isSelf={user.id === session.user.id} namePending={user.name === NAME_PENDING} />}
+        actions={<UserActions id={user.id} name={user.name} status={user.status} gender={user.gender} isSelf={user.id === session.user.id} namePending={user.name === NAME_PENDING} role={user.role} />}
       />
-      {user.lineInquiries.length > 0 && (
-        <section className="card p-5 mt-6 flex flex-col gap-3">
-          <h2 className="font-bold text-stone-900">הקלטות השם מההרשמה בטלפון</h2>
-          {user.lineInquiries.map((recording) => (
-            <div key={recording.id} className="flex flex-col gap-1 text-sm">
-              <span>{recording.detail}</span>
-              {recordingsAvailable ? (
-                <audio controls preload="none" src={`/api/admin/inquiries/${recording.id}/recording`} />
-              ) : (
-                <span className="text-stone-500">
-                  להאזנה כאן חסר חיבור לימות המשיח. הקובץ בימות: <span dir="ltr">{recording.recordingPath}</span>
-                </span>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
-      {user.role === "CLIENT" && (
-        <CustomerTools
-          id={user.id}
-          signupPending={user.signupPending}
-          firstName={user.firstName}
-          lastName={user.lastName}
-          phone={user.phone}
-          idNumber={user.idNumber}
-          email={user.email}
-        />
-      )}
     </div>
   );
 }

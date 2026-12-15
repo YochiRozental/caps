@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminUser } from "@/lib/payments/flow";
+import { recordingsAvailable } from "@/lib/yemot-recording";
 
 /** פניות מהקו הטלפוני, למנהל בלבד. פתוחות תחילה */
 export async function GET() {
@@ -17,5 +18,5 @@ export async function GET() {
     take: 100,
     select: { id: true, name: true, phone: true, createdAt: true },
   });
-  return NextResponse.json({ inquiries, incomplete, recordingsAvailable: !!process.env.YEMOT_API_TOKEN?.trim() });
+  return NextResponse.json({ inquiries, incomplete, recordingsAvailable: recordingsAvailable() });
 }

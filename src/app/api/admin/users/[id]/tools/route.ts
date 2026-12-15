@@ -12,6 +12,7 @@ const schema = z.discriminatedUnion("action", [
     lastName: z.string().max(60).optional(),
     phone: z.string().max(20).optional(),
     idNumber: z.string().max(20).optional(),
+    gender: z.enum(["MALE", "FEMALE"]).optional(),
   }),
   z.object({ action: z.literal("temporaryPassword") }),
   z.object({ action: z.literal("emailCode"), email: z.string().max(120) }),
