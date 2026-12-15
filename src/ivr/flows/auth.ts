@@ -9,18 +9,23 @@ import { replaceTemporaryPassword, resetPassword } from "@/ivr/flows/password";
 
 const SCOPE = "IVR_LOGIN";
 const MAX_HELP_ENTRIES = 3;
+const ENTER_PASSWORD = "להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית";
+const WRONG_PASSWORD = "הסיסמה שגויה, נסו שוב, לעזרה הקישו כוכבית";
+const PASSWORD_RESET = "הסיסמה הוחלפה, להתחברות הקישו אותה וסולמית";
 
-/** תפריט העזרה. כוכבית חוזרת להקשת הסיסמה; המעבר כאן אינו מאפס את מונה הניסיונות (הוא במסד) */
-async function help(line: Line, userId: string) {
+/**
+ * תפריט העזרה. כוכבית חוזרת להקשת הסיסמה; המעבר כאן אינו מאפס את מונה הניסיונות (הוא במסד).
+ * מחזיר true רק אם הסיסמה הוחלפה כאן, כדי שההנחיה הבאה תהיה "הסיסמה הוחלפה, להתחברות הקישו אותה"
+ */
+async function help(line: Line, userId: string): Promise<boolean> {
   const { d } = line;
   for (;;) {
     try {
-      const key = await d.menu("לאיפוס סיסמה הקישו 4, להסבר על המערכת 7, למחירונים 8, לשירות לקוחות 9, לחזרה להקשת הסיסמה כוכבית", ["4", "7", "8", "9"]);
-      if (key === "4") await resetPassword(line, userId);
-      else await publicExtension(line, key);
-      if (key === "4") return;
+      const key = await d.menu("לאיפוס סיסמה הקישו 4, להסבר הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9, לחזרה הקישו כוכבית", ["4", "7", "8", "9"]);
+      if (key === "4") return await resetPassword(line, userId);
+      await publicExtension(line, key);
     } catch (err) {
-      if (err instanceof Nav) return;
+      if (err instanceof Nav) return false;
       throw err;
     }
   }
@@ -30,28 +35,45 @@ async function help(line: Line, userId: string) {
 export async function login(line: Line, userId: string): Promise<Session | null> {
   const { d } = line;
   let silentHelp = 0;
+  let silences = 0;
+  let prompt = ENTER_PASSWORD;
   for (;;) {
-    const password = await d.secret("להתחברות הקישו סיסמה ובסיומה סולמית, לעזרה הקישו כוכבית");
-    if (password === null) {
+    const answer = await d.secretOrSignal(prompt);
+    prompt = ENTER_PASSWORD;
+    if (answer === "silence") {
+      // שתיקה: ההנחיה חוזרת פעם אחת, ורק שתיקה שנייה ברצף עוברת לעזרה
+      if (++silences < 2) continue;
+      silences = 0;
       if (++silentHelp >= MAX_HELP_ENTRIES) d.end("לא התקבלה סיסמה, להתראות");
-      await help(line, userId);
+      if (await help(line, userId)) prompt = PASSWORD_RESET;
       continue;
     }
+    silences = 0;
+    if (answer === "help") {
+      if (await help(line, userId)) prompt = PASSWORD_RESET;
+      continue;
+    }
+    const password = answer.value;
 
     const retry = await globalRetryAfter(prisma);
     const reservation = retry ? null : await reserveAttempt(prisma, { scope: SCOPE, subject: userId, policy: IVR_PIN_POLICY.verify });
     if (!reservation?.allowed) {
       const seconds = reservation ? reservation.retryAfterSeconds : retry!;
       d.say(`בוצעו יותר מדי ניסיונות, אפשר לנסות שוב בעוד ${Math.ceil(seconds / 60)} דקות`);
-      await help(line, userId);
+      if (await help(line, userId)) prompt = PASSWORD_RESET;
       continue;
     }
 
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       await recordGlobalFailure(prisma, IVR_PIN_POLICY.global);
-      d.say(reservation.attemptsLeft ? `הסיסמה שגויה, נותרו ${reservation.attemptsLeft} ניסיונות` : "הסיסמה שגויה");
-      await help(line, userId);
+      if (reservation.attemptsLeft) {
+        // חזרה ישירה להקשת הסיסמה. המגבלה נשארת במסד, ובכישלון האחרון נשמעת העזרה כי אי אפשר לנסות שוב
+        prompt = WRONG_PASSWORD;
+        continue;
+      }
+      d.say("הסיסמה שגויה");
+      if (await help(line, userId)) prompt = PASSWORD_RESET;
       continue;
     }
     await recordSuccess(prisma, SCOPE, userId);

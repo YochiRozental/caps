@@ -17,25 +17,33 @@ const userIdOf = (line: Line) => (line as Partial<Session>).userId;
  */
 export async function recordInquiry(
   line: Line,
-  input: { kind: InquiryKind; prompt: string; callbackPhone?: string; detail?: string; userId?: string },
+  input: { kind: InquiryKind; prompt: string; callbackPhone?: string; detail?: string; userId?: string; confirm?: boolean },
 ) {
   const { d } = line;
   if (await inquiryLimitReached(line.phone)) {
     d.say("הגעתם למגבלת הפניות, נסו מאוחר יותר");
     return null;
   }
-  for (;;) {
+  // confirm=false: הקלטה תקינה נשלחת מיד, בלי תפריט אישור. בלי הקלטה: עד שלושה ניסיונות ואז חוזרים
+  for (let tries = 1; ; tries++) {
     const reference = newReference();
     const recordingPath = await d.record(`${input.prompt}, וסיימו בסולמית`, RECORDINGS_PATH, reference);
     if (!recordingPath) d.say("לא נקלטה הקלטה");
-    const key = await d.menu(
-      recordingPath ? "לשליחה 1, להקלטה מחדש 2, לביטול 3" : "להקלטה מחדש 2, לביטול 3",
-      recordingPath ? ["1", "2", "3"] : ["2", "3"],
-    );
-    if (key === "2") continue;
-    if (key === "3") {
-      d.say("הפעולה בוטלה, לא בוצע שינוי");
-      return null;
+    if (input.confirm === false) {
+      if (!recordingPath) {
+        if (tries >= 3) return null;
+        continue;
+      }
+    } else {
+      const key = await d.menu(
+        recordingPath ? "לשליחה 1, להקלטה מחדש 2, לביטול 3" : "להקלטה מחדש 2, לביטול 3",
+        recordingPath ? ["1", "2", "3"] : ["2", "3"],
+      );
+      if (key === "2") continue;
+      if (key === "3") {
+        d.say("הפעולה בוטלה, לא בוצע שינוי");
+        return null;
+      }
     }
     try {
       return await createInquiry({

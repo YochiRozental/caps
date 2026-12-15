@@ -167,16 +167,84 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /להרשמה הקישו 1/);
   });
 
-  test("סיסמה שגויה נספרת, ועזרה חוזרת לסיסמה", async () => {
+  test("פתיחה: ההנחיה הממותגת, ובסיסמה נכונה: שלום והתפריט באותה השמעה", async () => {
     const call = await dial();
-    assert.match(call.reply, /להתחברות הקישו סיסמה/);
+    assert.match(call.reply, /ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה/);
+    assert.match(call.reply, /להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית/);
+    assert.ok(!call.reply.includes("ובסיומה"), call.reply);
+    await call.press(PASSWORD);
+    assert.match(call.reply, /^read=t-שלום שרה[^=]*להזמנת קליניקה 1/, call.reply);
+  });
+
+  test("סיסמה שגויה: חזרה ישירה להקשת הסיסמה, בלי תפריט עזרה, והמגבלה נשמרת", async () => {
+    await prisma.pinThrottle.deleteMany({ where: { scope: "IVR_LOGIN" } });
+    const call = await dial();
     assert.ok(!call.reply.includes("שרה"), "אין שם לפני אימות");
     await call.press("111222");
-    assert.match(call.reply, /הסיסמה שגויה, נותרו 4 ניסיונות/);
+    assert.match(call.reply, /^read=t-הסיסמה שגויה, נסו שוב, לעזרה הקישו כוכבית=/, call.reply);
+    assert.ok(!call.reply.includes("לאיפוס סיסמה"), call.reply);
+    assert.ok(!call.reply.includes("נותרו"), call.reply);
+    await call.press("111223", "111224", "111225");
+    assert.match(call.reply, /^read=t-הסיסמה שגויה, נסו שוב/, call.reply);
+    // הכישלון החמישי: אי אפשר לנסות שוב, ולכן נשמעת העזרה
+    await call.press("111226");
+    assert.match(call.reply, /הסיסמה שגויה/);
+    assert.match(call.reply, /לאיפוס סיסמה הקישו 4, להסבר הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9, לחזרה הקישו כוכבית/, call.reply);
     await call.press("*");
     await call.press(PASSWORD);
+    assert.match(call.reply, /בוצעו יותר מדי ניסיונות/);
+    await call.hangup();
+    await prisma.pinThrottle.deleteMany({ where: { scope: "IVR_LOGIN" } });
+  });
+
+  test("כוכבית פותחת עזרה, וכוכבית בעזרה חוזרת להנחיית ההתחברות", async () => {
+    const call = await dial();
+    await call.press("*");
+    assert.match(call.reply, /לאיפוס סיסמה הקישו 4, להסבר הקישו 7/);
+    await call.press("*");
+    assert.match(call.reply, /^read=t-להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית=/, call.reply);
+    await call.press(PASSWORD);
     assert.match(call.reply, /שלום שרה/);
-    assert.match(call.reply, /להזמנת קליניקה 1/);
+  });
+
+  test("שתיקה בהקשת הסיסמה: ההנחיה חוזרת פעם אחת, ורק אז תפריט העזרה", async () => {
+    const call = await dial();
+    await call.press("NONE");
+    assert.match(call.reply, /^read=t-להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית=/, call.reply);
+    assert.ok(!call.reply.includes("לא התקבלה הקשה"), call.reply);
+    await call.press("NONE");
+    assert.match(call.reply, /לאיפוס סיסמה הקישו 4/);
+    await call.press("*");
+    await call.press("NONE", PASSWORD);
+    assert.match(call.reply, /שלום שרה/);
+  });
+
+  test("איפוס בלי דואר מאומת: רק פנייה להנהלה, בלי אישור ביניים, והודעה אחרי שמירה", async () => {
+    await prisma.user.update({ where: { id: userId }, data: { email: null, emailVerifiedAt: null } });
+    await prisma.lineInquiry.deleteMany({});
+    const call = await dial();
+    await call.press("*", "4");
+    assert.match(call.reply, /^read=t-לפנייה להנהלה לאיפוס הסיסמה הקישו 2, לחזרה כוכבית=/, call.reply);
+    assert.ok(!call.reply.includes("קוד"), call.reply);
+    await call.press("2");
+    assert.match(call.reply, /אמרו את שמכם ומספר לחזרה, וסיימו בסולמית/);
+    await call.press(REC);
+    assert.match(call.reply, /הפנייה נרשמה, ניצור קשר לאחר אימות/, call.reply);
+    assert.ok(!call.reply.includes("לשליחה 1"), call.reply);
+    assert.match(call.reply, /להתחברות הקישו סיסמה וסולמית/);
+    assert.equal((await prisma.lineInquiry.findFirstOrThrow()).kind, "PASSWORD_RESET");
+    await call.hangup();
+  });
+
+  test("איפוס: דואר לא מאומת לא מקבל קוד", async () => {
+    await prisma.user.update({ where: { id: userId }, data: { email: "unverified@example.com", emailVerifiedAt: null } });
+    const sent = mails.length;
+    const call = await dial();
+    await call.press("*", "4");
+    assert.match(call.reply, /^read=t-לפנייה להנהלה לאיפוס הסיסמה הקישו 2/, call.reply);
+    assert.equal(mails.length, sent);
+    await call.hangup();
+    await prisma.user.update({ where: { id: userId }, data: { email: null, emailVerifiedAt: null } });
   });
 
   test("סיסמה לא נקלטת ב-GET", async () => {
@@ -611,7 +679,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.press(code, "111111");
     assert.match(call.reply, /פשוטה מדי/);
     await call.press("918273", "918273");
-    assert.match(call.reply, /הסיסמה הוחלפה/);
+    assert.match(call.reply, /^read=t-הסיסמה הוחלפה, להתחברות הקישו אותה וסולמית=/, call.reply);
     await call.press("918273");
     assert.match(call.reply, /להזמנת קליניקה 1/);
     const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });

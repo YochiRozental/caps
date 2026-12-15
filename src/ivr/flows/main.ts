@@ -62,7 +62,7 @@ export function isLibraryExit(err: unknown) {
 export async function mainMenu(s: Session) {
   await releaseLeftovers(s);
   const user = await currentUser(s);
-  if (user.status === "PENDING") s.d.say("החשבון שלכם ממתין לאישור, תגובה עד 24 שעות");
+  if (user.status === "PENDING") s.d.say("החשבון שלכם ממתין לאישור");
   if (user.status === "BLOCKED") s.d.say("החשבון שלכם חסום, לבירור פנו לשירות בשלוחה 9");
 
   for (;;) {

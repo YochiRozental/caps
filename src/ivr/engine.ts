@@ -140,6 +140,15 @@ export class Dialog {
     return !raw || raw.includes("*") ? null : raw;
   }
 
+  /** הקשת סיסמה בכניסה: מבדיל בין כוכבית (בקשת עזרה) לבין שתיקה או הקשה ריקה. לא נרשם בשום לוג */
+  async secretOrSignal(prompt: string): Promise<{ value: string } | "help" | "silence"> {
+    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
+    const raw = await this.read(this.take(prompt), 128);
+    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
+    if (!raw) return "silence";
+    return raw.includes("*") ? "help" : { value: raw };
+  }
+
   /**
    * שלב בתהליך שמנהל בעצמו את כוכבית ואפס (הרשמה): מחזיר את ההקשה כמו שהיא, כולל "*" ו-"0".
    * שתיקה חוזרת על השלב, ופעם שנייה מנתקת. secret = רק מגוף POST ולא נרשם בשום לוג
