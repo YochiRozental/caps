@@ -42,8 +42,6 @@
  *  stone  = חומים חמים לטקסט (500 = חום רך, 800–900 = חום עמוק)
  */
 @theme {
-  /* צבע הקיר בתמונת ה-hero — משמש גם כרקע מאחורי הכיתוב */
-  --color-hero-wall: #f4d7c1;
   --color-brand-50: #f3f5ec;
   --color-brand-100: #e4e9d6;
   --color-brand-200: #c7d0ad;
