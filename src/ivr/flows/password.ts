@@ -108,28 +108,42 @@ async function enterCode(line: Line, userId: string, email: string | null, purpo
   }
 }
 
+/** הקלטה תקינה נשלחת מיד, בלי תפריט אישור; ההודעה רק אחרי שמירה מוצלחת */
 async function resetInquiry(line: Line, userId: string) {
-  const inquiry = await recordInquiry(line, { kind: "PASSWORD_RESET", userId, prompt: "אמרו את שמכם ומספר לחזרה" });
+  const inquiry = await recordInquiry(line, { kind: "PASSWORD_RESET", userId, prompt: "אמרו את שמכם ומספר לחזרה", confirm: false });
   if (inquiry) line.d.say("הפנייה נרשמה, ניצור קשר לאחר אימות");
 }
 
-/** איפוס סיסמה מתפריט העזרה (ב4). חשבון חסום: אין איפוס, כמו באתר */
-export async function resetPassword(line: Line, userId: string): Promise<void> {
+/**
+ * איפוס סיסמה מתפריט העזרה (ב4). חשבון חסום: אין איפוס, כמו באתר. קוד נשלח רק לדואר מאומת;
+ * בלי דואר מאומת לא מוצעת אפשרות שאינה יכולה לעבוד, אלא פנייה להנהלה לאימות זהות.
+ * מחזיר true רק אם הסיסמה הוחלפה (ההנחיה הבאה היא "הסיסמה הוחלפה, להתחברות הקישו אותה")
+ */
+export async function resetPassword(line: Line, userId: string): Promise<boolean> {
   const { d } = line;
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { status: true, email: true } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { status: true, email: true, emailVerifiedAt: true } });
   if (user.status === "BLOCKED") {
     d.say(G.forbidden);
-    return;
+    return false;
   }
-  const key = await d.menu("לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית", ["1", "2"]);
-  if (key === "2") return resetInquiry(line, userId);
+  const email = user.email && user.emailVerifiedAt ? user.email : null;
+  const key = email
+    ? await d.menu("לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית", ["1", "2"])
+    : await d.menu("לפנייה להנהלה לאיפוס הסיסמה הקישו 2, לחזרה כוכבית", ["2"]);
+  if (key === "2" || !email) {
+    await resetInquiry(line, userId);
+    return false;
+  }
 
-  if (user.email) await send(userId, user.email, "RESET");
+  await send(userId, email, "RESET");
   d.say("אם רשום דואר אלקטרוני בחשבון, נשלח אליו קוד");
-  if ((await enterCode(line, userId, user.email, "RESET")) === "management") return resetInquiry(line, userId);
-  const password = await choosePassword(line, user.email);
+  if ((await enterCode(line, userId, email, "RESET")) === "management") {
+    await resetInquiry(line, userId);
+    return false;
+  }
+  const password = await choosePassword(line, email);
   await savePassword(userId, password, "email_code");
-  d.say("הסיסמה הוחלפה, היא משמשת גם באתר");
+  return true;
 }
 
 /** הרשמה מהאתר שלא אומתה: קוד לדואר, ואז ממתין לאישור. לא נוצר ולא נמחק חשבון */
