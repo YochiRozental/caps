@@ -70,7 +70,9 @@ export type SetPinResult =
   | { status: "INVALID_PASSWORD"; attemptsLeft: number }
   | { status: "BLOCKED"; retryAfterSeconds: number }
   /** חשבון שאינו רשאי (לא קיים, או שעדיין חייב להחליף סיסמה זמנית) */
-  | { status: "NOT_ALLOWED" };
+  | { status: "NOT_ALLOWED" }
+  /** צינון של 24 שעות אחרי איפוס סיסמה בטלפון */
+  | { status: "COOLING_OFF" };
 
 /**
  * קובע או מחליף את הקוד הטלפוני של משתמש מחובר. מחייב אימות מחדש בסיסמת האתר (לא מסתפק בקיום Session), הקלדה כפולה,
@@ -83,9 +85,11 @@ export async function setIvrPin(
 
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { passwordHash: true, mustChangePassword: true, ivrPinHash: true },
+    select: { passwordHash: true, mustChangePassword: true, ivrPinHash: true, coolingOffUntil: true },
   });
   if (!user || user.mustChangePassword) return { status: "NOT_ALLOWED" };
+  // צינון אחרי איפוס סיסמה בטלפון: הקוד הטלפוני מאשר פעולות כספיות, ולכן אינו משתנה
+  if (user.coolingOffUntil && user.coolingOffUntil.getTime() > now.getTime()) return { status: "COOLING_OFF" };
 
   if (!isValidPinFormat(pin) || !isValidPinFormat(pinConfirm)) return { status: "INVALID_PIN" };
   if (pin !== pinConfirm) return { status: "PIN_MISMATCH" };

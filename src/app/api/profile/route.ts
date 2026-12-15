@@ -10,6 +10,7 @@ import {
   normalizePhone,
   profileFieldSchemas as fields,
 } from "@/lib/profile";
+import { COOLING_OFF_MESSAGE, isCoolingOff } from "@/lib/phone-reset";
 import { notifyNewUserPending } from "@/lib/new-user-alert";
 import { ensureCurrentLegalVersions, LEGAL_ACCEPTANCE_ERROR, recordRegistrationAcceptance, registrationAcceptanceRequired } from "@/lib/legal";
 
@@ -55,6 +56,16 @@ export async function PUT(request: Request) {
 
   const normalizedPhone = normalizePhone(phone);
   const normalizedId = normalizeIdNumber(idNumber);
+
+  // צינון אחרי איפוס סיסמה בטלפון: אין שינוי פרטי זיהוי. שמירה חוזרת של אותם פרטים מותרת
+  if (isCoolingOff(user)) {
+    const same =
+      (last9Digits(normalizedPhone) ?? normalizedPhone) === (last9Digits(user.phone ?? "") ?? user.phone) &&
+      normalizedId === user.idNumber &&
+      firstName.trim() === (user.firstName ?? "").trim() &&
+      lastName.trim() === (user.lastName ?? "").trim();
+    if (!same) return NextResponse.json({ error: COOLING_OFF_MESSAGE, code: "COOLING_OFF" }, { status: 403 });
+  }
 
   const conflict = await findIdentityConflict({ phone: normalizedPhone, idNumber: normalizedId }, user.id, { ignorePending: true });
   if (conflict) {

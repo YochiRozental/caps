@@ -87,7 +87,6 @@
 | `010.wav` | `account.wrongCode` | הקוד שגוי, נסו שוב |
 | `011.wav` | `account.resetInquiryPrompt` | אמרו את שמכם ומספר לחזרה |
 | `012.wav` | `account.resetInquirySaved` | הפנייה נרשמה, ניצור קשר לאחר אימות |
-| `013.wav` | `account.resetMenu` | לקבלת קוד לדואר האלקטרוני הרשום הקישו 1, לפנייה להנהלה 2, לחזרה כוכבית |
 | `014.wav` | `account.codeSent` | אם רשום דואר אלקטרוני בחשבון, נשלח אליו קוד |
 | `015.wav` | `account.completeSignup` | ההרשמה שלכם לא הושלמה, לשליחת קוד לדואר האלקטרוני הרשום 1, לשירות 9 |
 | `016.wav` | `account.codeUnavailable` | לא ניתן לשלוח קוד כרגע, נסו מאוחר יותר |

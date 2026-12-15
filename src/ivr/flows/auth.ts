@@ -5,7 +5,7 @@ import { IVR_PIN_POLICY } from "@/lib/ivr-pin/policy";
 import { Nav } from "@/ivr/engine";
 import { linePayments, type Line, type Session } from "@/ivr/session";
 import { publicExtension } from "@/ivr/flows/public";
-import { replaceTemporaryPassword, resetPassword } from "@/ivr/flows/password";
+import { offerPendingPhoneReset, replaceTemporaryPassword, resetPassword } from "@/ivr/flows/password";
 
 const SCOPE = "IVR_LOGIN";
 const MAX_HELP_ENTRIES = 3;
@@ -37,6 +37,8 @@ export async function login(line: Line, userId: string): Promise<Session | null>
   let silentHelp = 0;
   let silences = 0;
   let prompt = ENTER_PASSWORD;
+  // חיוג חוזר אחרי צינתוק: מציעים להקיש את הקוד לפני הקשת הסיסמה
+  if (await offerPendingPhoneReset(line, userId)) prompt = PASSWORD_RESET;
   for (;;) {
     const answer = await d.secretOrSignal(prompt);
     prompt = ENTER_PASSWORD;
