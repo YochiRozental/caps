@@ -33,9 +33,25 @@ test("שליחת צינתוק: המפתח והמספר בגוף POST ולא בכ
   assert.equal(body.get("phones"), "0501110011");
   assert.equal(body.get("callerId"), "RAND");
 
-  assert.deepEqual(await sendVerifyTzintuk("0501110011", ENV, reply(200, { responseStatus: "OK" })), { ok: false, reason: "no_code" });
-  assert.deepEqual(await sendVerifyTzintuk("0501110011", ENV, reply(200, { responseStatus: "ERROR", verifyCode: "1234" })), { ok: false, reason: "rejected" });
-  assert.deepEqual(await sendVerifyTzintuk("0501110011", ENV, reply(500, {})), { ok: false, reason: "rejected" });
+  const fail = async (status: number, payload: unknown) => {
+    const result = await sendVerifyTzintuk("0501110011", ENV, reply(status, payload));
+    assert.ok(!result.ok);
+    return result;
+  };
+  assert.equal((await fail(200, { responseStatus: "OK" })).reason, "no_code");
+  assert.equal((await fail(200, { responseStatus: "ERROR", verifyCode: "1234" })).reason, "rejected");
+  assert.equal((await fail(500, {})).reason, "rejected");
+
+  // פרטי הדחייה ללוג: קוד השגיאה של ימות נשאר; המפתח, המספר, קוד האימות ומחרוזות דמויות מפתח לא
+  const { detail } = await fail(200, {
+    responseStatus: "ERROR",
+    messageCode: 120,
+    message: "callerId not allowed for k-secret-key to 050-111-0011 (0501110011) code 7391 session AbCdEf0123456789xyz",
+    verifyCode: "7391",
+  });
+  assert.match(detail!, /^http=200 status=ERROR code=120 message="callerId not allowed for \*\*\* to # /);
+  for (const secret of ["k-secret-key", "0501110011", "050-111", "7391", "AbCdEf0123456789xyz"]) assert.ok(!detail!.includes(secret), detail);
+  assert.match(detail!, /fields=responseStatus,messageCode,message,verifyCode$/);
   const boom = (async () => { throw new Error("connect ECONNREFUSED k-secret-key"); }) as unknown as typeof fetch;
   assert.deepEqual(await sendVerifyTzintuk("0501110011", ENV, boom), { ok: false, reason: "network" });
 });

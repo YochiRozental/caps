@@ -72,7 +72,7 @@ export async function requestPhoneReset(
 
   const sent = await send(phone);
   if (!sent.ok) {
-    console.error(`[phone-reset] tzintuk send failed reason=${sent.reason}`);
+    console.error(`[phone-reset] tzintuk send failed reason=${sent.reason}${sent.detail ? ` ${sent.detail}` : ""}`);
     return { outcome: "failed" };
   }
 
