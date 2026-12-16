@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailyCap, isCoolingOff, coolingOffEnd, PHONE_RESET } from "@/lib/phone-reset";
+import { dailyCap, PHONE_RESET } from "@/lib/phone-reset";
 import { extractVerifyCode, sendVerifyTzintuk, tzintukResetEnabled } from "@/lib/yemot-tzintuk";
 
 const ENV = { PHONE_RESET_TZINTUK_ENABLED: "true", YEMOT_TZINTUK_API_KEY: "k-secret-key", PHONE_RESET_PEPPER: "p".repeat(32) };
@@ -64,13 +64,4 @@ test("תקרה כללית יומית: ערך לא תקין חוזר לברירת
   assert.equal(dailyCap({}), PHONE_RESET.defaultDailyCap);
   assert.equal(dailyCap({ PHONE_RESET_TZINTUK_DAILY_CAP: "40" }), 40);
   for (const bad of ["0", "-3", "abc", "1.5", "100000"]) assert.equal(dailyCap({ PHONE_RESET_TZINTUK_DAILY_CAP: bad }), PHONE_RESET.defaultDailyCap);
-});
-
-test("צינון: 24 שעות מהאיפוס, ובלי ערך אין צינון", () => {
-  const now = new Date("2026-12-15T10:00:00Z");
-  assert.equal(coolingOffEnd(now).toISOString(), "2026-12-16T10:00:00.000Z");
-  assert.equal(isCoolingOff({ coolingOffUntil: coolingOffEnd(now) }, now), true);
-  assert.equal(isCoolingOff({ coolingOffUntil: coolingOffEnd(now) }, new Date("2026-12-16T10:00:00Z")), false);
-  assert.equal(isCoolingOff({ coolingOffUntil: null }, now), false);
-  assert.equal(isCoolingOff({}, now), false);
 });

@@ -712,7 +712,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     tzCalls.length = 0;
   };
 
-  test("איפוס בצינתוק: שליחה למספר הרשום, חיוג חוזר, קוד שגוי ונכון, החלפת סיסמה וצינון", async () => {
+  test("איפוס בצינתוק: שליחה למספר הרשום, חיוג חוזר, קוד שגוי ונכון, והחלפת סיסמה", async () => {
     await clearTz();
     tzCode = "0482";
     const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
@@ -747,8 +747,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
     const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     assert.equal(after.sessionVersion, before.sessionVersion + 1);
-    const hours = (after.coolingOffUntil!.getTime() - Date.now()) / 3_600_000;
-    assert.ok(hours > 23.9 && hours <= 24, String(hours));
+    // אין צינון: כמו אחרי איפוס במייל
+    assert.equal(after.coolingOffUntil, null);
+    assert.ok(!again.reply.includes("24 שעות"), again.reply);
     assert.ok((await prisma.phoneResetCode.findFirstOrThrow({ where: { userId } })).usedAt);
     assert.equal(await prisma.auditLog.count({ where: { userId, action: "PASSWORD_RESET_TZINTUK_SENT" } }), 1);
 
@@ -773,7 +774,6 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.press(PASSWORD, PASSWORD);
     assert.match(call.reply, /הסיסמה הוחלפה/);
     assert.equal(tzCalls.length, 1);
-    await prisma.user.update({ where: { id: userId }, data: { coolingOffUntil: null } });
   });
 
   test("איפוס בצינתוק: שלושה קודים שגויים מבטלים את הקוד, וקוד חדש מבטל את הקודם", async () => {
@@ -852,8 +852,6 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.deepEqual(await requestPhoneReset(prisma, { userId, send: ok, env: cap }), { outcome: "limited" });
     assert.equal(sent.length, 1);
     await clearTz();
-    // הצינון נגמר: לא משפיע על שאר הבדיקות (ביטולים בהחזר כספי)
-    await prisma.user.update({ where: { id: userId }, data: { coolingOffUntil: null } });
   });
 
   test("סיסמה זמנית מהניהול: ספרות בלבד, וחובה להחליף בקו", async () => {

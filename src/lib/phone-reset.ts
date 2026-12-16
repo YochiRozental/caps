@@ -1,7 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { consumeWindowedQuota, releaseWindowedQuota } from "@/lib/db-rate-limit";
-import { prisma } from "@/lib/prisma";
 import { normalizeCallerPhone } from "@/ivr/identify";
 import { phoneResetPepper, sendVerifyTzintuk, type TzintukResult } from "@/lib/yemot-tzintuk";
 
@@ -14,7 +13,6 @@ export const PHONE_RESET = {
   ttlMs: 5 * 60_000,
   maxAttempts: 3,
   minGapMs: 60_000,
-  coolingOffMs: 24 * 60 * 60_000,
   perUserHour: { max: 3, windowMs: 60 * 60_000 },
   perUserDay: { max: 5, windowMs: 24 * 60 * 60_000 },
   perCallerHour: { max: 5, windowMs: 60 * 60_000 },
@@ -163,23 +161,7 @@ export async function verifyPhoneReset(db: PrismaClient, params: { userId: strin
   return "wrong";
 }
 
-// ───────────────────────────── צינון אחרי איפוס ─────────────────────────────
-
-export const COOLING_OFF_MESSAGE = "בעקבות איפוס הסיסמה בטלפון, שינוי פרטי זיהוי והחזרים כספיים אינם זמינים למשך 24 שעות. לפנייה לשירות לקוחות.";
-
-export function isCoolingOff(user: { coolingOffUntil?: Date | null }, now: Date = new Date()): boolean {
-  return !!user.coolingOffUntil && user.coolingOffUntil.getTime() > now.getTime();
-}
-
-export const coolingOffEnd = (now: Date = new Date()) => new Date(now.getTime() + PHONE_RESET.coolingOffMs);
-
 /** ניקוי שורות ישנות (קודים שפג תוקפם מזה זמן). לא משפיע על נכונות */
 export async function purgeOldPhoneResetCodes(db: PrismaClient, now: Date = new Date()) {
   await db.phoneResetCode.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 24 * 60 * 60_000) } } });
-}
-
-/** האם המשתמש בצינון כרגע (קריאה למסד). לשימוש במסלולי החזר כספי */
-export async function isCoolingOffUser(userId: string, now: Date = new Date(), db: PrismaClient = prisma): Promise<boolean> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { coolingOffUntil: true } });
-  return !!user && isCoolingOff(user, now);
 }

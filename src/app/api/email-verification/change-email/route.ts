@@ -8,7 +8,6 @@ import { verifyPassword } from "@/lib/password";
 import { normalizeEmail } from "@/lib/email-verification";
 import { sendVerificationCode } from "@/lib/email-verification-flow";
 import { isEmailConfigured } from "@/lib/email";
-import { COOLING_OFF_MESSAGE, isCoolingOff } from "@/lib/phone-reset";
 import { mustVerifyEmail } from "@/lib/email-verification-policy";
 
 const schema = z.object({
@@ -39,7 +38,6 @@ export async function POST(request: Request) {
     if (!user || !valid) await recordLoginFailure(prisma, email, ip);
     return generic;
   }
-  if (isCoolingOff(user)) return NextResponse.json({ error: COOLING_OFF_MESSAGE, code: "COOLING_OFF" }, { status: 403 });
   if (newEmail === email) return NextResponse.json({ ok: true, email: newEmail });
 
   // הכתובת החדשה תפוסה: מי שהוכיח את הסיסמה רשאי לדעת ("הכתובת כבר בשימוש"), בניגוד לבקשה אנונימית

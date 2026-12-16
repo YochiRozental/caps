@@ -4,7 +4,6 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { isIvrPinSetupEnabled } from "@/lib/ivr-pin/flag";
 import { setIvrPin } from "@/lib/ivr-pin/service";
-import { COOLING_OFF_MESSAGE } from "@/lib/phone-reset";
 import { isJsonRequest, isSameOriginRequest } from "@/lib/same-origin";
 
 /**
@@ -55,8 +54,6 @@ export async function POST(request: Request) {
           { error: "בוצעו יותר מדי ניסיונות. נסו שוב מאוחר יותר", retryAfterSeconds: result.retryAfterSeconds },
           { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } }
         );
-      case "COOLING_OFF":
-        return NextResponse.json({ error: COOLING_OFF_MESSAGE, code: "COOLING_OFF" }, { status: 403 });
       case "NOT_ALLOWED":
         return NextResponse.json({ error: "לא ניתן להגדיר קוד בחשבון זה כרגע" }, { status: 403 });
     }

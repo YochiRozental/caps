@@ -158,13 +158,3 @@ test("Staging ללא כתובת בדיקה מפורשת: השלמת הפרטים
   }
   assert.equal(calls.length, 0);
 });
-
-test("צינון אחרי איפוס סיסמה בטלפון: אין שינוי פרטי זיהוי, ושמירה חוזרת של אותם פרטים מותרת", async () => {
-  user = { ...user, status: "APPROVED", firstName: "דני", lastName: "לוי", phone: "0501110001", idNumber: "123456782", adultDeclaredAt: new Date(), coolingOffUntil: new Date(Date.now() + 3_600_000) };
-  assert.equal((await put({ ...BODY, phone: "0502220002" })).status, 403);
-  assert.equal((await put({ ...BODY, idNumber: "111111118" })).status, 403);
-  assert.equal(user.phone, "0501110001");
-  assert.equal((await put()).status, 200);
-  user = { ...user, coolingOffUntil: new Date(Date.now() - 1000) };
-  assert.equal((await put({ ...BODY, phone: "0502220002" })).status, 200);
-});

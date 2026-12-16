@@ -31,7 +31,6 @@ import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { waiveOpenDebtForAppointment } from "@/lib/payments/debts";
 import { AdminPricingError, computeAdminPrice, type AdminPriceResult, type AdminPricingInput } from "@/lib/payments/admin-pricing";
 import { writeAudit } from "@/lib/finance/audit";
-import { COOLING_OFF_MESSAGE, isCoolingOffUser } from "@/lib/phone-reset";
 
 export { PaymentFlowError } from "@/lib/payments/shared";
 export type { FlowErrorCode } from "@/lib/payments/shared";
@@ -929,12 +928,6 @@ export async function cancelBooking(params: {
   }
 
   const eligible = isAutoRefundEligible({ startTime: appt.startTime, now, adminException: isAdmin && adminException });
-
-  // צינון אחרי איפוס סיסמה בטלפון: אין החזר כספי אוטומטי. ביטול שמחזיר שעות (בלי כסף) ואי-החזר אינם מושפעים
-  if (!isAdmin && eligible && appt.status === "CONFIRMED" && (await isCoolingOffUser(appt.userId, now))) {
-    const paidWithMoney = await prisma.payment.count({ where: { appointmentId: appt.id, purpose: "BOOKING", status: "SUCCEEDED" } });
-    if (paidWithMoney > 0) throw new PaymentFlowError(COOLING_OFF_MESSAGE, "FORBIDDEN");
-  }
 
   const cancelled = await prisma.$transaction(async (tx) => {
     await lockRoomZone(tx, appt.room.key);

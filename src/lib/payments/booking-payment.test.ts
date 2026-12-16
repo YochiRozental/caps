@@ -561,22 +561,6 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     return { h, started };
   }
 
-  test("צינון אחרי איפוס סיסמה בטלפון: אין החזר כספי אוטומטי, והביטול עצמו נשאר אפשרי אחרי הצינון; מנהל פטור", async () => {
-    const { h, started } = await paidBooking(11);
-    const exactly24h = new Date(h.startTime.getTime() - 24 * 3600_000);
-    await prisma.user.update({ where: { id: userA }, data: { coolingOffUntil: new Date(exactly24h.getTime() + 3_600_000) } });
-    await assert.rejects(
-      () => svc.cancelBooking({ appointmentId: h.id, requester: { id: userA, role: "CLIENT" }, provider, now: exactly24h }),
-      (err: unknown) => err instanceof svc.PaymentFlowError && err.code === "FORBIDDEN",
-    );
-    assert.equal((await apptOf(h.id)).status, "CONFIRMED");
-    assert.equal(await prisma.refund.count({ where: { paymentId: started.paymentId } }), 0);
-    await prisma.user.update({ where: { id: userA }, data: { coolingOffUntil: new Date(exactly24h.getTime() - 1000) } });
-    const res = await svc.cancelBooking({ appointmentId: h.id, requester: { id: userA, role: "CLIENT" }, provider, now: exactly24h });
-    assert.equal(res.outcome, "REFUNDED");
-    await prisma.user.update({ where: { id: userA }, data: { coolingOffUntil: null } });
-  });
-
   test("ביטול 24 שעות ומעלה לפני ההתחלה מזכה בהחזר מלא (כולל בדיוק 24 שעות)", async () => {
     const { h, started } = await paidBooking(10);
     const exactly24h = new Date(h.startTime.getTime() - 24 * 3600_000);

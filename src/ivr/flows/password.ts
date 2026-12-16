@@ -8,7 +8,7 @@ import { sendPasswordChangedEmail } from "@/lib/notifications";
 import { sendVerificationCode } from "@/lib/email-verification-flow";
 import { allowVerifyAttempt, verifyCode, CODE_LENGTH, MAX_CODE_ATTEMPTS, type CodePurpose } from "@/lib/email-verification";
 import { notifyNewUserPending } from "@/lib/new-user-alert";
-import { coolingOffEnd, hasPendingPhoneReset, requestPhoneReset, verifyPhoneReset } from "@/lib/phone-reset";
+import { hasPendingPhoneReset, requestPhoneReset, verifyPhoneReset } from "@/lib/phone-reset";
 import { tzintukResetEnabled } from "@/lib/yemot-tzintuk";
 import { G, Nav } from "@/ivr/engine";
 import type { Line } from "@/ivr/session";
@@ -40,8 +40,7 @@ async function savePassword(userId: string, password: string, proof: "temporary"
   const user = await prisma.$transaction(async (tx) => {
     const updated = await tx.user.update({
       where: { id: userId },
-      // איפוס בצינתוק: צינון של 24 שעות לשינוי פרטי זיהוי ולהחזרים כספיים
-      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 }, ...(proof === "tzintuk_code" ? { coolingOffUntil: coolingOffEnd(now) } : {}) },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
       select: { email: true, name: true, emailVerifiedAt: true, sessionVersion: true },
     });
     if (proof === "email_code" && !updated.emailVerifiedAt) await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
@@ -200,7 +199,6 @@ async function completePhoneReset(line: Line, userId: string, prompt = ENTER_PHO
   d.say("הקוד אומת, בחרו סיסמה חדשה");
   const password = await choosePassword(line, user.email);
   await savePassword(userId, password, "tzintuk_code");
-  d.say("מטעמי בטיחות, שינוי פרטי זיהוי והחזרים כספיים יהיו זמינים בעוד 24 שעות");
   return true;
 }
 

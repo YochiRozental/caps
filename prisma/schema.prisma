@@ -93,7 +93,7 @@ model User {
   signupPending Boolean        @default(false)
   emailVerifications EmailVerification[]
   phoneResetCodes    PhoneResetCode[]
-  /// צינון אחרי איפוס סיסמה בצינתוק: עד המועד הזה אין שינוי פרטי זיהוי עצמי ואין החזר כספי אוטומטי. null = אין צינון
+  /// לא בשימוש: צינון אחרי איפוס בצינתוק בוטל. העמודה נשארת כדי לא להסיר עמודה מתחת לגרסה שרצה
   coolingOffUntil    DateTime?
   lineInquiries      LineInquiry[]
   role        Role          @default(CLIENT)
