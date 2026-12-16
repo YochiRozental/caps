@@ -1007,7 +1007,7 @@ model EmailVerification {
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   email     String
-  /// VERIFY = אימות כתובת. RESET = איפוס סיסמה בטלפון. קוד של מטרה אחת אינו תקף לאחרת
+  /// VERIFY = אימות כתובת. RESET = איפוס סיסמה בטלפון. GOOGLE_LINK = קישור חשבון Google. קוד של מטרה אחת אינו תקף לאחרת
   purpose   String    @default("VERIFY")
   codeHash  String
   attempts  Int       @default(0)

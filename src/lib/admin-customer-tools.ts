@@ -6,6 +6,7 @@ import { writeAudit } from "@/lib/finance/audit";
 import { findIdentityConflict, normalizeIdNumber, normalizePhone, profileFieldSchemas as fields } from "@/lib/profile";
 import { sendVerificationCode } from "@/lib/email-verification-flow";
 import { normalizeEmail, verifyCode } from "@/lib/email-verification";
+import { sendPhoneChangedEmail } from "@/lib/notifications";
 
 /**
  * כלי ההנהלה ללקוחות (אפיון §10), אחרי אימות זהות של הלקוח. ללקוחות בלבד: חשבון מנהל אינו נערך כאן.
@@ -17,13 +18,13 @@ const fail = (error: string) => ({ ok: false as const, error });
 const client = (id: string) =>
   prisma.user.findFirst({
     where: { id, role: "CLIENT" },
-    select: { id: true, firstName: true, lastName: true, phone: true, idNumber: true, email: true, gender: true, signupPending: true },
+    select: { id: true, firstName: true, lastName: true, phone: true, idNumber: true, email: true, emailVerifiedAt: true, name: true, gender: true, signupPending: true },
   });
 
 export async function updateCustomerDetails(
   adminId: string,
   userId: string,
-  input: { firstName?: string; lastName?: string; phone?: string; idNumber?: string; gender?: "MALE" | "FEMALE" },
+  input: { firstName?: string; lastName?: string; phone?: string; idNumber?: string; gender?: "MALE" | "FEMALE"; verification?: string },
 ): Promise<ToolResult> {
   const user = await client(userId);
   if (!user) return fail("הלקוח לא נמצא");
@@ -42,6 +43,8 @@ export async function updateCustomerDetails(
 
   const conflict = await findIdentityConflict({ phone: data.phone, idNumber: data.idNumber }, userId);
   if (conflict) return fail(conflict);
+  const verification = input.verification?.trim() ?? "";
+  if ((data.phone || data.idNumber) && verification.length < 3) return fail("לשינוי טלפון או מספר זהות יש לאמת את הלקוח ולרשום כיצד אומת");
   const first = data.firstName ?? user.firstName;
   const last = data.lastName ?? user.lastName;
 
@@ -51,8 +54,23 @@ export async function updateCustomerDetails(
       // שינוי מגדר בלבד אינו מנתק את הלקוח
       data: { ...data, ...(first && last ? { name: `${first} ${last}` } : {}), ...(Object.keys(data).some((key) => key !== "gender") ? { sessionVersion: { increment: 1 } } : {}) },
     });
-    await writeAudit(tx, { action: "CUSTOMER_DETAILS_CHANGED", adminId, userId, entityType: "User", entityId: userId, outcome: "ok", after: { fields: Object.keys(data) } });
+    // טלפון חדש: קודי איפוס וקישורי איפוס פתוחים מתבטלים (ה-sessions כבר בוטלו בעדכון למעלה)
+    if (data.phone) {
+      const now = new Date();
+      await tx.phoneResetCode.updateMany({ where: { userId, usedAt: null, invalidatedAt: null }, data: { invalidatedAt: now } });
+      await tx.emailVerification.updateMany({ where: { userId, purpose: "RESET", usedAt: null, invalidatedAt: null }, data: { invalidatedAt: now } });
+      await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
+    }
+    const reason = data.phone || data.idNumber ? `verified: ${verification.slice(0, 200)}` : undefined;
+    await writeAudit(tx, { action: "CUSTOMER_DETAILS_CHANGED", adminId, userId, entityType: "User", entityId: userId, outcome: "ok", ...(reason ? { reason } : {}), after: { fields: Object.keys(data) } });
   });
+  if (data.phone && user.email && user.emailVerifiedAt) {
+    try {
+      await sendPhoneChangedEmail(user.email, user.name);
+    } catch (error) {
+      console.error("[admin-tools] phone change notice failed:", error instanceof Error ? error.name : "unknown");
+    }
+  }
   return { ok: true };
 }
 

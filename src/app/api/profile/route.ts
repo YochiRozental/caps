@@ -1,3 +1,4 @@
+import { IDENTITY_CHANGE_MESSAGE } from "@/lib/identity-change";
 import { NextResponse } from "next/server";
 import { last9Digits } from "@/ivr/phone";
 import { z } from "zod";
@@ -55,6 +56,13 @@ export async function PUT(request: Request) {
 
   const normalizedPhone = normalizePhone(phone);
   const normalizedId = normalizeIdNumber(idNumber);
+
+  // לקוח משנה בעצמו שם בלבד. טלפון ומספר זהות קיימים משתנים דרך ההנהלה (אחרי אימות). מילוי ראשון של פרט חסר נשאר כאן
+  if (user.role === "CLIENT") {
+    const phoneChanged = !!user.phone && (last9Digits(normalizedPhone) ?? normalizedPhone) !== (last9Digits(user.phone) ?? user.phone);
+    const idChanged = !!user.idNumber && normalizedId !== normalizeIdNumber(user.idNumber);
+    if (phoneChanged || idChanged) return NextResponse.json({ error: IDENTITY_CHANGE_MESSAGE, code: "IDENTITY_LOCKED" }, { status: 403 });
+  }
 
   const conflict = await findIdentityConflict({ phone: normalizedPhone, idNumber: normalizedId }, user.id, { ignorePending: true });
   if (conflict) {

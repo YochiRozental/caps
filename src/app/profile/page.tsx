@@ -1,3 +1,4 @@
+import { IDENTITY_CHANGE_MESSAGE } from "@/lib/identity-change";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
@@ -40,6 +41,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           </Link>
         }
       />
+      <p className="text-sm text-stone-500 mb-4">{IDENTITY_CHANGE_MESSAGE}</p>
       {googleError && <div className="mb-6"><Alert tone="error">{googleError}</Alert></div>}
       {google === "linked" && <div className="mb-6"><Alert tone="success">חשבון Google קושר בהצלחה.</Alert></div>}
       <GoogleAccountCard

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, AuthShell, SectionTitle } from "@/components/ui";
+import { IDENTITY_CHANGE_MESSAGE } from "@/lib/identity-change";
 import { LegalNoticeText, PrivacyCollectionNotice } from "@/components/legal/legal-text";
 
 type Props = {
@@ -118,6 +119,7 @@ export function CompleteProfileForm({
               autoComplete="tel"
               placeholder="050-1234567"
               value={form.phone}
+              disabled={!!initial.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               className="field text-right"
             />
@@ -135,6 +137,7 @@ export function CompleteProfileForm({
               pattern="\d{5,9}"
               title="מספר זהות בן 9 ספרות"
               value={form.idNumber}
+              disabled={!!initial.idNumber}
               onChange={(e) =>
                 setForm({
                   ...form,
@@ -145,6 +148,8 @@ export function CompleteProfileForm({
             />
           </div>
         </div>
+
+        {(initial.phone || initial.idNumber) && <p className="text-sm text-stone-500">{IDENTITY_CHANGE_MESSAGE}</p>}
 
         {needsAdultDeclaration && (
           <label className="flex items-start gap-2 text-sm text-stone-700">

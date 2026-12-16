@@ -867,6 +867,17 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
     const taken = await updateCustomerDetails("admin-test", userId, { phone: NEWCOMER });
     assert.equal(taken.ok, false);
+
+    // שינוי טלפון: רק עם תיעוד אימות; מבטל סשנים וקודי איפוס פתוחים, ונרשם ביומן
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    await prisma.passwordResetToken.create({ data: { userId, tokenHash: "admin-phone-change", expiresAt: new Date(Date.now() + 60_000) } });
+    assert.equal((await updateCustomerDetails("admin-test", userId, { phone: "0509998877" })).ok, false);
+    assert.deepEqual(await updateCustomerDetails("admin-test", userId, { phone: "0509998877", verification: "שיחה חוזרת" }), { ok: true });
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    assert.equal(after.sessionVersion, before.sessionVersion + 1);
+    assert.ok((await prisma.passwordResetToken.findFirstOrThrow({ where: { tokenHash: "admin-phone-change" } })).usedAt);
+    assert.ok((await prisma.auditLog.findMany({ where: { userId, action: "CUSTOMER_DETAILS_CHANGED" } })).some((row) => row.reason === "verified: שיחה חוזרת"));
+    assert.equal((await updateCustomerDetails("admin-test", userId, { phone: before.phone!, verification: "שיחה חוזרת" })).ok, true);
   });
 
   test("שינוי מייל בניהול נשמר רק אחרי אימות הקוד", async () => {

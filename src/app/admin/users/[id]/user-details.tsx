@@ -40,8 +40,10 @@ export function UserDetails(props: Props) {
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [message, setMessage] = useState("");
+  const [verification, setVerification] = useState("");
   const [busy, setBusy] = useState(false);
   const dirty = (Object.keys(initial) as (keyof typeof initial)[]).some((key) => details[key] !== initial[key]);
+  const identityChanged = details.phone !== initial.phone || details.idNumber !== initial.idNumber;
 
   async function run(body: object, success: string) {
     setBusy(true);
@@ -65,7 +67,7 @@ export function UserDetails(props: Props) {
   async function saveDetails(event: FormEvent) {
     event.preventDefault();
     const { gender, ...rest } = details;
-    await run({ action: "details", ...rest, ...(gender ? { gender } : {}) }, "הפרטים עודכנו");
+    if (await run({ action: "details", ...rest, ...(gender ? { gender } : {}), ...(identityChanged ? { verification } : {}) }, "הפרטים עודכנו")) setVerification("");
   }
 
   async function temporaryPassword() {
@@ -126,6 +128,12 @@ export function UserDetails(props: Props) {
           תאריך הצטרפות
           <span className="font-semibold text-stone-800 py-2">{props.joined}</span>
         </div>
+        {identityChanged && (
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-3">
+            כיצד אומת הלקוח (חובה לשינוי טלפון או מספר זהות, נשמר ביומן הפעולות)
+            <input className="field" required minLength={3} maxLength={200} value={verification} onChange={(e) => setVerification(e.target.value)} />
+          </label>
+        )}
         <div className="sm:col-span-2 lg:col-span-3">
           <button type="submit" disabled={busy || !dirty} className="btn btn-primary btn-sm">
             שמירת פרטים

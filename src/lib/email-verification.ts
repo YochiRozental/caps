@@ -60,7 +60,7 @@ export type IssueResult =
   | { status: "limited" }
   | { status: "skipped" };
 
-export type CodePurpose = "VERIFY" | "RESET";
+export type CodePurpose = "VERIFY" | "RESET" | "GOOGLE_LINK";
 
 /** האם לכתובת הזו מותר עוד קוד: משתמש קיים, ממתין לאימות. null = אין משתמש כזה (הקורא מחזיר תשובה אחידה) */
 async function loadTarget(db: PrismaClient, userId: string) {
@@ -149,7 +149,8 @@ export async function verifyCode(
       const user = await tx.user.findUnique({ where: { id: challenge.userId }, select: { id: true, email: true, signupPending: true } });
       if (!user) return { ok: false as const };
       // איפוס סיסמה: הקוד רק מוכיח בעלות. הסיסמה נשמרת אחרי שהלקוח בוחר אותה
-      if (purpose === "RESET") return { ok: true as const, userId: user.id, wasSignupPending: user.signupPending };
+      // רק VERIFY משנה את החשבון
+      if (purpose !== "VERIFY") return { ok: true as const, userId: user.id, wasSignupPending: user.signupPending };
       await tx.user.update({
         where: { id: user.id },
         // בשינוי כתובת (challenge.email שונה מהנוכחית) הכתובת מוחלפת רק עכשיו, אחרי ההוכחה. unique על email מונע התנגשות

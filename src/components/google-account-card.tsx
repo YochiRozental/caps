@@ -10,6 +10,8 @@ import { Alert } from "@/components/ui";
 export function GoogleAccountCard({ linked, hasPassword, googleEnabled }: { linked: boolean; hasPassword: boolean; googleEnabled: boolean }) {
   const router = useRouter();
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -21,10 +23,16 @@ export function GoogleAccountCard({ linked, hasPassword, googleEnabled }: { link
     const res = await fetch("/api/profile/google-link", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(codeSent ? { password, code } : { password }),
     });
+    const data = (await res.json().catch(() => null)) as { error?: string; codeRequired?: boolean } | null;
     if (!res.ok) {
-      setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "שגיאה, נסו שוב");
+      setError(data?.error ?? "שגיאה, נסו שוב");
+      setLoading(false);
+      return;
+    }
+    if (data?.codeRequired) {
+      setCodeSent(true);
       setLoading(false);
       return;
     }
@@ -62,10 +70,16 @@ export function GoogleAccountCard({ linked, hasPassword, googleEnabled }: { link
         <p className="text-sm text-stone-500 mt-2">חשבון Google מקושר, ואפשר להתחבר איתו.</p>
       ) : (
         <form onSubmit={link} className="mt-3 space-y-3">
-          <p className="text-sm text-stone-500">לקישור חשבון Google יש להזין את סיסמת האתר לאימות.</p>
+          <p className="text-sm text-stone-500">לקישור חשבון Google יש להזין את סיסמת האתר, ואחריה קוד שיישלח לכתובת המייל שבחשבון.</p>
           <label htmlFor="google-link-password" className="field-label">סיסמה</label>
           <PasswordInput id="google-link-password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="field" />
-          <button type="submit" disabled={loading} className="btn btn-primary btn-sm">{loading ? "מעביר ל-Google..." : "קישור חשבון Google"}</button>
+          {codeSent && (
+            <>
+              <label htmlFor="google-link-code" className="field-label">הקוד שנשלח למייל</label>
+              <input id="google-link-code" required inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className="field" />
+            </>
+          )}
+          <button type="submit" disabled={loading} className="btn btn-primary btn-sm">{loading ? "רגע..." : codeSent ? "אימות וקישור Google" : "שליחת קוד למייל"}</button>
         </form>
       )}
       {linked && !hasPassword && (

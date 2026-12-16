@@ -12,7 +12,7 @@ const errorCode = (err: unknown) => (err instanceof Error && /^[a-z0-9_]{1,60}$/
  */
 export async function sendVerificationCode(
   db: PrismaClient,
-  params: { userId: string; email: string; ip?: string; purpose?: CodePurpose; channel?: "site" | "phone" },
+  params: { userId: string; email: string; ip?: string; purpose?: CodePurpose; channel?: "site" | "phone" | "google" },
 ): Promise<SendOutcome> {
   const issued = await issueCode(db, params);
   if (issued.status === "cooldown") return { outcome: "cooldown", retryAfterSeconds: issued.retryAfterSeconds };

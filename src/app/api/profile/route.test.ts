@@ -158,3 +158,16 @@ test("Staging ללא כתובת בדיקה מפורשת: השלמת הפרטים
   }
   assert.equal(calls.length, 0);
 });
+
+test("לקוח משנה שם; טלפון ומספר זהות קיימים משתנים דרך ההנהלה בלבד, ומילוי ראשון נשאר אפשרי", async () => {
+  user = { ...user, role: "CLIENT", status: "APPROVED", firstName: "דני", lastName: "לוי", phone: "0501110001", idNumber: "123456782", adultDeclaredAt: new Date() };
+  assert.equal((await put({ ...BODY, phone: "0502220002" })).status, 403);
+  assert.equal((await put({ ...BODY, idNumber: "111111118" })).status, 403);
+  assert.equal(user.phone, "0501110001");
+  assert.equal(user.idNumber, "123456782");
+  assert.equal((await put({ ...BODY, firstName: "רון" })).status, 200);
+  assert.equal(user.firstName, "רון");
+  user = { ...user, phone: null, idNumber: null };
+  assert.equal((await put({ ...BODY, phone: "0502220002" })).status, 200);
+  assert.equal(user.phone, "0502220002");
+});

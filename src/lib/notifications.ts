@@ -205,10 +205,20 @@ export async function sendPasswordChangedEmail(to: string, name: string) {
   ]);
 }
 
+/** התראה ששונה מספר הטלפון בחשבון. בלי המספרים עצמם */
+export async function sendPhoneChangedEmail(to: string, name: string) {
+  await sendSecurityEmail(to, "מספר הטלפון בחשבון שלך שונה", [
+    `שלום ${name},`,
+    "מספר הטלפון בחשבון שלך באתר שונה על ידי ההנהלה.",
+    `אם לא ביקשת את השינוי, יש לפנות אלינו מיד בכתובת ${CONTACT_EMAIL}.`,
+  ]);
+}
+
 /** קוד אימות כתובת מייל (6 ספרות, תקף 10 דקות). הקוד מופיע רק כאן ובגוף המייל: לעולם לא בלוגים */
-export async function sendVerificationCodeEmail(to: string, name: string, code: string, challengeId: string, channel: "site" | "phone" = "site") {
+export async function sendVerificationCodeEmail(to: string, name: string, code: string, challengeId: string, channel: "site" | "phone" | "google" = "site") {
   const subject = "קוד אימות לכתובת המייל";
-  const where = channel === "phone" ? "יש להקיש אותו בשיחה הטלפונית" : "יש להזין אותו במסך האימות באתר";
+  const where =
+    channel === "phone" ? "יש להקיש אותו בשיחה הטלפונית" : channel === "google" ? "יש להזין אותו בפרופיל באתר כדי לקשר חשבון Google" : "יש להזין אותו במסך האימות באתר";
   const text = [
     `שלום ${name},`,
     "קוד האימות שלך באתר הקפסולה:",

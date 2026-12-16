@@ -95,6 +95,9 @@ export async function PATCH(
     if (names) {
       await writeAudit(tx, { action: "CUSTOMER_DETAILS_CHANGED", adminId: session.user.id, userId: id, entityType: "User", entityId: id, outcome: "ok", reason: "admin_users_screen", after: { fields: ["firstName", "lastName"] } });
     }
+    if (gender !== undefined && gender !== existing.gender) {
+      await writeAudit(tx, { action: "CUSTOMER_DETAILS_CHANGED", adminId: session.user.id, userId: id, entityType: "User", entityId: id, outcome: "ok", reason: "admin_users_screen", after: { fields: ["gender"] } });
+    }
     // פעולות ניהול רגישות נרשמות ביומן הביקורת (נוספות בלבד), באותה טרנזקציה. בלי סיסמאות, טוקנים או פרטי קשר
     if (role !== undefined && role !== existing.role) {
       await writeAudit(tx, {
