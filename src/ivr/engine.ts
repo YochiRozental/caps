@@ -84,11 +84,22 @@ export class Dialog {
     throw new Error("unreachable");
   }
 
-  private async read(messages: Msg[], maxDigits: number): Promise<string> {
+  private async read(messages: Msg[], maxDigits: number, secWait = SEC_WAIT): Promise<string> {
+    for (;;) {
+      const raw = await this.readOnce(messages, maxDigits, secWait);
+      // ימות שולחת מיד עם הספרה האחרונה. מי שמסיימת בסולמית בכל זאת: הסולמית מגיעה כהקשה ריקה לקלט הבא,
+      // תוך שניות ספורות. היא נבלעת וההנחיה מושמעת שוב, בלי להיחשב שתיקה או בקשת חזרה
+      const stray = !raw && this.strayUntil > Date.now();
+      this.strayUntil = 0;
+      if (!stray) return raw;
+    }
+  }
+
+  private async readOnce(messages: Msg[], maxDigits: number, secWait: number): Promise<string> {
     const value = await this.call.read(messages, "tap", {
       max_digits: maxDigits,
       min_digits: 1,
-      sec_wait: SEC_WAIT,
+      sec_wait: secWait,
       allow_empty: true,
       empty_val: EMPTY,
       typing_playback_mode: "No",
@@ -159,19 +170,13 @@ export class Dialog {
    * שלב בתהליך שמנהל בעצמו את כוכבית ואפס (הרשמה): מחזיר את ההקשה כמו שהיא, כולל "*" ו-"0".
    * שתיקה חוזרת על השלב, ופעם שנייה מנתקת. secret = רק מגוף POST ולא נרשם בשום לוג
    */
-  async step(prompt: string, maxDigits: number, { secret = false, autoSubmit = false } = {}): Promise<string> {
+  async step(prompt: string, maxDigits: number, { secret = false, autoSubmit = false, secWait = SEC_WAIT } = {}): Promise<string> {
     let silent = 0;
     let messages = this.take(prompt);
     for (;;) {
       if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-      const raw = await this.read(messages, maxDigits);
+      const raw = await this.read(messages, maxDigits, secWait);
       if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-      // ימות שולחת מיד עם הספרה האחרונה. מי שמסיימת בסולמית בכל זאת: הסולמית מגיעה כהקשה ריקה לשלב הבא,
-      // תוך שניות ספורות. היא נבלעת, וההנחיה מושמעת שוב, בלי "לא התקבלה הקשה" ובלי להיחשב שתיקה
-      if (!raw && this.strayUntil > Date.now()) {
-        this.strayUntil = 0;
-        continue;
-      }
       if (raw) {
         this.strayUntil = autoSubmit && raw.length === maxDigits ? Date.now() + STRAY_TERMINATOR_MS : 0;
         return raw;

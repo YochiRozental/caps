@@ -133,31 +133,41 @@ export function waitText(seconds: number): string {
   return hours === 1 ? "שעה" : hours === 2 ? "שעתיים" : `${hours} שעות`;
 }
 
-/** שליחת צינתוק. מסתיימת בניתוק כשנשלח (הצינתוק לא מגיע בזמן שהמתקשר על הקו). אחרת מחזירה אחרי הודעה */
-async function sendPhoneCode(line: Line, userId: string): Promise<void> {
+/** המתנה להקשת הקוד: צריך זמן להביט בשיחה הנכנסת */
+const CODE_WAIT_SECONDS = 30;
+const ENTER_PHONE_CODE = "הקישו את ארבע הספרות האחרונות של המספר המחייג";
+const CODE_SENT = `נשלחה אליכם שיחת אימות. ${ENTER_PHONE_CODE}. ניתן גם לנתק ולחייג אלינו שוב.`;
+
+/** שליחת צינתוק. true = נשלח, והשיחה נשארת פעילה להקשת הקוד. אחרת מושמעת הסיבה */
+async function sendPhoneCode(line: Line, userId: string): Promise<boolean> {
   const { d } = line;
   if (!tzintukResetEnabled()) {
     d.say("קבלת קוד בשיחת טלפון אינה זמינה כרגע, אפשר לבחור קבלת קוד בדואר האלקטרוני או לפנות להנהלה");
-    return;
+    return false;
   }
   const result = await requestPhoneReset(prisma, { userId });
   if (result.outcome === "sent") {
     await writeAudit(prisma, { action: "PASSWORD_RESET_TZINTUK_SENT", userId, entityType: "User", entityId: userId, outcome: "ok" });
-    d.end("בעוד רגע יתקבל צינתוק, שיחה שמצלצלת פעם אחת. ארבע הספרות האחרונות של המספר המחייג הן הקוד. הקוד תקף חמש דקות. אין לענות. חייגו שוב לקו והקישו את הקוד");
+    return true;
   }
   if (result.outcome === "ineligible") d.say(G.forbidden);
   else if (result.outcome === "cooldown") d.say(`אפשר לבקש קוד חדש בעוד ${result.retryAfterSeconds} שניות`);
   else if (result.outcome === "limited" && result.retryAfterSeconds) d.say(`הגעתם למגבלת בקשות הקוד, ניתן לנסות שוב בעוד ${waitText(result.retryAfterSeconds)}`);
   else d.say(SEND_FAILED);
+  return false;
 }
 
-/** הקשת ארבע הספרות מהצינתוק, ואז בחירת סיסמה חדשה. כוכבית או שלושה כשלי הקשה = חזרה */
-async function completePhoneReset(line: Line, userId: string): Promise<boolean> {
+/**
+ * הקשת ארבע הספרות מהצינתוק (נשלח מיד עם הספרה הרביעית), ואז בחירת סיסמה חדשה. כוכבית או שלושה כשלי הקשה = חזרה.
+ * משמש גם בשיחה שבה נשלח הקוד וגם בחיוג חוזר, עם אותו קוד ואותן מגבלות. שתיקה ממושכת מנתקת, והקוד נשאר בתוקף
+ */
+async function completePhoneReset(line: Line, userId: string, prompt = ENTER_PHONE_CODE): Promise<boolean> {
   const { d } = line;
   let malformed = 0;
   for (;;) {
-    const code = await d.secret("הקישו את ארבע הספרות האחרונות של המספר המחייג, וסולמית");
-    if (code === null) throw new Nav("back");
+    const code = await d.step(prompt, 4, { secret: true, autoSubmit: true, secWait: CODE_WAIT_SECONDS });
+    prompt = ENTER_PHONE_CODE;
+    if (code.includes("*")) throw new Nav("back");
     if (!/^\d{4}$/.test(code)) {
       d.say(G.invalid);
       if (++malformed >= 3) throw new Nav("back");
@@ -177,8 +187,8 @@ async function completePhoneReset(line: Line, userId: string): Promise<boolean> 
       await resetInquiry(line, userId);
       return false;
     }
-    await sendPhoneCode(line, userId);
-    return false;
+    if (!(await sendPhoneCode(line, userId))) return false;
+    prompt = CODE_SENT;
   }
 
   // בין הבקשה לאימות החשבון יכול היה להיחסם או להשתנות
@@ -214,7 +224,7 @@ export async function offerPendingPhoneReset(line: Line, userId: string): Promis
  * איפוס סיסמה מתפריט העזרה (ב4). חשבון חסום: אין איפוס, כמו באתר. קוד במייל נשלח רק לדואר מאומת.
  * התפריט וההשמעה זהים לכולם: שיחה אינה מגלה לפני התחברות אם יש בחשבון דואר מאומת.
  * בלי דואר מאומת לא נשלח קוד, והמתקשר מגיע לפנייה להנהלה אחרי ניסיונות הקוד (או בבחירת 3).
- * 1 = צינתוק למספר הרשום (מסתיים בניתוק), 2 = קוד במייל, 3 = הנהלה.
+ * 1 = צינתוק למספר הרשום (הקוד מוקש באותה שיחה או בחיוג חוזר), 2 = קוד במייל, 3 = הנהלה.
  * מחזיר true רק אם הסיסמה הוחלפה (ההנחיה הבאה היא "הסיסמה הוחלפה, להתחברות הקישו אותה")
  */
 export async function resetPassword(line: Line, userId: string): Promise<boolean> {
@@ -235,7 +245,7 @@ export async function resetPassword(line: Line, userId: string): Promise<boolean
       return false;
     }
     if (key === "1") {
-      await sendPhoneCode(line, userId);
+      if (await sendPhoneCode(line, userId)) return await completePhoneReset(line, userId, CODE_SENT);
       continue;
     }
 

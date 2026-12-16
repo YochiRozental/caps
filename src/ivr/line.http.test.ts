@@ -721,7 +721,11 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       await call.press("*", "4", "1");
       return call;
     });
-    assert.match(first.reply, /בעוד רגע יתקבל צינתוק/);
+    // השיחה נשארת פעילה: קוראים ארבע ספרות, והמתנה ארוכה
+    assert.match(first.reply, /נשלחה אליכם שיחת אימות.*הקישו את ארבע הספרות.*לחייג אלינו שוב/);
+    assert.match(first.reply, /=val_\d+,no,4,1,30,/);
+    assert.ok(!first.reply.includes("hangup"), first.reply);
+    await first.hangup();
     assert.ok(!output.includes("0482"), "הקוד אינו נרשם בלוג");
     assert.equal(tzCalls.length, 1);
     assert.equal(tzCalls[0].get("phones"), PHONE);
@@ -757,6 +761,21 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await verifyPhoneReset(prisma, { userId, code: "0482" }), "none");
   });
 
+  test("איפוס בצינתוק באותה שיחה: אימות בלי סולמית ובלי צינתוק נוסף, וסולמית מיותרת נבלעת", async () => {
+    await clearTz();
+    tzCode = "7310";
+    const call = await dial();
+    await call.press("*", "4", "1");
+    await call.press("7310");
+    assert.match(call.reply, /הקוד אומת/);
+    await call.press("NONE");
+    assert.match(call.reply, /בחרו סיסמה/);
+    await call.press(PASSWORD, PASSWORD);
+    assert.match(call.reply, /הסיסמה הוחלפה/);
+    assert.equal(tzCalls.length, 1);
+    await prisma.user.update({ where: { id: userId }, data: { coolingOffUntil: null } });
+  });
+
   test("איפוס בצינתוק: שלושה קודים שגויים מבטלים את הקוד, וקוד חדש מבטל את הקודם", async () => {
     await clearTz();
     tzCode = "1357";
@@ -768,7 +787,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(c2.reply, /יש לכם איפוס סיסמה פעיל/);
     // 2 = התחלה מחדש, ואז 1 = קוד בשיחת טלפון
     await c2.press("2", "1");
-    assert.match(c2.reply, /בעוד רגע יתקבל צינתוק/);
+    assert.match(c2.reply, /נשלחה אליכם שיחת אימות/);
     const rows = await prisma.phoneResetCode.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
     assert.equal(rows.length, 2);
     assert.ok(rows[0].invalidatedAt, "הקוד הקודם בוטל");
