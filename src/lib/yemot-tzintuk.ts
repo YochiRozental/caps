@@ -22,7 +22,7 @@ export function tzintukResetEnabled(env: Env = process.env): boolean {
   return env.PHONE_RESET_TZINTUK_ENABLED === "true" && tzintukKey(env) !== "" && phoneResetPepper(env).length >= 32;
 }
 
-export type TzintukResult = { ok: true; code: string } | { ok: false; reason: "network" | "rejected" | "no_code"; detail?: string };
+export type TzintukResult = { ok: true; code: string } | { ok: false; reason: "network" | "rejected" | "no_code"; detail?: string; /** ימות השיבה במפורש שהבקשה נדחתה: לא יצא צינתוק */ notSent?: boolean };
 
 /** מחפש verifyCode (בכל רמת מקוננות, בלי תלות באותיות גדולות) ומחזיר ארבע ספרות, או null */
 export function extractVerifyCode(payload: unknown, depth = 0): string | null {
@@ -77,7 +77,7 @@ export async function sendVerifyTzintuk(phone: string, env: Env = process.env, f
   const failed = (reason: "rejected" | "no_code") => ({ ok: false as const, reason, detail: failureDetail(res.status, body, [tzintukKey(env), phone]) });
   if (!res.ok) return failed("rejected");
   const status = typeof body === "object" && body !== null ? (body as { responseStatus?: unknown }).responseStatus : undefined;
-  if (typeof status === "string" && status.toUpperCase() !== "OK") return failed("rejected");
+  if (typeof status === "string" && status.toUpperCase() !== "OK") return { ...failed("rejected"), notSent: true };
   const code = extractVerifyCode(body);
   return code ? { ok: true, code } : failed("no_code");
 }

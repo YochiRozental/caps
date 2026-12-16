@@ -803,15 +803,34 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal((await requestPhoneReset(prisma, { userId, now: at(10), send: ok })).outcome, "cooldown");
     assert.equal((await requestPhoneReset(prisma, { userId, now: at(130), send: ok })).outcome, "sent");
     // התקרה לשעה: שלוש שליחות (כולל הכושלת) ואז חסימה
-    assert.equal((await requestPhoneReset(prisma, { userId, now: at(260), send: ok })).outcome, "limited");
+    assert.deepEqual(await requestPhoneReset(prisma, { userId, now: at(260), send: ok }), { outcome: "limited", retryAfterSeconds: 3340 });
     assert.deepEqual(sent, [PHONE, PHONE]);
+
+    // דחייה מפורשת של ימות לא מנצלת את מכסת השליחות, אבל נספרת כניסיון: שישה בשעה
+    await clearTz();
+    await prisma.phoneResetCode.deleteMany({ where: { userId } });
+    const rejected = async () => ({ ok: false as const, reason: "rejected" as const, notSent: true });
+    for (let i = 0; i < 6; i++) assert.equal((await requestPhoneReset(prisma, { userId, now: t0, send: rejected })).outcome, "failed");
+    const count = async (scope: string) => (await prisma.pinThrottle.findFirst({ where: { scope } }))?.failedCount;
+    assert.equal(await count("PHRESET_USER_H"), 0);
+    assert.equal(await count("PHRESET_ALL_D"), 0);
+    assert.deepEqual(await requestPhoneReset(prisma, { userId, now: at(60), send: ok }), { outcome: "limited", retryAfterSeconds: 3540 });
+    assert.equal(sent.length, 2, "מעבר למכסת הניסיונות לא פונים לימות");
+
+    // אחרי ארבעה ניסיונות נוספים מוצתה גם המכסה היומית, וההמתנה היא לפיה
+    for (let i = 0; i < 4; i++) await requestPhoneReset(prisma, { userId, now: at(3600), send: rejected });
+    assert.deepEqual(await requestPhoneReset(prisma, { userId, now: at(3660), send: ok }), { outcome: "limited", retryAfterSeconds: 82740 });
+
+    const { waitText } = await import("@/ivr/flows/password");
+    assert.deepEqual([30, 120, 3340, 3600, 7200, 82740].map(waitText), ["דקה", "שתי דקות", "56 דקות", "שעה", "שעתיים", "23 שעות"]);
 
     await clearTz();
     sent.length = 0;
     const cap = { PHONE_RESET_TZINTUK_DAILY_CAP: "1" };
     assert.equal((await requestPhoneReset(prisma, { userId, send: ok, env: cap })).outcome, "sent");
     await prisma.phoneResetCode.updateMany({ where: { userId }, data: { createdAt: new Date(Date.now() - 120_000) } });
-    assert.equal((await requestPhoneReset(prisma, { userId, send: ok, env: cap })).outcome, "limited");
+    // התקרה הכללית אינה "מגבלה שלכם", ולכן בלי זמן המתנה
+    assert.deepEqual(await requestPhoneReset(prisma, { userId, send: ok, env: cap }), { outcome: "limited" });
     assert.equal(sent.length, 1);
     await clearTz();
     // הצינון נגמר: לא משפיע על שאר הבדיקות (ביטולים בהחזר כספי)

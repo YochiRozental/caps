@@ -123,6 +123,16 @@ async function resetInquiry(line: Line, userId: string) {
   if (inquiry) line.d.say("הפנייה נרשמה, ניצור קשר לאחר אימות");
 }
 
+const SEND_FAILED = "לא ניתן לשלוח קוד כרגע, נסו שוב מאוחר יותר";
+
+/** זמן המתנה להקראה: דקות עד שעה, ומעבר לזה שעות (כלפי מעלה) */
+export function waitText(seconds: number): string {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  if (minutes < 60) return minutes === 1 ? "דקה" : minutes === 2 ? "שתי דקות" : `${minutes} דקות`;
+  const hours = Math.ceil(minutes / 60);
+  return hours === 1 ? "שעה" : hours === 2 ? "שעתיים" : `${hours} שעות`;
+}
+
 /** שליחת צינתוק. מסתיימת בניתוק כשנשלח (הצינתוק לא מגיע בזמן שהמתקשר על הקו). אחרת מחזירה אחרי הודעה */
 async function sendPhoneCode(line: Line, userId: string): Promise<void> {
   const { d } = line;
@@ -137,8 +147,8 @@ async function sendPhoneCode(line: Line, userId: string): Promise<void> {
   }
   if (result.outcome === "ineligible") d.say(G.forbidden);
   else if (result.outcome === "cooldown") d.say(`אפשר לבקש קוד חדש בעוד ${result.retryAfterSeconds} שניות`);
-  else if (result.outcome === "limited") d.say("לא ניתן לשלוח קוד כרגע, אפשר לבחור קבלת קוד בדואר האלקטרוני או לפנות להנהלה");
-  else d.say("לא הצלחנו לשלוח צינתוק, נסו שוב מאוחר יותר או בחרו קבלת קוד בדואר האלקטרוני");
+  else if (result.outcome === "limited" && result.retryAfterSeconds) d.say(`הגעתם למגבלת בקשות הקוד, ניתן לנסות שוב בעוד ${waitText(result.retryAfterSeconds)}`);
+  else d.say(SEND_FAILED);
 }
 
 /** הקשת ארבע הספרות מהצינתוק, ואז בחירת סיסמה חדשה. כוכבית או שלושה כשלי הקשה = חזרה */

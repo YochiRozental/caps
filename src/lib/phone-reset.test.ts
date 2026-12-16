@@ -41,6 +41,10 @@ test("שליחת צינתוק: המפתח והמספר בגוף POST ולא בכ
   assert.equal((await fail(200, { responseStatus: "OK" })).reason, "no_code");
   assert.equal((await fail(200, { responseStatus: "ERROR", verifyCode: "1234" })).reason, "rejected");
   assert.equal((await fail(500, {})).reason, "rejected");
+  // רק דחייה מפורשת של ימות נחשבת "לא יצא צינתוק"
+  assert.equal((await fail(200, { responseStatus: "Exception", message: "Low unit balance" })).notSent, true);
+  assert.equal((await fail(500, {})).notSent, undefined);
+  assert.equal((await fail(200, { responseStatus: "OK" })).notSent, undefined);
 
   // פרטי הדחייה ללוג: קוד השגיאה של ימות נשאר; המפתח, המספר, קוד האימות ומחרוזות דמויות מפתח לא
   const { detail } = await fail(200, {

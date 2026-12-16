@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { consumeWindowedQuota } from "@/lib/db-rate-limit";
+import { consumeWindowedQuota, releaseWindowedQuota } from "@/lib/db-rate-limit";
 import { prisma } from "@/lib/prisma";
 import { normalizeCallerPhone } from "@/ivr/identify";
 import { phoneResetPepper, sendVerifyTzintuk, type TzintukResult } from "@/lib/yemot-tzintuk";
@@ -18,6 +18,9 @@ export const PHONE_RESET = {
   perUserHour: { max: 3, windowMs: 60 * 60_000 },
   perUserDay: { max: 5, windowMs: 24 * 60 * 60_000 },
   perCallerHour: { max: 5, windowMs: 60 * 60_000 },
+  /** ניסיונות (כולל כאלה שימות דחתה ולא יצא בהם צינתוק): הגנה מהצפה, מעל מגבלות השליחה */
+  attemptsPerUserHour: { max: 6, windowMs: 60 * 60_000 },
+  attemptsPerUserDay: { max: 10, windowMs: 24 * 60 * 60_000 },
   verifyPerUserDay: { max: 10, windowMs: 24 * 60 * 60_000 },
   defaultDailyCap: 100,
 } as const;
@@ -40,12 +43,16 @@ export type PhoneResetRequest =
   | { outcome: "sent" }
   | { outcome: "ineligible" }
   | { outcome: "cooldown"; retryAfterSeconds: number }
-  | { outcome: "limited" }
+  /** retryAfterSeconds: מגבלה אישית ומתי היא נפתחת. בלעדיו: התקרה הכללית של המערכת */
+  | { outcome: "limited"; retryAfterSeconds?: number }
   | { outcome: "failed" };
 
 /**
  * שולח צינתוק למספר הרשום בחשבון בלבד (לא למספר המחייג). מדרג: זכאות, מרווח, תקרות, שליחה, ורק אחריה שמירת הקוד
- * (ביטול הקוד הקודם ושמירת החדש באותה טרנזקציה). תקרה שנצרכה אינה מוחזרת גם אם השליחה נכשלה: היא מגנה על ההוצאה.
+ * (ביטול הקוד הקודם ושמירת החדש באותה טרנזקציה). שתי ספירות, שתיהן נתפסות לפני השליחה:
+ *  - ניסיונות: כל פנייה לימות, ואינם מוחזרים לעולם (הגנה מהצפה).
+ *  - שליחות: מגינות על ההוצאה ועל בעל הטלפון. מוחזרות רק כשימות השיבה שדחתה את הבקשה. תקלת רשת או תשובה בלי קוד
+ *    נספרות, כי ייתכן שהצינתוק יצא.
  */
 export async function requestPhoneReset(
   db: PrismaClient,
@@ -62,16 +69,34 @@ export async function requestPhoneReset(
     return { outcome: "cooldown", retryAfterSeconds: Math.ceil((PHONE_RESET.minGapMs - (now.getTime() - latest.createdAt.getTime())) / 1000) };
   }
 
-  const allowed =
-    (await consumeWindowedQuota(db, { scope: "PHRESET_USER_H", subject: userId, ...PHONE_RESET.perUserHour, now })) &&
-    (await consumeWindowedQuota(db, { scope: "PHRESET_USER_D", subject: userId, ...PHONE_RESET.perUserDay, now })) &&
-    (await consumeWindowedQuota(db, { scope: "PHRESET_PHONE_H", subject: sha(`phone:${phone}`), ...PHONE_RESET.perCallerHour, now })) &&
+  const day = 24 * 60 * 60_000;
+  const attempts = [
+    { scope: "PHRESET_TRY_USER_H", subject: userId, ...PHONE_RESET.attemptsPerUserHour },
+    { scope: "PHRESET_TRY_USER_D", subject: userId, ...PHONE_RESET.attemptsPerUserDay },
+    { scope: "PHRESET_TRY_ALL_D", subject: "*", max: dailyCap(env) * 2, windowMs: day },
+  ];
+  const sends = [
+    { scope: "PHRESET_USER_H", subject: userId, ...PHONE_RESET.perUserHour },
+    { scope: "PHRESET_USER_D", subject: userId, ...PHONE_RESET.perUserDay },
+    { scope: "PHRESET_PHONE_H", subject: sha(`phone:${phone}`), ...PHONE_RESET.perCallerHour },
     // התקרה הכללית נצרכת אחרונה: רק כששליחה באמת עומדת לצאת
-    (await consumeWindowedQuota(db, { scope: "PHRESET_ALL_D", subject: "*", max: dailyCap(env), windowMs: 24 * 60 * 60_000, now }));
-  if (!allowed) return { outcome: "limited" };
+    { scope: "PHRESET_ALL_D", subject: "*", max: dailyCap(env), windowMs: day },
+  ];
+  const limits = [...attempts, ...sends];
+  const taken: typeof limits = [];
+  for (const limit of limits) {
+    if (await consumeWindowedQuota(db, { ...limit, now })) {
+      taken.push(limit);
+      continue;
+    }
+    // בקשה שנדחתה לא מנצלת כלום
+    for (const used of taken) await releaseWindowedQuota(db, used);
+    return refusal(db, limits, now);
+  }
 
   const sent = await send(phone);
   if (!sent.ok) {
+    if (sent.notSent) for (const limit of sends) await releaseWindowedQuota(db, limit);
     console.error(`[phone-reset] tzintuk send failed reason=${sent.reason}${sent.detail ? ` ${sent.detail}` : ""}`);
     return { outcome: "failed" };
   }
@@ -82,6 +107,19 @@ export async function requestPhoneReset(
     db.phoneResetCode.create({ data: { id, userId, codeHmac: codeHmac(id, userId, sent.code), expiresAt: new Date(now.getTime() + PHONE_RESET.ttlMs), createdAt: now } }),
   ]);
   return { outcome: "sent" };
+}
+
+/** איזו מגבלה חסמה ומתי כל המגבלות האישיות המוצו ייפתחו. בלוג: שמות המגבלות בלבד */
+async function refusal(db: PrismaClient, limits: { scope: string; subject: string; max: number; windowMs: number }[], now: Date): Promise<PhoneResetRequest> {
+  const full: { scope: string; subject: string; waitMs: number }[] = [];
+  for (const { scope, subject, max, windowMs } of limits) {
+    const row = await db.pinThrottle.findUnique({ where: { scope_subject: { scope, subject } } });
+    const waitMs = row?.windowStart ? row.windowStart.getTime() + windowMs - now.getTime() : 0;
+    if (waitMs > 0 && row!.failedCount >= max) full.push({ scope, subject, waitMs });
+  }
+  console.log(`[phone-reset] request limited scope=${full.map((l) => l.scope).join(",") || "-"}`);
+  if (!full.length || full.some((l) => l.subject === "*")) return { outcome: "limited" };
+  return { outcome: "limited", retryAfterSeconds: Math.ceil(Math.max(...full.map((l) => l.waitMs)) / 1000) };
 }
 
 /** יש תהליך איפוס פעיל: קוד לא מנוצל, לא מבוטל, בתוקף ועם ניסיונות שנותרו */
