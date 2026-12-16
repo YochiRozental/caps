@@ -114,22 +114,24 @@
 | `039.wav` | `booking.pendingAccount` | החשבון שלכם ממתין לאישור |
 | `011.wav` | `booking.blockedAccount` | החשבון שלכם חסום, לבירור פנו לשירות בשלוחה 9 |
 | `012.wav` | `booking.pickDay` | להיום 1, למחר 2, למחרתיים 3, לתאריך אחר 4 |
-| `013.wav` | `booking.enterDate` | הקישו יום וחודש בארבע ספרות וסולמית |
-| `014.wav` | `booking.enterHour` | הקישו את שעת ההתחלה וסולמית |
-| `015.wav` | `booking.noHourThisWeek` | לא נמצאה שעה פנויה בשבוע הקרוב, לתאריך אחר 4 |
-| `016.wav` | `booking.otherDay` | ליום אחר 4 |
-| `017.wav` | `booking.autoOrPick` | לבחירה אוטומטית 1, לבחירת קליניקה 2 |
-| `018.wav` | `booking.noCapsule` | אין קפסולה פנויה, לבחירת קליניקה 2 |
+| `040.wav` | `booking.enterDate` | הקישו יום וחודש בארבע ספרות |
+| `041.wav` | `booking.enterHour` | הקישו את שעת ההתחלה בשתי ספרות |
+| `042.wav` | `booking.dateInPast` | התאריך שהוקש כבר עבר, יש לבחור תאריך מהיום ואילך |
+| `043.wav` | `booking.noHourThisWeek` | לא נמצאה שעה פנויה בשבוע הקרוב, לתאריך אחר הקישו 4 |
+| `044.wav` | `booking.otherDay` | ליום אחר הקישו 4 |
+| `045.wav` | `booking.autoPick` | לבחירה אוטומטית הקישו 7 |
 | `019.wav` | `booking.notEnoughHours` | אין מספיק שעות לקליניקה זו, לבחירה אחרת 1 |
-| `020.wav` | `booking.noRefundLater` | ביטול בפחות מ24 שעות, ללא החזר |
 | `021.wav` | `booking.noRefundNow` | שימו לב, ההזמנה בתוך 24 שעות, וביטולה לא יזכה בהחזר |
-| `022.wav` | `booking.confirmBooking` | ההזמנה לפי התקנון ומדיניות הביטולים, לאישור 1, למדיניות 2, לשינוי 3, לביטול 4 |
+| `052.wav` | `booking.approve` | לאישור לפי התקנון והמדיניות 1 |
+| `053.wav` | `booking.changeCancelPolicy` | לשינוי 3, לביטול 4, למדיניות 2 |
 | `023.wav` | `booking.allCash` | לתשלום הכל בכסף 5 |
 | `024.wav` | `booking.cashInstead` | לתשלום בכסף במקום זאת 5 |
-| `025.wav` | `booking.testPaid` | תשלום הבדיקה התקבל |
+| `054.wav` | `booking.noBalanceLeft` | לא תישאר יתרה |
 | `026.wav` | `booking.notPaid` | התשלום לא בוצע, לא חויבתם |
-| `027.wav` | `booking.confirmed` | ההזמנה אושרה |
-| `028.wav` | `booking.afterBooking` | להזמנה נוספת 2, לתפריט 0 |
+| `055.wav` | `booking.confirmed` | הזמנתכם אושרה בהצלחה |
+| `056.wav` | `booking.details` | לפרטי ההזמנה הקישו 1 |
+| `057.wav` | `booking.repeatDetails` | לשמיעה חוזרת הקישו 1 |
+| `058.wav` | `booking.afterBooking` | להזמנה נוספת הקישו 2, לתפריט הראשי הקישו 0 |
 | `029.wav` | `booking.completeDetails` | יש להשלים פרטים באתר, או לפנות לשירות 9 |
 | `030.wav` | `booking.noCardHours` | אין בכרטיסייה שעות להזמנה, לרכישת כרטיסייה בתפריט הראשי 3, לשירות 9 |
 | `031.wav` | `booking.noBooking` | לא בוצעה הזמנה |
@@ -137,9 +139,11 @@
 | `033.wav` | `booking.testPayment` | לא יתבצע חיוב, לתשלום שמצליח הקישו 1, לתשלום שנכשל 2, לביטול 3 |
 | `034.wav` | `booking.shabbat` | הקפסולה סגורה בשבת. יש לבחור יום אחר. |
 | `035.wav` | `booking.pastTime` | השעה שנבחרה כבר עברה. יש לבחור שעה מאוחרת יותר. |
-| `036.wav` | `booking.outsideHours` | השעה שנבחרה אינה זמינה. יש לבחור שעה אחרת. |
+| `059.wav` | `booking.outsideHours` | השעה שנבחרה מחוץ לשעות הפעילות. יש לבחור שעה אחרת. |
 | `037.wav` | `booking.roomTaken` | הקליניקה תפוסה בשעה זו. יש לבחור שעה אחרת. |
 | `038.wav` | `booking.notApproved` | הפעולה אפשרית רק לחשבון מאושר. מצב החשבון מופיע במסך מצב החשבון. |
+| `060.wav` | `booking.noBalanceRegular` | אין מספיק שעות בכרטיסייה להזמנה זו. |
+| `061.wav` | `booking.noBalanceWorkshop` | אין מספיק שעות בכרטיסיית הסדנאות להזמנה זו. |
 
 ## ההזמנות שלי: תיקייה `90/6`
 

@@ -5,7 +5,7 @@ import { IVR_PIN_POLICY } from "@/lib/ivr-pin/policy";
 import { Nav } from "@/ivr/engine";
 import { linePayments, type Line, type Session } from "@/ivr/session";
 import { publicExtension } from "@/ivr/flows/public";
-import { offerPendingPhoneReset, replaceTemporaryPassword, resetPassword } from "@/ivr/flows/password";
+import { offerPendingPhoneReset, replaceTemporaryPassword, resetPassword, waitText } from "@/ivr/flows/password";
 
 const SCOPE = "IVR_LOGIN";
 const MAX_HELP_ENTRIES = 3;
@@ -61,7 +61,7 @@ export async function login(line: Line, userId: string): Promise<Session | null>
     const reservation = retry ? null : await reserveAttempt(prisma, { scope: SCOPE, subject: userId, policy: IVR_PIN_POLICY.verify });
     if (!reservation?.allowed) {
       const seconds = reservation ? reservation.retryAfterSeconds : retry!;
-      d.say(`בוצעו יותר מדי ניסיונות, אפשר לנסות שוב בעוד ${Math.ceil(seconds / 60)} דקות`);
+      d.say(`בוצעו יותר מדי ניסיונות, אפשר לנסות שוב בעוד ${waitText(seconds)}`);
       if (await help(line, userId)) prompt = PASSWORD_RESET;
       continue;
     }

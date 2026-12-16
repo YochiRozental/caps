@@ -72,7 +72,7 @@ export const BOOKING_MESSAGES = {
   OUTSIDE_HOURS: def(
     "availability",
     "השעה שנבחרה אינה זמינה להזמנה. יש לבחור שעה אחרת מהשעות הפנויות.",
-    "השעה שנבחרה אינה זמינה. יש לבחור שעה אחרת.",
+    "השעה שנבחרה מחוץ לשעות הפעילות. יש לבחור שעה אחרת.",
   ),
   SELECT_VALID_START: def("availability", "יש לבחור שעת התחלה תקינה."),
   SELECT_VALID_DATE: def("availability", "יש להזין תאריך תקין, מהיום ואילך."),

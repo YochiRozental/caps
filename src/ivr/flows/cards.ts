@@ -69,7 +69,7 @@ async function list(s: Session) {
     const lines = [
       ...view.packages.map((p) => ({
         pack: p as PackageView | null,
-        text: `כרטיסיית ${p.hours} שעות${p.workshop ? " לסדנאות" : ""}, נרכשה ב${day(p.purchasedAt)}, נותרו ${say.duration(p.minutesRemaining)}, בתוקף עד ${day(p.expiresAt)}${requestStatus(p)}`,
+        text: `כרטיסיית ${p.hours} שעות${p.workshop ? " לסדנאות" : ""}, נרכשה ב${day(p.purchasedAt)}, ${say.counted(p.minutesRemaining, "נותרה", "נותרו")}, בתוקף עד ${day(p.expiresAt)}${requestStatus(p)}`,
       })),
       ...view.credits.map((c) => ({ pack: null, text: `זיכוי של ${say.duration(c.minutesRemaining)}, בתוקף עד ${day(c.expiresAt)}` })),
     ];

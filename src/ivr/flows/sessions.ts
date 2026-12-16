@@ -218,7 +218,7 @@ async function describe(shift: ShiftView) {
     `מ${day(shift.startDate)} עד ${day(shift.endDate)}`,
     SHIFT_STATUS_TEXT[shift.status]?.label ?? "",
     next ? `המפגש הבא ${day(next.date)}` : "",
-    shift.sessions ? `נותרו ${shift.sessions.remaining} מפגשים` : "",
+    shift.sessions ? shift.sessions.remaining === 1 ? "נותר מפגש אחד" : `נותרו ${shift.sessions.remaining} מפגשים` : "",
     shift.status === "SUSPENDED" ? `הססיה מושעית: ${suspensionText(shift.suspensionReason)}` : "",
     shift.makeupMinutesRemaining ? `מגיעות לכם ${say.duration(shift.makeupMinutesRemaining)} חלופיות` : "",
     request ? `בקשה ${{ PENDING: "ממתינה", APPROVED: "אושרה", REJECTED: "נדחתה" }[request.status]}` : "",
