@@ -36,6 +36,12 @@ export function secureTransport(call: Call): boolean {
   return req?.method === "POST" && Object.keys(req.query ?? {}).length === 0;
 }
 
+/**
+ * ההודעה שקריאת ההקלטה נושאת: פסיק, שאינו מוקרא. הספרייה דורשת הודעה, וימות משמיעה גם אותה וגם את
+ * ה-id_list_message שלפניה, ולכן נוסח ההנחיה לא חוזר כאן (אחרת הוא נשמע פעמיים)
+ */
+const SILENT = ",";
+
 /** חלון אחרי קלט שנשלח אוטומטית, שבו הקשה ריקה נחשבת סולמית מיותרת ולא שתיקה */
 const STRAY_TERMINATOR_MS = 4000;
 
@@ -178,12 +184,11 @@ export class Dialog {
 
   /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
   async record(prompt: string, path: string, fileName: string, seconds = { min: 2, max: 120 }): Promise<string | null> {
-    // ימות לא משמיעה את הודעת קריאת ההקלטה עצמה (נקבע בשיחות בדיקה: הודעה בתוך ה-read לא נשמעה, והודעת
-    // id_list_message שלפניה נשמעה). לכן כל מה שצריך להישמע לפני ההקלטה, כולל ההנחיה, נשלח כ-id_list_message
-    // משורשר, וקריאת ההקלטה נושאת את ההנחיה רק כי הספרייה דורשת הודעה
+    // כל מה שצריך להישמע לפני ההקלטה, כולל ההנחיה, נשלח פעם אחת כ-id_list_message משורשר: בשיחת בדיקה הוא
+    // נשמע, בעוד שהודעה בתוך ה-read בלבד לא נשמעה. אין להעביר את ההנחיה ל-read (שקט לפני הקלטה) ואין לשכפל אותה בו
     const spoken = this.take(prompt);
     this.call.id_list_message(spoken, { prependToNextAction: true });
-    const value = await this.call.read(spoken.slice(-1), "record", {
+    const value = await this.call.read([{ type: "text", data: SILENT }], "record", {
       path,
       file_name: fileName,
       no_confirm_menu: true,

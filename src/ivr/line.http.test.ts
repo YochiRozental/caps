@@ -448,10 +448,14 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
     assert.match(opening, /^read=t-ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה\.t-להרשמה הקישו 1, להסבר על המערכת הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9=/, opening);
     // הודעת הפרטיות והקלטת השם הפרטי באותה השמעה, בלי הקשה
-    assert.match(first, /^id_list_message=t-הפרטים שתמסרו נדרשים להרשמה ונמסרים מרצונכם הם ישמשו לניהול החשבון ולמתן שירות, ויהיו נגישים להנהלת הקפסולה ולספקי השירות שלה\.t-אמרו את שמכם הפרטי לאחר הצפצוף, לסיום הקישו סולמית&read=t-אמרו את שמכם הפרטי לאחר הצפצוף, לסיום הקישו סולמית=val_\d+,no,record,/, first);
-    // ימות לא משמיעה את הודעת קריאת ההקלטה: כל ההנחיות, כולל בקשת השם, נשלחות כ-id_list_message משורשר לפניה
-    for (const reply of [first, last]) assert.ok(!(reply.split("&read=").pop() ?? "").split("=")[1]?.includes("."), reply);
-    assert.match(last, /^id_list_message=t-אמרו את שם המשפחה לאחר הצפצוף, לסיום הקישו סולמית&read=t-אמרו את שם המשפחה לאחר הצפצוף, לסיום הקישו סולמית=val_\d+,no,record,/, last);
+    assert.match(first, /^id_list_message=t-הפרטים שתמסרו נדרשים להרשמה ונמסרים מרצונכם הם ישמשו לניהול החשבון ולמתן שירות, ויהיו נגישים להנהלת הקפסולה ולספקי השירות שלה\.t-אמרו את שמכם הפרטי לאחר הצפצוף, לסיום הקישו סולמית&read=t-,=val_\d+,no,record,/, first);
+    // כל הנחיה נשמעת פעם אחת בדיוק (ב-id_list_message שלפני ההקלטה), וקריאת ההקלטה נושאת רק פסיק שאינו מוקרא
+    for (const [reply, prompt] of [[first, "אמרו את שמכם הפרטי לאחר הצפצוף, לסיום הקישו סולמית"], [last, "אמרו את שם המשפחה לאחר הצפצוף, לסיום הקישו סולמית"]]) {
+      assert.equal(reply.split(prompt).length - 1, 1, reply);
+      assert.ok(reply.indexOf(prompt) < reply.indexOf("&read="), reply);
+      assert.match(reply, /&read=t-,=val_\d+,no,record,/, reply);
+    }
+    assert.match(last, /^id_list_message=t-אמרו את שם המשפחה לאחר הצפצוף, לסיום הקישו סולמית&read=t-,=val_\d+,no,record,/, last);
     // תשע ספרות בדיוק, בלי צורך בסולמית
     assert.match(id, /^read=t-הקישו את מספר הזהות שלכם, תשע ספרות=val_\d+,no,9,1,/, id);
     assert.match(password, /^read=t-בחרו סיסמה בת שש ספרות לפחות, ובסיומה הקישו סולמית=/, password);
@@ -562,7 +566,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const phone = "0501110066";
     const call = await dial(phone);
     await call.press("1", "NONE");
-    assert.match(call.reply, /^id_list_message=t-לא נקלטה הקלטה\.t-אמרו את שמכם הפרטי[^&]*&read=t-אמרו את שמכם הפרטי/, call.reply);
+    assert.match(call.reply, /^id_list_message=t-לא נקלטה הקלטה\.t-אמרו את שמכם הפרטי[^&]*&read=t-,=/, call.reply);
     assert.ok(!call.reply.includes("הפרטים שתמסרו"), call.reply);
     await call.press(REC, REC, "123456789");
     assert.match(call.reply, /מספר הזהות אינו תקין, נסו שוב\.t-הקישו את מספר הזהות/, call.reply);
