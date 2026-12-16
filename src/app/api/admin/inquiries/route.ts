@@ -18,5 +18,10 @@ export async function GET() {
     take: 100,
     select: { id: true, name: true, phone: true, createdAt: true },
   });
-  return NextResponse.json({ inquiries, incomplete, recordingsAvailable: recordingsAvailable() });
+  // החשבונות התואמים לפניות על הרשמה כפולה. חשבון שנמחק מאז נשאר בלי כרטיס
+  const matchedIds = inquiries.flatMap((row) => [row.phoneMatchUserId, row.idMatchUserId]).filter((id): id is string => !!id);
+  const matched = matchedIds.length
+    ? await prisma.user.findMany({ where: { id: { in: matchedIds } }, select: { id: true, name: true, phone: true, signupPending: true } })
+    : [];
+  return NextResponse.json({ inquiries, incomplete, matched, recordingsAvailable: recordingsAvailable() });
 }

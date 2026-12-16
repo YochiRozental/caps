@@ -76,6 +76,7 @@ const FILTER_FIELDS: FilterField[] = [
     ),
   },
 ];
+import { IdSearch } from "./id-search";
 
 const EMPTY_FORM = {
   firstName: "",
@@ -218,6 +219,8 @@ export default function AdminUsersPage() {
         title="ניהול משתמשים"
         subtitle="אישור, חסימה ומחיקה של משתמשי המערכת"
       />
+
+      <IdSearch />
 
       <div className="mb-4">
         <TableFilterBar

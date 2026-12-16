@@ -36,6 +36,9 @@ export async function createInquiry(input: {
   callbackPhone?: string;
   detail?: string;
   recordingPath?: string;
+  secondRecordingPath?: string;
+  phoneMatchUserId?: string;
+  idMatchUserId?: string;
 }) {
   const inquiry = await prisma.lineInquiry.create({ data: { ...input, reference: input.reference ?? newReference() } });
   void sendAdminAlertEmail({

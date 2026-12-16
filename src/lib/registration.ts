@@ -88,13 +88,19 @@ export async function createPhoneRegistration(
     passwordHash: string;
     nameRecordings: { reference: string; detail: string; recordingPath: string }[];
   },
-): Promise<{ kind: "created"; userId: string } | { kind: "exists" }> {
+): Promise<{ kind: "created"; userId: string } | { kind: "exists"; phoneMatchUserId?: string; idMatchUserId?: string }> {
   const phoneTail = last9Digits(input.phone) ?? input.phone;
+  /** איזה פרט תפוס ועל ידי מי, להנהלה בלבד; המתקשר לא שומע את ההבדל */
+  const matches = async (tx: Pick<PrismaClient, "user">) => {
+    const byPhone = await tx.user.findFirst({ where: { phone: { endsWith: phoneTail } }, select: { id: true } });
+    const byId = await tx.user.findFirst({ where: { idNumber: input.idNumber }, select: { id: true } });
+    return { phoneMatchUserId: byPhone?.id, idMatchUserId: byId?.id };
+  };
   await ensureCurrentLegalVersions(db);
   try {
     return await db.$transaction(async (tx) => {
-      const taken = await tx.user.findFirst({ where: { OR: [{ phone: { endsWith: phoneTail } }, { idNumber: input.idNumber }] }, select: { id: true } });
-      if (taken) return { kind: "exists" as const };
+      const taken = await matches(tx);
+      if (taken.phoneMatchUserId || taken.idMatchUserId) return { kind: "exists" as const, ...taken };
       const user = await tx.user.create({
         data: {
           name: NAME_PENDING,
@@ -111,7 +117,7 @@ export async function createPhoneRegistration(
       return { kind: "created" as const, userId: user.id };
     });
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { kind: "exists" };
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { kind: "exists", ...(await matches(db)) };
     throw e;
   }
 }

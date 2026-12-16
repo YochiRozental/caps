@@ -81,3 +81,25 @@ test("לקוח בלי שם או בלי מגדר שמור אינו ניתן לא�
   assert.doesNotMatch(approve(view({ namePending: false })), /disabled/);
   assert.ok(!view({ namePending: false }).includes("יש להשלים"));
 });
+
+test("פנייה על הרשמה כפולה: סיבה, קישור לחשבון התואם ושני נגנים; פנייה ישנה בלי פרטים", async () => {
+  const { DuplicateDetails } = await import("@/app/admin/inquiries/duplicate-details");
+  const view = (row: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(DuplicateDetails, {
+        row: { id: "q1", recordingPath: null, secondRecordingPath: null, phoneMatchUserId: null, idMatchUserId: null, ...row },
+        matched: [{ id: "u1", name: "שם להשלמה", phone: "0501110066", signupPending: true }],
+        recordingsAvailable: true,
+      }),
+    );
+  const byId = view({ idMatchUserId: "u1", recordingPath: "/99/inquiries/nameLA.wav", secondRecordingPath: "/99/inquiries/nameLB.wav" });
+  assert.match(byId, /מספר הזהות כבר קיים/);
+  assert.match(byId, /href="\/admin\/users\/u1"/);
+  assert.match(byId, /הרשמה שלא הושלמה/);
+  assert.ok(byId.includes('/api/admin/inquiries/q1/recording"') && byId.includes("/api/admin/inquiries/q1/recording?part=2"));
+  assert.match(view({ idMatchUserId: "u1", phoneMatchUserId: "u1" }), /מספר הזהות ומספר הטלפון כבר קיימים/);
+  assert.match(view({ phoneMatchUserId: "gone" }), /מספר הטלפון כבר קיים[\s\S]*החשבון כבר לא קיים/);
+  const old = view({});
+  assert.match(old, /לא נשמרה בפנייה/);
+  assert.ok(!old.includes("<audio") && !old.includes("href="));
+});

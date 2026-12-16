@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Loading, PageHeader } from "@/components/ui";
 import { RecordingPlayer } from "@/components/recording-player";
+import { DuplicateDetails, type MatchedUser } from "./duplicate-details";
 
 type Inquiry = {
   id: string;
@@ -14,6 +15,9 @@ type Inquiry = {
   callbackPhone: string | null;
   detail: string | null;
   recordingPath: string | null;
+  secondRecordingPath: string | null;
+  phoneMatchUserId: string | null;
+  idMatchUserId: string | null;
   createdAt: string;
   user: { id: string; name: string; phone: string | null } | null;
 };
@@ -22,6 +26,7 @@ type Data = {
   inquiries: Inquiry[];
   incomplete: { id: string; name: string; phone: string | null; createdAt: string }[];
   recordingsAvailable: boolean;
+  matched: MatchedUser[];
 };
 
 const KINDS: Record<string, string> = {
@@ -100,8 +105,9 @@ export default function AdminInquiriesPage() {
                 {row.callbackPhone || row.callerPhone ? ` · לחזרה: ${row.callbackPhone ?? row.callerPhone}` : ""}
               </p>
               {row.detail && <p className="text-sm text-stone-700">{row.detail}</p>}
-              {row.recordingPath && data?.recordingsAvailable && <RecordingPlayer inquiryId={row.id} label="הקלטת הפנייה" />}
-              {row.recordingPath && !data?.recordingsAvailable && (
+              {row.kind === "EXISTING_ID" && data && <DuplicateDetails row={row} matched={data.matched} recordingsAvailable={data.recordingsAvailable} />}
+              {row.kind !== "EXISTING_ID" && row.recordingPath && data?.recordingsAvailable && <RecordingPlayer inquiryId={row.id} label="הקלטת הפנייה" />}
+              {row.kind !== "EXISTING_ID" && row.recordingPath && !data?.recordingsAvailable && (
                 <p className="text-sm text-stone-500">
                   להאזנה כאן חסר חיבור לימות המשיח. הקובץ בימות: <span dir="ltr">{row.recordingPath}</span>
                 </p>

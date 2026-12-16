@@ -233,7 +233,15 @@ export async function register(line: Line): Promise<void> {
   }
   if (result.kind === "exists") {
     // לא מגלים דבר על החשבון הקיים. ההנהלה מאמתת זהות ומטפלת
-    await createInquiry({ kind: "EXISTING_ID", callerPhone: phone, detail: `זהות המסתיימת ב-${form.idNumber.slice(-4)}` });
+    await createInquiry({
+      kind: "EXISTING_ID",
+      callerPhone: phone,
+      detail: `זהות המסתיימת ב-${form.idNumber.slice(-4)}`,
+      recordingPath: form.first,
+      secondRecordingPath: form.last,
+      phoneMatchUserId: result.phoneMatchUserId,
+      idMatchUserId: result.idMatchUserId,
+    });
     d.say("לא ניתן להשלים את ההרשמה בטלפון, לשירות לקוחות 9");
     return;
   }

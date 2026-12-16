@@ -680,7 +680,12 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.press(...REGISTRATION, "123456782", "284917", "284917", "1");
     assert.match(call.reply, /לא ניתן להשלים את ההרשמה בטלפון/);
     assert.equal(await prisma.user.count(), before);
-    assert.equal((await prisma.lineInquiry.findFirstOrThrow()).kind, "EXISTING_ID");
+    const inquiry = await prisma.lineInquiry.findFirstOrThrow();
+    assert.equal(inquiry.kind, "EXISTING_ID");
+    // להנהלה: שתי הקלטות השמות, ואיזה פרט תפוס ועל ידי מי. כאן רק הזהות (המספר המתקשר אינו רשום)
+    assert.ok(inquiry.recordingPath && inquiry.secondRecordingPath && inquiry.recordingPath !== inquiry.secondRecordingPath);
+    assert.equal(inquiry.phoneMatchUserId, null);
+    assert.equal(inquiry.idMatchUserId, (await prisma.user.findFirstOrThrow({ where: { idNumber: "123456782" } })).id);
   });
 
   test("איפוס סיסמה בקוד מהמייל: קוד שגוי נדחה, קוד נכון מחליף ומנתק התחברויות", async () => {

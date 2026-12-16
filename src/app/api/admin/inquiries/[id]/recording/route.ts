@@ -9,12 +9,14 @@ import { MAX_RECORDING_BYTES, recordingDownloadPath, recordingsKey } from "@/lib
  * מנהלים בלבד. הנתיב נקרא מהמסד לפי מזהה הפנייה, לא מהבקשה, ומוגבל לקובצי הקלטה תחת /99/inquiries.
  * דורש YEMOT_DOWNLOAD_API_KEY באתר; בלעדיו ההקלטה נשמעת בממשק של ימות.
  */
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdminUser();
   if ("response" in admin) return admin.response;
   const { id } = await params;
-  const inquiry = await prisma.lineInquiry.findUnique({ where: { id }, select: { recordingPath: true } });
-  const path = recordingDownloadPath(inquiry?.recordingPath);
+  const inquiry = await prisma.lineInquiry.findUnique({ where: { id }, select: { recordingPath: true, secondRecordingPath: true } });
+  // part=2: ההקלטה השנייה של אותה פנייה. מהבקשה נבחר רק איזה שדה, לא נתיב
+  const second = new URL(request.url).searchParams.get("part") === "2";
+  const path = recordingDownloadPath(second ? inquiry?.secondRecordingPath : inquiry?.recordingPath);
   const token = recordingsKey();
   if (!path || !token) return NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
 

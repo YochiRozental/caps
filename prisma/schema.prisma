@@ -1101,6 +1101,11 @@ model LineInquiry {
   detail        String?
   /// נתיב ההקלטה במערכת ימות המשיח (לא נשמר אודיו אצלנו)
   recordingPath String?
+  /// EXISTING_ID בלבד: recordingPath הוא השם הפרטי וזה שם המשפחה
+  secondRecordingPath String?
+  /// EXISTING_ID בלבד: החשבונות שמנעו את ההרשמה, לפי טלפון ולפי זהות. בלי קשר במסד: החשבון עשוי להימחק
+  phoneMatchUserId String?
+  idMatchUserId    String?
   handledById   String?
   handledAt     DateTime?
   createdAt     DateTime  @default(now())
