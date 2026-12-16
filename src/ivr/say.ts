@@ -38,9 +38,14 @@ export function duration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   const hours = h === 0 ? "" : h === 1 ? "שעה" : h === 2 ? "שעתיים" : `${h} שעות`;
-  const mins = m === 0 ? "" : `${m} דקות`;
+  const mins = m === 0 ? "" : m === 1 ? "דקה" : `${m} דקות`;
   if (hours && mins) return `${hours} ו${mins}`;
   return hours || mins || "אפס שעות";
+}
+
+/** פועל לפי יחיד ורבים: "תנוכה שעה", "ינוכו שעתיים" */
+export function counted(minutes: number, singular: string, plural: string): string {
+  return `${minutes === 60 || minutes === 1 ? singular : plural} ${duration(minutes)}`;
 }
 
 /** שעון ירושלים תמיד, בלי תלות באזור הזמן של השרת */

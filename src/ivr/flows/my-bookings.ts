@@ -101,7 +101,7 @@ function preview(a: Item, eligible: boolean): string {
   if (eligible) {
     const results: string[] = [];
     if (a.paidFromBalanceMinutes > 0) {
-      results.push(`${say.duration(a.paidFromBalanceMinutes)} יוחזרו ליתרה, ואם הכרטיסייה פגה יינתן זיכוי ל30 יום`);
+      results.push(`${say.duration(a.paidFromBalanceMinutes)} ${a.paidFromBalanceMinutes === 60 ? "תוחזר" : "יוחזרו"} ליתרה, ואם הכרטיסייה פגה יינתן זיכוי ל30 יום`);
     }
     if (a.paidCashAgorot > 0) results.push(`יוגש החזר של ${say.money(a.paidCashAgorot)}`);
     return `${title}, ${results.join(", ") || "ללא חיוב"}, לאישור 1, להשארה 2`;

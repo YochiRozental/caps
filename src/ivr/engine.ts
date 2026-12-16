@@ -141,10 +141,20 @@ export class Dialog {
     });
   }
 
-  /** מספר שמסתיים בסולמית. אפס הוא ספרה; כוכבית = חזרה */
-  async number<T = string>(prompt: string, maxDigits: number, parse: (digits: string) => T | null): Promise<T> {
+  /**
+   * מספר. אפס הוא ספרה; כוכבית = חזרה. autoSubmit: אורך קבוע, נשלח עם הספרה האחרונה בלי סולמית.
+   * zeroToMain: הקשת 0 לבדה (ולא כחלק ממספר) = תפריט ראשי
+   */
+  async number<T = string>(
+    prompt: string,
+    maxDigits: number,
+    parse: (digits: string) => T | null,
+    { autoSubmit = false, zeroToMain = false } = {},
+  ): Promise<T> {
     return this.ask(prompt, maxDigits, (raw) => {
+      if (autoSubmit && raw.length === maxDigits) this.strayUntil = Date.now() + STRAY_TERMINATOR_MS;
       if (raw.includes("*")) throw new Nav("back");
+      if (zeroToMain && raw === "0") throw new Nav("main");
       return /^\d+$/.test(raw) ? parse(raw) : null;
     });
   }
