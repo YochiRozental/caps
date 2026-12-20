@@ -34,7 +34,7 @@ test("רשימת ההקלטות במסמך מעודכנת (לעדכון: UPDATE_
   assert.equal(readFileSync(path, "utf8").replace(/\r\n/g, "\n"), recordingsDocument());
 });
 
-const only = (...files: string[]): Recordings => ({ has: (f) => files.includes(f), refreshIfStale() {} });
+const only = (...files: string[]): Recordings => ({ find: (f) => (files.includes(f) ? f : undefined), refreshIfStale() {} });
 const shape = (text: string, r: Recordings) => renderText(text, r).map((m) => `${m.type}:${m.data}`);
 
 test("בלי הקלטות התוצאה זהה להקראה הקודמת", () => {
@@ -74,9 +74,9 @@ test("רשימה מימות: נטענת ברקע, מתעדכנת אחרי 5 דק
   const store = new YemotRecordings("key", fetcher, () => now);
 
   store.refreshIfStale();
-  assert.equal(store.has("/90/2/001"), false, "שיחה לא ממתינה לטעינה");
+  assert.equal(store.find("/90/2/001"), undefined, "שיחה לא ממתינה לטעינה");
   await store.refresh();
-  assert.equal(store.has("/90/2/001"), true);
+  assert.equal(store.find("/90/2/001"), "/90/2/001");
   assert.equal(requests, FOLDERS.length);
 
   store.refreshIfStale();
@@ -85,10 +85,52 @@ test("רשימה מימות: נטענת ברקע, מתעדכנת אחרי 5 דק
   now += 5 * 60_000;
   down = true;
   await store.refresh();
-  assert.equal(store.has("/90/2/001"), true);
+  assert.equal(store.find("/90/2/001"), "/90/2/001");
 
   down = false;
   names = [];
   await store.refresh();
-  assert.equal(store.has("/90/2/001"), false);
+  assert.equal(store.find("/90/2/001"), undefined);
+});
+
+/** רשימה של תיקייה 90/2 בלבד, כמו שימות מחזירה */
+async function loaded(files: object[]) {
+  const fetcher = (async (_url: string, init: { body: URLSearchParams }) => ({
+    status: 200,
+    json: async () => (init.body.get("path") === "ivr2:/90/2" ? { responseStatus: "OK", files } : { responseStatus: "ERROR" }),
+  })) as unknown as typeof fetch;
+  const store = new YemotRecordings("key", fetcher);
+  await store.refresh();
+  return store;
+}
+
+test("קבצים שימות מספרה מחדש מזוהים לפי הכותרת, ולא לפי שם הקובץ", async () => {
+  const store = await loaded([
+    { name: "000.wav", meta: { title: "001.wav" } },
+    { name: "001.wav", meta: { title: "003.wav" } },
+    { name: "002.wav", meta: { title: "ברכה חדשה" } },
+  ]);
+  assert.equal(store.find("/90/2/001"), "/90/2/000");
+  assert.equal(store.find("/90/2/003"), "/90/2/001");
+  assert.equal(store.find("/90/2/000"), undefined);
+  assert.equal(store.find("/90/2/002"), undefined, "כותרת לא מזוהה: לא משמיעים לפי שם הקובץ");
+  assert.deepEqual(renderText("ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה", store), [{ type: "file", data: "/90/2/000" }]);
+});
+
+test("כמה קבצים לאותה הודעה: בעל הכותרת קודם, ומביניהם החדש ביותר", async () => {
+  const store = await loaded([
+    { name: "001.wav" },
+    { name: "004.wav", mtime: "18/12/2026 10:00", meta: { title: "001.wav" } },
+    { name: "005.wav", mtime: "17/12/2026 10:00", meta: { title: "001" } },
+  ]);
+  assert.equal(store.find("/90/2/001"), "/90/2/004");
+});
+
+test("כשכל התיקיות נדחות נרשמת הסיבה, בלי המפתח", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const fetcher = (async () => ({ status: 200, json: async () => ({ responseStatus: "FORBIDDEN", message: "token secret-key blocked" }) })) as unknown as typeof fetch;
+  await new YemotRecordings("secret-key", fetcher).refresh();
+  const line = String(warn.mock.calls[0].arguments[0]);
+  assert.match(line, /FORBIDDEN: token \*\*\* blocked/);
+  assert.ok(!line.includes("secret-key"), line);
 });

@@ -118,7 +118,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const { createIvrApp } = await import("@/ivr/app");
     const { lineHandler } = await import("@/ivr/flows/entry");
     const { readLineConfig } = await import("@/ivr/config");
-    const recordings = { has: (file: string) => file === "/90/2/001", refreshIfStale() {} };
+    const recordings = { find: (file: string) => (file === "/90/2/001" ? file : undefined), refreshIfStale() {} };
     const other = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig(), recordings) }));
     const { text } = await h.send(other.base, `/line-${SECRET}`, "POST", [["ApiPhone", "0501110066"], ["ApiDID", "1"], ["ApiExtension", ""], ["ApiCallId", "rec-1"]]);
     assert.match(text, /^read=f-\/90\/2\/001\.t-/, text);
@@ -562,10 +562,19 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.press("2");
     let guard = 0;
     while (/לסעיף הבא/.test(call.reply) && guard++ < 40) await call.press("1");
-    assert.match(call.reply, /סוף המסמך, לקודם 2, לחזרה כוכבית=/, call.reply);
+    ends(call.reply, ", סוף המסמך, לקודם 2");
+    assert.match(call.reply, /,1,3,/, "המתנה קצרה בסעיף האחרון");
     await call.press("1");
     assert.match(call.reply, /ההקשה אינה תקינה/, call.reply);
-    await call.press("*");
+    await call.press("2");
+    assert.match(call.reply, /לסעיף הבא 1, לקודם 2|לסעיף הבא 1.t-לקודם 2/, call.reply);
+    await call.press("1", "NONE");
+    assert.match(call.reply, /^read=t-בני 18 ומעלה/, call.reply);
+    // מדיניות הפרטיות: אותה התנהגות
+    await call.press("3");
+    guard = 0;
+    while (/לסעיף הבא/.test(call.reply) && guard++ < 40) await call.press("1");
+    await call.press("NONE");
     assert.match(call.reply, /^read=t-בני 18 ומעלה/, call.reply);
     await call.hangup();
     assert.equal(await prisma.user.count({ where: { phone: "0501110066" } }), 0);
@@ -1216,8 +1225,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.doesNotMatch(request.reply, /לבקשת ביטול 3/, request.reply);
     assert.match(request.reply, /לחזרה כוכבית=/, request.reply);
     await rejects(request, "3");
-    await request.press("*", "3");
-    assert.match(request.reply, /כבר קיימת בקשה פתוחה/, request.reply);
+    await request.press("*");
+    ends(request.reply, "לפרטים 1, לרכישה 2");
+    await rejects(request, "3");
     await request.hangup();
 
     await setCards(0, 0);
@@ -1238,8 +1248,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const none = await dial();
     await none.press(PASSWORD, "3", "1");
     assert.match(none.reply, /אין כרטיסייה פעילה/, none.reply);
-    ends(none.reply, "לביטול כרטיסייה 3");
-    assert.doesNotMatch(none.reply, /לבאה|לקודמת|לשנוצלו/);
+    ends(none.reply, "לפרטים 1, לרכישה 2");
+    assert.doesNotMatch(none.reply, /לביטול כרטיסייה|לבאה|לקודמת|לשנוצלו/);
+    await rejects(none, "3");
     await none.hangup();
 
     await setCards(0, 1);
@@ -1251,6 +1262,50 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     ends(onlyPast.reply, "לא נוצלו, לחזרה כוכבית");
     await rejects(onlyPast, "1", "2");
     await onlyPast.hangup();
+  });
+
+  test("תפריט הכרטיסיות: ביטול רק כשיש כרטיסייה שאפשר לבקש את ביטולה", async () => {
+    const menu = async () => {
+      const call = await dial();
+      await call.press(PASSWORD, "3");
+      return call;
+    };
+    const request = async (status: "PENDING" | "APPROVED" | "REJECTED") => {
+      const pack = await prisma.hoursPackage.findFirstOrThrow({ where: { userId, cancellationRequests: { none: {} } } });
+      await prisma.packageCancellationRequest.create({ data: { packageId: pack.id, userId, status } });
+    };
+    const offered = async () => {
+      const call = await menu();
+      ends(call.reply, "לפרטים 1, לרכישה 2, לביטול כרטיסייה 3");
+      await call.hangup();
+    };
+    const withheld = async () => {
+      const call = await menu();
+      ends(call.reply, "לפרטים 1, לרכישה 2");
+      await rejects(call, "3");
+      await call.hangup();
+    };
+
+    await setCards(1, 0);
+    await offered();
+    await request("REJECTED");
+    await offered();
+    for (const status of ["PENDING", "APPROVED"] as const) {
+      await setCards(1, 0);
+      await request(status);
+      await withheld();
+    }
+    // כרטיסייה שפגה אינה זכאית
+    await setCards(0, 1);
+    await withheld();
+    // אחת עם בקשה ואחת בלי: הביטול מוצע, ורק לזו שבלי
+    await setCards(2, 0);
+    await request("PENDING");
+    const mixed = await menu();
+    await mixed.press("3");
+    assert.match(mixed.reply, /הקישו 1=/, mixed.reply);
+    assert.doesNotMatch(mixed.reply, /הקישו 2/);
+    await mixed.hangup();
   });
 
   async function setPayments(count: number) {

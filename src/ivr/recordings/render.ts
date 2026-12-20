@@ -23,10 +23,8 @@ export function renderText(text: string, recordings?: Recordings): Msg[] {
     let file: string | undefined;
     for (; end > i; end--) {
       const found = BY_TEXT.get(clean(parts.slice(i, end).join(", ")));
-      if (found && recordings.has(found)) {
-        file = found;
-        break;
-      }
+      file = found && recordings.find(found);
+      if (file) break;
     }
     if (file) {
       flush();

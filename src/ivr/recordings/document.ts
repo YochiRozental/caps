@@ -1,4 +1,4 @@
-import { FOLDERS, RECORDINGS_ROOT } from "@/ivr/recordings/catalog";
+import { FOLDERS, RECORDED_MESSAGES, RECORDINGS_ROOT } from "@/ivr/recordings/catalog";
 
 const INTRO = `# הקלטות המערכת בקו הטלפון
 
@@ -15,8 +15,28 @@ const INTRO = `# הקלטות המערכת בקו הטלפון
 - נתונים משתנים (שמות, תאריכים, שעות, מחירים, יתרות) מוקראים תמיד, לפני ההקלטה או אחריה.
 - תקנון, מדיניות והודעות פרטיות מוקראים תמיד מהנוסח המאושר באתר ואינם ניתנים להחלפה.
 - הקלטות לקוחות (שמות ופניות) נשמרות ב-\`99/inquiries\` ואינן חלק מהרשימה.
+- ימות משנה את שם הקובץ בהעלאה (000, 001, ...) ושומרת את השם המקורי בכותרת. הקו מזהה את ההודעה לפי הכותרת, ולכן מעלים קובץ בשם שבטבלה ואין צורך לשנות אותו אחר כך.
 - דרוש בשירות הקו המשתנה \`YEMOT_RECORDINGS_API_KEY\`. בלעדיו הכול מוקרא.
 `;
+
+/** ההקלטות שנוספו עם תיקוני הניווט ברשימות, מרוכזות להפקה */
+const NAVIGATION_IDS = [
+  "payments.requestCancelOption",
+  "payments.usedOrExpiredOption",
+  "payments.repeat3",
+  "sessions.previousSession",
+  "info.previousSection",
+  "info.sectionByNumber",
+  "payments.cardsMenuNoCancel",
+];
+
+function navigationList(): string {
+  const rows = NAVIGATION_IDS.map((id) => {
+    const m = RECORDED_MESSAGES.find((x) => x.id === id)!;
+    return `| \`${m.file.slice(1)}.wav\` | ${m.text} |`;
+  });
+  return `\n## הקלטות שנוספו לניווט ברשימות\n\n| נתיב | נוסח |\n|---|---|\n${rows.join("\n")}\n`;
+}
 
 export function recordingsDocument(): string {
   const tables = FOLDERS.map(
@@ -25,5 +45,5 @@ export function recordingsDocument(): string {
       f.entries.map(([n, id, text]) => `| \`${String(n).padStart(3, "0")}.wav\` | \`${f.key}.${id}\` | ${text} |`).join("\n") +
       "\n",
   );
-  return INTRO + tables.join("");
+  return INTRO + navigationList() + tables.join("");
 }

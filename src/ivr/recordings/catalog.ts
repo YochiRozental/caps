@@ -222,6 +222,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [25, "requestCancelOption", "לבקשת ביטול 3"],
       [26, "usedOrExpiredOption", "לשנוצלו או פגו 4"],
       [27, "repeat3", "לשמיעה חוזרת 3"],
+      [28, "cardsMenuNoCancel", "לפרטים 1, לרכישה 2"],
     ],
   },
   {
