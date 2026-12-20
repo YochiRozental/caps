@@ -3,19 +3,15 @@ import { BrandHeader, Icon, SectionTitle } from "@/components/ui";
 import { TRIAL_DISCOUNT_PERCENT, formatAgorot, regularPriceAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, hourlyAgorotFor, hoursPackageOptions, workshopHoursPackageOptions } from "@/lib/payments/pricing-db";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
-import { hhmm } from "@/lib/shifts/windows";
+import { hhmm, shiftHourlyAgorot } from "@/lib/shifts/windows";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "מחירון",
   alternates: { canonical: "/pricing" } };
 
-/** מספר המפגשים בחודש שלפיו מחושב המחיר השעתי של משמרת (כמו מחיר המופע הממוצע במערכת: חודשי ÷ 4) */
-const SHIFT_SESSIONS_PER_MONTH = 4;
-
-/** מחיר שעתי של משמרת: מחיר חודשי ÷ מפגשים בחודש ÷ שעות המשמרת. שקלים שלמים, ואם יש אגורות — עם שתי ספרות */
+/** מחיר שעתי של משמרת להצגה: שקלים שלמים, ואם יש אגורות — עם שתי ספרות */
 const shiftHourly = (monthlyAgorot: number, w: { startMinutes: number; endMinutes: number }) => {
-  const hours = (w.endMinutes - w.startMinutes) / 60;
-  const agorot = Math.round(monthlyAgorot / SHIFT_SESSIONS_PER_MONTH / hours);
+  const agorot = shiftHourlyAgorot(monthlyAgorot, w);
   return agorot % 100 === 0 ? String(agorot / 100) : formatAgorot(agorot);
 };
 

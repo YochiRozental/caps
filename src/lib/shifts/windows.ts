@@ -24,6 +24,15 @@ export function windowPriceFor(w: Pick<ShiftWindowDef, "monthlyPriceAgorot" | "w
   return roomKey === "ROOM1_2" ? w.monthlyPriceAgorot * 2 : w.monthlyPriceAgorot;
 }
 
+/** מספר המפגשים שלפיו מחושב המחיר לשעה של משמרת (המחיר במשבצת משולם לכל 4 מפגשים) */
+const SHIFT_SESSIONS_PER_PAYMENT = 4;
+
+/** מחיר לשעה להצגה במחירון (באתר ובקו הטלפון), באגורות ומעוגל לאגורה. תצוגה בלבד: החיוב הוא לפי המחיר שבמשבצת */
+export function shiftHourlyAgorot(priceAgorot: number, w: Pick<ShiftWindowDef, "startMinutes" | "endMinutes">): number {
+  const hours = (w.endMinutes - w.startMinutes) / 60;
+  return Math.round(priceAgorot / SHIFT_SESSIONS_PER_PAYMENT / hours);
+}
+
 export const SHIFT_WINDOW_STEP_MINUTES = 15;
 export const MAX_WINDOW_NAME_LENGTH = 40;
 export const MAX_MONTHLY_PRICE_SHEKEL = 100_000;
