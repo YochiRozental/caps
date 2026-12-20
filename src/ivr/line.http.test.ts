@@ -562,7 +562,11 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.press("2");
     let guard = 0;
     while (/לסעיף הבא/.test(call.reply) && guard++ < 40) await call.press("1");
-    assert.match(call.reply, /^read=t-סוף המסמך\.t-בני 18 ומעלה/, call.reply);
+    assert.match(call.reply, /סוף המסמך, לקודם 2, לחזרה כוכבית=/, call.reply);
+    await call.press("1");
+    assert.match(call.reply, /ההקשה אינה תקינה/, call.reply);
+    await call.press("*");
+    assert.match(call.reply, /^read=t-בני 18 ומעלה/, call.reply);
     await call.hangup();
     assert.equal(await prisma.user.count({ where: { phone: "0501110066" } }), 0);
   });
@@ -1022,7 +1026,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
   test("שלוחה 5: היסטוריית התנועות, ורכישה פתוחה מהאתר אפשר לבטל", async () => {
     const history = await dial();
     await history.press(PASSWORD, "5", "2");
-    assert.match(history.reply, /לבאה 1, לקודמת 2/);
+    assert.match(history.reply, /לשמיעה חוזרת 3=/);
+    assert.doesNotMatch(history.reply, /לקודמת/);
 
     const { startPackagePurchase } = await import("@/lib/payments/packages");
     const { SimPaymentProvider } = await import("@/lib/payments/sim-provider");
@@ -1144,4 +1149,211 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     }
   });
 
+  // ───── כל הרשימות: פריט יחיד, ראשון, אמצעי, אחרון ורשימה ריקה ─────
+
+  /** משתמש צדדי שאליו מועברים נתונים קודמים (לא נמחקים: רשומות אחרות מצביעות עליהם) */
+  const aside = () => prisma.user.upsert({ where: { phone: "0501110002" }, create: { name: "צד", phone: "0501110002" }, update: {} });
+
+  /** מחליף את כרטיסיות המשתמשת: active כרטיסיות פעילות ו-expired שפגו */
+  async function setCards(active: number, expired: number) {
+    const other = await aside();
+    await prisma.hoursPackage.updateMany({ where: { userId }, data: { userId: other.id } });
+    await prisma.credit.updateMany({ where: { userId }, data: { userId: other.id } });
+    const day = 86_400_000;
+    for (let i = 0; i < active + expired; i++) {
+      const expiresAt = new Date(Date.now() + (i < active ? 100 + i : -10 - i) * day);
+      await prisma.hoursPackage.create({ data: { userId, hours: 5, pricePaidAgorot: 13000, minutesTotal: 300, minutesRemaining: 300, expiresAt } });
+    }
+  }
+
+  /** ההנחיה האחרונה מסתיימת בדיוק בנוסח הזה */
+  const ends = (reply: string, tail: string) => assert.ok(reply.replace(/\.t-/g, " ").includes(`${tail}=`), `ציפינו לסיום "${tail}": ${reply}`); // הקראה ארוכה מפוצלת לקטעים
+  /** מקש שאינו מוצע נדחה */
+  async function rejects(call: Awaited<ReturnType<typeof dial>>, ...keys: string[]) {
+    for (const key of keys) {
+      await call.press(key);
+      assert.match(call.reply, /ההקשה אינה תקינה/, `המקש ${key} היה אמור להידחות: ${call.reply}`);
+    }
+  }
+
+  test("כרטיסיות: הניווט והביטול לפי מצב הפריט, בפעילות ובישנות", async () => {
+    await setCards(3, 3);
+    const call = await dial();
+    await call.press(PASSWORD, "3", "1");
+    ends(call.reply, ", לבאה 1, לבקשת ביטול 3, לשנוצלו או פגו 4");
+    await rejects(call, "2");
+    await call.press("1");
+    ends(call.reply, ", לבאה 1, לקודמת 2, לבקשת ביטול 3, לשנוצלו או פגו 4");
+    await call.press("1");
+    ends(call.reply, ", לקודמת 2, לבקשת ביטול 3, לשנוצלו או פגו 4");
+    assert.doesNotMatch(call.reply, /לבאה/);
+    await rejects(call, "1");
+    await call.press("4");
+    ends(call.reply, "לא נוצלו, לבאה 1, לחזרה כוכבית");
+    await rejects(call, "2");
+    await call.press("1");
+    ends(call.reply, ", לבאה 1, לקודמת 2, לחזרה כוכבית");
+    await call.press("1");
+    ends(call.reply, "לא נוצלו, לקודמת 2, לחזרה כוכבית");
+    await rejects(call, "1");
+    await call.hangup();
+  });
+
+  test("כרטיסיות: כרטיסייה יחידה, זיכוי, בקשה ממתינה, ורשימה ריקה", async () => {
+    await setCards(1, 0);
+    const single = await dial();
+    await single.press(PASSWORD, "3", "1");
+    ends(single.reply, "נרכשה ב" + single.reply.split("נרכשה ב")[1]?.split("=")[0]);
+    assert.doesNotMatch(single.reply, /לבאה|לקודמת|לשנוצלו/);
+    assert.match(single.reply, /לבקשת ביטול 3=/, single.reply);
+    await rejects(single, "1", "2");
+    await single.hangup();
+
+    // אחרי בקשה ממתינה הביטול לא מוצע שוב, גם לא בתפריט הביטול
+    const request = await dial();
+    await request.press(PASSWORD, "3", "1", "3", "1");
+    assert.match(request.reply, /הבקשה נרשמה/, request.reply);
+    assert.doesNotMatch(request.reply, /לבקשת ביטול 3/, request.reply);
+    assert.match(request.reply, /לחזרה כוכבית=/, request.reply);
+    await rejects(request, "3");
+    await request.press("*", "3");
+    assert.match(request.reply, /כבר קיימת בקשה פתוחה/, request.reply);
+    await request.hangup();
+
+    await setCards(0, 0);
+    await prisma.credit.create({ data: { userId, minutesTotal: 60, minutesRemaining: 60, expiresAt: new Date(Date.now() + 20 * 86_400_000) } });
+    const credit = await dial();
+    await credit.press(PASSWORD, "3", "1");
+    assert.match(credit.reply, /זיכוי של שעה/, credit.reply);
+    assert.doesNotMatch(credit.reply, /לבאה|לקודמת|לבקשת ביטול|לשנוצלו/);
+    // שלוש הקשות שגויות מחזירות אחורה, ולכן שתיים בכל כניסה
+    await rejects(credit, "1", "2");
+    const creditAgain = await dial();
+    await creditAgain.press(PASSWORD, "3", "1");
+    await rejects(creditAgain, "3", "4");
+    await creditAgain.hangup();
+    await credit.hangup();
+
+    await setCards(0, 0);
+    const none = await dial();
+    await none.press(PASSWORD, "3", "1");
+    assert.match(none.reply, /אין כרטיסייה פעילה/, none.reply);
+    ends(none.reply, "לביטול כרטיסייה 3");
+    assert.doesNotMatch(none.reply, /לבאה|לקודמת|לשנוצלו/);
+    await none.hangup();
+
+    await setCards(0, 1);
+    const onlyPast = await dial();
+    await onlyPast.press(PASSWORD, "3", "1");
+    assert.match(onlyPast.reply, /^read=t-אין כרטיסייה פעילה, לשנוצלו או פגו 4=/, onlyPast.reply);
+    await rejects(onlyPast, "1", "3");
+    await onlyPast.press("4");
+    ends(onlyPast.reply, "לא נוצלו, לחזרה כוכבית");
+    await rejects(onlyPast, "1", "2");
+    await onlyPast.hangup();
+  });
+
+  async function setPayments(count: number) {
+    const other = await aside();
+    await prisma.payment.updateMany({ where: { userId }, data: { userId: other.id } });
+    await prisma.hoursPackage.updateMany({ where: { userId }, data: { userId: other.id } });
+    await prisma.credit.updateMany({ where: { userId }, data: { userId: other.id } });
+    for (let i = 0; i < count; i++) {
+      await prisma.payment.create({
+        data: { userId, purpose: "PACKAGE", packageHours: 5, amountAgorot: 13000, status: "SUCCEEDED", environment: "SANDBOX", provider: "ivr-sim", idempotencyKey: `list-${Date.now()}-${i}` },
+      });
+    }
+  }
+
+  test("היסטוריית התנועות: ניווט לפי מקום ברשימה, ורשימה ריקה", async () => {
+    await setPayments(3);
+    const call = await dial();
+    await call.press(PASSWORD, "5", "2");
+    ends(call.reply, ", לבאה 1, לשמיעה חוזרת 3");
+    await rejects(call, "2");
+    await call.press("1");
+    ends(call.reply, ", לבאה 1, לקודמת 2, לשמיעה חוזרת 3");
+    await call.press("1");
+    ends(call.reply, ", לקודמת 2, לשמיעה חוזרת 3");
+    assert.doesNotMatch(call.reply, /לבאה/);
+    await rejects(call, "1");
+    await call.hangup();
+
+    await setPayments(1);
+    const single = await dial();
+    await single.press(PASSWORD, "5", "2");
+    ends(single.reply, ", לשמיעה חוזרת 3");
+    assert.doesNotMatch(single.reply, /לבאה|לקודמת/);
+    await rejects(single, "1", "2");
+    await single.hangup();
+
+    await setPayments(0);
+    const none = await dial();
+    await none.press(PASSWORD, "5", "2");
+    assert.match(none.reply, /אין עדיין תנועות/, none.reply);
+    assert.doesNotMatch(none.reply, /לבאה|לקודמת|לשמיעה חוזרת/);
+    await none.hangup();
+  });
+
+  async function setShifts(count: number) {
+    const other = await aside();
+    await prisma.shift.updateMany({ where: { userId }, data: { userId: other.id } });
+    const [room] = await prisma.room.findMany({ take: 1 });
+    const { listShiftWindows } = await import("@/lib/shifts/windows-db");
+    const [window] = await listShiftWindows({ activeOnly: true });
+    for (let i = 0; i < count; i++) {
+      await prisma.shift.create({
+        data: { userId, roomId: room.id, weekday: i, windowId: window.id, startDate: "2027-01-03", endDate: "2027-03-31", status: "ACTIVE", occurrencePriceAgorot: 1000, createdById: userId },
+      });
+    }
+  }
+
+  test("הססיות שלכם: הבאה 1 וקודמת 6 רק כשיש לאן, ורשימה ריקה", async () => {
+    await setShifts(3);
+    const call = await dial();
+    await call.press(PASSWORD, "4", "1");
+    assert.match(call.reply, /לבאה 1, לתשלומים 2/, call.reply);
+    assert.doesNotMatch(call.reply, /לקודמת/);
+    await rejects(call, "6");
+    await call.press("1");
+    assert.match(call.reply, /לבאה 1, לקודמת 6, לתשלומים 2/, call.reply);
+    await call.press("1");
+    assert.match(call.reply, /לקודמת 6, לתשלומים 2/, call.reply);
+    assert.doesNotMatch(call.reply, /לבאה/);
+    await rejects(call, "1");
+    await call.press("6", "6");
+    assert.doesNotMatch(call.reply, /לקודמת/);
+    await call.hangup();
+
+    await setShifts(1);
+    const single = await dial();
+    await single.press(PASSWORD, "4", "1");
+    assert.match(single.reply, /לתשלומים 2/, single.reply);
+    assert.doesNotMatch(single.reply, /לבאה|לקודמת/);
+    await rejects(single, "1", "6");
+    await single.hangup();
+
+    await setShifts(0);
+    const none = await dial();
+    await none.press(PASSWORD, "4", "1");
+    assert.match(none.reply, /אין לכם ססיות/, none.reply);
+    assert.doesNotMatch(none.reply, /לבאה|לקודמת|לתשלומים/);
+    await none.hangup();
+  });
+
+  test("סעיפי מסמך: בסעיף הראשון רק הבא, באמצעי שניהם, באחרון רק הקודם", async () => {
+    const { documentOf } = await import("@/ivr/flows/legal");
+    const count = documentOf("terms").sections.length;
+    const call = await dial(STRANGER);
+    await call.press("7", "5", "1");
+    ends(call.reply, ", לסעיף הבא 1, לשמיעה חוזרת 3, לסעיף לפי מספר 4");
+    await rejects(call, "2");
+    await call.press("1");
+    ends(call.reply, ", לסעיף הבא 1, לקודם 2, לשמיעה חוזרת 3, לסעיף לפי מספר 4");
+    await call.press(...Array<string>(count - 2).fill("1"));
+    ends(call.reply, ", סוף המסמך, לקודם 2, לשמיעה חוזרת 3, לסעיף לפי מספר 4");
+    assert.doesNotMatch(call.reply, /לסעיף הבא/);
+    await rejects(call, "1");
+    await call.hangup();
+  });
 });

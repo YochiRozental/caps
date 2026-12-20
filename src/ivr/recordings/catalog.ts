@@ -199,7 +199,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [2, "cardsMenu", "לפרטים 1, לרכישה 2, לביטול כרטיסייה 3"],
       [3, "noActiveCard", "אין כרטיסייה פעילה"],
       [4, "cardItemMenu", "לבאה 1, לקודמת 2, לבקשת ביטול 3, לשנוצלו או פגו 4"],
-      [5, "cancelOnlyActive", "אפשר לבקש ביטול רק לכרטיסייה בתוקף עם יתרה"],
+      // 5 (ביטול רק לכרטיסייה בתוקף) הוצא משימוש: בזיכוי הביטול אינו מוצע. המספר לא ישמש שוב
       [6, "noPast", "אין כרטיסיות שנוצלו או פגו"],
       [7, "nothingToCancel", "אין כרטיסייה שאפשר לבקש את ביטולה"],
       [8, "requestExists", "כבר קיימת בקשה פתוחה"],
@@ -211,7 +211,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [14, "confirmCard", "בתוקף שנה, הרכישה לפי התקנון ומדיניות הביטולים, לאישור 1, למדיניות 2, לביטול 3"],
       [15, "noHistory", "אין עדיין תנועות"],
       [16, "historyMenu", "לבאה 1, לקודמת 2, לשמיעה חוזרת 3"],
-      [17, "noMoreHistory", "אין תנועות נוספות"],
+      // 17 (אין תנועות נוספות) הוצא משימוש: בתנועה האחרונה אין אפשרות לבאה. המספר לא ישמש שוב
       [18, "cancelOrContinue", "לביטולה 2, להמשך 3"],
       [19, "purchaseActivated", "תשלום הבדיקה התקבל, הרכישה הופעלה"],
       [20, "purchaseCancelled", "הרכישה בוטלה"],
@@ -219,6 +219,9 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [22, "cannotVerify", "לא הצלחנו לוודא את מצב התשלום, אל תשלמו שוב, פנו לשירות"],
       [23, "menu", "לרכישה 1, להיסטוריית התנועות 2"],
       [24, "buyWhat", "לכרטיסיית שעות 1, לססיה 2, להזמנת קליניקה 3"],
+      [25, "requestCancelOption", "לבקשת ביטול 3"],
+      [26, "usedOrExpiredOption", "לשנוצלו או פגו 4"],
+      [27, "repeat3", "לשמיעה חוזרת 3"],
     ],
   },
   {
@@ -245,6 +248,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [17, "pendingCancelled", "ביטול הרכישה הממתינה בוצע"],
       [18, "alreadyPaid", "הרכישה כבר שולמה"],
       [19, "cannotVerify", "לא הצלחנו לוודא שלא שולמה, אל תשלמו שוב, פנו לשירות"],
+      [20, "previousSession", "לקודמת 6"],
     ],
   },
   {
@@ -265,6 +269,8 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [11, "cardKind", "לקפסולות 1, לסדנאות 2"],
       [12, "workshopCards", "כרטיסיית סדנאות מנוצלת רק בחדר הסדנאות"],
       [13, "priceUnavailable", "המחירון אינו זמין כרגע"],
+      [14, "previousSection", "לקודם 2"],
+      [15, "sectionByNumber", "לסעיף לפי מספר 4"],
     ],
   },
   {

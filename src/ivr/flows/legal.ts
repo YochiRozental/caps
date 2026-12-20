@@ -1,4 +1,4 @@
-import type { Dialog } from "@/ivr/engine";
+import { listPosition, type Dialog } from "@/ivr/engine";
 import { LEGAL_DOCUMENTS, LEGAL_EXCERPTS, type LegalDocKey } from "@/content/legal";
 import type { LegalBlock, LegalSection } from "@/lib/legal-documents";
 
@@ -19,6 +19,19 @@ export const spokenNotice = (text: string) =>
   text.replace(/\{(\w+)\}/g, (match, key) => (key in LEGAL_DOCUMENTS ? LEGAL_DOCUMENTS[key as LegalDocKey].doc.title : match));
 
 export const documentOf = (key: LegalDocKey) => LEGAL_DOCUMENTS[key].doc;
+
+export const [NEXT_SECTION, PREVIOUS_SECTION, REPEAT_SECTION, SECTION_BY_NUMBER] =
+  "לסעיף הבא 1, לקודם 2, לשמיעה חוזרת 3, לסעיף לפי מספר 4".split(", ");
+
+/** סעיף ברשימה: בסעיף האחרון נאמר שזה סוף המסמך, ומוצעים רק המעברים שיש להם יעד */
+export function sectionStep(sections: readonly LegalSection[], index: number) {
+  const { next, previous } = listPosition(index, sections.length);
+  return {
+    text: `${sectionText(sections[index])}${next ? "" : ", סוף המסמך"}`,
+    next: next && (["1", NEXT_SECTION] as const),
+    previous: previous && (["2", PREVIOUS_SECTION] as const),
+  };
+}
 
 /** הסעיפים שהאתר מצטט באותו שלב (§7.11) */
 export async function playExcerpt(d: Dialog, context: keyof typeof LEGAL_EXCERPTS): Promise<void> {

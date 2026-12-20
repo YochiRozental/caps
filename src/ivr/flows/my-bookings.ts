@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { cancelAppointment } from "@/lib/booking";
 import { cancelBooking, type CancelResult } from "@/lib/payments/booking-payment";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
-import { Nav, menuLoop } from "@/ivr/engine";
+import { Nav, listPosition, menuLoop } from "@/ivr/engine";
 import { booking, roomName } from "@/ivr/flows/booking";
 import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
@@ -64,14 +64,15 @@ export async function myBookings(s: Session): Promise<void> {
     }
     index = Math.min(Math.max(index, 0), list.length - 1);
     const item = list[index];
-    const last = index === list.length - 1;
+    const { next, previous } = listPosition(index, list.length);
+    const last = !next;
     // רק אפשרויות ניווט שיש להן יעד. בהזמנה האחרונה 1 משמיע את הרשימה מחדש, ו-0 (לתפריט הראשי) מטופל במנוע
     const actions = last
-      ? `${index > 0 ? "לקודמת 2, " : ""}${ITEM_ACTIONS}, ${endOfList(list.length)}`
-      : index > 0
+      ? `${previous ? "לקודמת 2, " : ""}${ITEM_ACTIONS}, ${endOfList(list.length)}`
+      : previous
         ? "לבאה 1, לקודמת 2, לביטול 3, לפרטים 4, להיסטוריה 5"
         : `לבאה 1, ${ITEM_ACTIONS}`;
-    const key = await d.menu(`${describe(item)}, ${actions}`, index > 0 ? ["1", "2", "3", "4", "5"] : ["1", "3", "4", "5"]);
+    const key = await d.menu(`${describe(item)}, ${actions}`, previous ? ["1", "2", "3", "4", "5"] : ["1", "3", "4", "5"]);
     try {
       if (key === "1" && last) {
         index = 0;
@@ -107,12 +108,13 @@ async function history(s: Session) {
     () => {
       const a = rows[index];
       const item = `${roomName(a.room.key)}, ${say.when(a.startTime)}, ${a.status === "CANCELLED" ? "בוטלה" : "הסתיימה"}`;
-      const previous = index > 0 ? (["2"] as const) : [];
-      if (index === rows.length - 1) {
-        const back = index > 0 ? "לקודמת 2, " : "";
+      const position = listPosition(index, rows.length);
+      const previous = position.previous ? (["2"] as const) : [];
+      if (!position.next) {
+        const back = position.previous ? "לקודמת 2, " : "";
         return s.d.menu(`${item}, ${back}${endOfList(rows.length, found.length > rows.length)}`, ["1", ...previous, "0"]);
       }
-      const nav = index > 0 ? "לבאה 1, לקודמת 2" : "לבאה 1";
+      const nav = position.previous ? "לבאה 1, לקודמת 2" : "לבאה 1";
       return s.d.menu(`${item}, ${nav}, לחזרה כוכבית`, ["1", ...previous]);
     },
     async (key) => {

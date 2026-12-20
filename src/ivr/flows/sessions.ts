@@ -20,7 +20,7 @@ import {
   renewalStartDate,
   startShiftPurchase,
 } from "@/lib/shifts/purchase";
-import { G, Nav, menuLoop } from "@/ivr/engine";
+import { G, Nav, listPosition, menuLoop, type Option } from "@/ivr/engine";
 import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
@@ -185,7 +185,9 @@ async function changeRequest(s: Session, shift: ShiftView) {
   const windows = await listShiftWindows({ activeOnly: true });
   const proposed: { roomKey?: RoomKey; weekday?: number; windowId?: string } = {};
   for (;;) {
-    const key = await s.d.menu("לשינוי קליניקה 1, יום 2, משבצת 3, לשליחת הבקשה 4, לחזרה כוכבית", ["1", "2", "3", "4"]);
+    const [room, weekdayLabel, slot, send, back] = "לשינוי קליניקה 1, יום 2, משבצת 3, לשליחת הבקשה 4, לחזרה כוכבית".split(", ");
+    // אין משבצות פעילות: אין ממה לבחור, והאפשרות אינה מוצעת
+    const key = await s.d.choose("", [["1", room], ["2", weekdayLabel], windows.length > 0 && ["3", slot], ["4", send]], back);
     if (key === "1") {
       proposed.roomKey = await pickRoom(s);
       s.d.say(`נבחר ${roomName(proposed.roomKey)}`);
@@ -237,19 +239,25 @@ async function mine(s: Session) {
         s.d.say("אין לכם ססיות");
         throw new Nav("back");
       }
-      index %= list.length;
+      index = Math.min(index, list.length - 1);
+      const { next, previous } = listPosition(index, list.length);
       const shift = list[index];
       const open = (shift.status === "ACTIVE" || shift.status === "SUSPENDED") && !shift.openRequest;
-      const options: [string, string][] = [];
-      if (list.length > 1) options.push(["1", "לבאה 1"]);
-      options.push(["2", "לתשלומים 2"]);
-      if (!(await purchaseBlock(s))) options.push(["3", "לחידוש 3"]);
-      if (open) options.push(["4", "לבקשת שינוי 4"], ["5", "לבקשת ביטול 5"]);
-      const key = await s.d.menu(`${await describe(shift)}, ${options.map((o) => o[1]).join(", ")}`, options.map((o) => o[0]));
-      return { key, shift, count: list.length };
+      const options: Option<"1" | "2" | "3" | "4" | "5" | "6">[] = [
+        next && ["1", "לבאה 1"],
+        // 2 תפוס לתשלומים, ולכן הקודמת ב-6
+        previous && ["6", "לקודמת 6"],
+        ["2", "לתשלומים 2"],
+        !(await purchaseBlock(s)) && ["3", "לחידוש 3"],
+        open && ["4", "לבקשת שינוי 4"],
+        open && ["5", "לבקשת ביטול 5"],
+      ];
+      const key = await s.d.choose(await describe(shift), options);
+      return { key, shift };
     },
-    async ({ key, shift, count }) => {
-      if (key === "1") index = (index + 1) % count;
+    async ({ key, shift }) => {
+      if (key === "1") index++;
+      else if (key === "6") index--;
       else if (key === "2") s.d.say(paymentsText(shift));
       else if (key === "3") await renew(s, shift);
       else if (key === "4") await changeRequest(s, shift);

@@ -5,7 +5,7 @@ import type { LegalDocKey } from "@/content/legal";
 import { menuLoop } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import type { Line } from "@/ivr/session";
-import { documentOf, playExcerpt, sectionText } from "@/ivr/flows/legal";
+import { documentOf, playExcerpt, sectionStep, REPEAT_SECTION, SECTION_BY_NUMBER } from "@/ivr/flows/legal";
 import { addDays } from "@/ivr/flows/booking";
 
 const ABOUT =
@@ -47,12 +47,13 @@ async function readDocument(line: Line, key: LegalDocKey) {
   d.say(`${doc.title}${doc.updated ? `, עודכן ב${doc.updated}` : ""}, ${doc.sections.length} סעיפים`);
   let index = 0;
   await menuLoop(
-    () => d.menu(`${sectionText(doc.sections[index])}, לסעיף הבא 1, לקודם 2, לשמיעה חוזרת 3, לסעיף לפי מספר 4`, ["1", "2", "3", "4"]),
+    () => {
+      const { text, next, previous } = sectionStep(doc.sections, index);
+      return d.choose(text, [next, previous, ["3", REPEAT_SECTION], doc.sections.length > 1 && ["4", SECTION_BY_NUMBER]]);
+    },
     async (choice) => {
-      if (choice === "1") {
-        if (index < doc.sections.length - 1) index++;
-        else d.say("סוף המסמך");
-      } else if (choice === "2") index = Math.max(0, index - 1);
+      if (choice === "1") index++;
+      else if (choice === "2") index--;
       else if (choice === "4") {
         const number = await d.number("הקישו את מספר הסעיף וסולמית", 3, (raw) => raw);
         const found = doc.sections.findIndex((s) => s.number === number);
