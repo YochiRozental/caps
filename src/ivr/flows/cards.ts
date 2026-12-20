@@ -41,6 +41,11 @@ const [NEXT, PREVIOUS, REQUEST_CANCEL, USED_OR_EXPIRED] = "לבאה 1, לקוד�
 
 type BalanceView = Awaited<ReturnType<typeof getBalanceView>>;
 
+const [DETAILS, BUY, CANCEL_CARD] = "לפרטים 1, לרכישה 2, לביטול כרטיסייה 3".split(", ");
+
+/** כרטיסייה פעילה שאפשר לבקש את ביטולה: אין לה בקשה פתוחה או מאושרת */
+const canRequestCancel = (p: PackageView) => !["PENDING", "APPROVED"].includes(p.cancellationRequest?.status ?? "");
+
 const pastLines = (view: BalanceView) => [
   ...view.expiredPackages.map((p) => `כרטיסיית ${p.hours} שעות פגה ב${day(p.expiresAt)}, ${say.duration(p.minutesRemaining)} לא נוצלו`),
   ...view.exhaustedPackages.map((p) => `כרטיסיית ${p.hours} שעות נוצלה במלואה`),
@@ -60,7 +65,7 @@ export async function cards(s: Session): Promise<void> {
       const status = empty
         ? "אין לכם שעות זמינות"
         : `יש לכם ${say.duration(b.regular)} לקפסולות${b.workshop ? ` ו${say.duration(b.workshop)} לסדנאות` : ""}`;
-      return d.menu(`${status}, לפרטים 1, לרכישה 2, לביטול כרטיסייה 3`, ["1", "2", "3"]);
+      return d.choose(status, [["1", DETAILS], ["2", BUY], b.view.packages.some(canRequestCancel) && ["3", CANCEL_CARD]]);
     },
     async (key) => {
       if (key === "1") await list(s);
@@ -91,8 +96,8 @@ async function list(s: Session) {
     index = Math.max(0, Math.min(index, lines.length - 1));
     const current = lines.at(index);
     const { next, previous } = listPosition(index, lines.length);
-    // ביטול מוצע רק לכרטיסייה (לא לזיכוי) שאין לה בקשה ממתינה
-    const cancellable = current?.pack && current.pack.cancellationRequest?.status !== "PENDING" ? current.pack : null;
+    // ביטול מוצע רק לכרטיסייה (לא לזיכוי) שאפשר לבקש את ביטולה
+    const cancellable = current?.pack && canRequestCancel(current.pack) ? current.pack : null;
     const key = await d.choose(current ? current.text : "אין כרטיסייה פעילה", [
       next && ["1", NEXT],
       previous && ["2", PREVIOUS],
@@ -127,8 +132,7 @@ async function past(s: Session) {
 
 async function cancelChoice(s: Session) {
   const { view } = await balances(s);
-  // כרטיסייה עם בקשה ממתינה אינה מוצעת שוב
-  const eligible = view.packages.filter((p) => p.cancellationRequest?.status !== "PENDING").slice(0, 9);
+  const eligible = view.packages.filter(canRequestCancel).slice(0, 9);
   if (!eligible.length) {
     s.d.say(view.packages.length ? "כבר קיימת בקשה פתוחה" : "אין כרטיסייה שאפשר לבקש את ביטולה");
     return;

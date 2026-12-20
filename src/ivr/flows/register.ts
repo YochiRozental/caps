@@ -21,14 +21,18 @@ export const PHONE_REGISTER_LIMITS = {
   all: { max: 30, windowMs: 60 * 60_000 },
 } as const;
 
-/** שמיעת מסמך שלם סעיף אחר סעיף; כוכבית או אפס חוזרים לתפריט ההסכמה */
+/** שניות ההמתנה להקשה אחרי הסעיף האחרון, לפני החזרה האוטומטית להסכמה */
+const END_OF_DOCUMENT_WAIT = 3;
+
+/** שמיעת מסמך שלם סעיף אחר סעיף, וחזרה לתפריט ההסכמה בסופו; כוכבית או אפס חוזרים אליו בכל שלב */
 async function hearDocument(line: Line, key: "terms" | "privacy") {
   const { d } = line;
   try {
     const { sections } = documentOf(key);
     for (let index = 0; sections.length; ) {
       const { text, next, previous } = sectionStep(sections, index);
-      const choice = await d.choose(text, [next, previous], next ? "" : "לחזרה כוכבית");
+      const choice = next ? await d.choose(text, [next, previous]) : await d.chooseOrContinue(text, [previous], END_OF_DOCUMENT_WAIT);
+      if (!choice) return;
       index += choice === "1" ? 1 : -1;
     }
   } catch (err) {

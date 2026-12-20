@@ -53,6 +53,16 @@ export function listPosition(index: number, count: number) {
 /** אפשרות בתפריט: המקש והנוסח שלו. false = אינה רלוונטית עכשיו, לא מושמעת והמקש שלה אינו תקין */
 export type Option<K extends string> = readonly [key: K, label: string] | false;
 
+/** פענוח הקשה בתפריט: כוכבית = חזרה, אפס = תפריט ראשי (אלא אם הם מבין האפשרויות) */
+function digit<K extends string>(keys: readonly K[]) {
+  return (raw: string): K | null => {
+    if ((keys as readonly string[]).includes(raw)) return raw as K;
+    if (raw === "*") throw new Nav("back");
+    if (raw === "0") throw new Nav("main");
+    return null;
+  };
+}
+
 export class Dialog {
   private queue: (string | Msg)[] = [];
 
@@ -122,12 +132,18 @@ export class Dialog {
    * קלט כללי: parse מחזיר null להקשה שגויה. פעמיים בלי תגובה = ניתוק, שלוש הקשות שגויות = חזרה.
    * back=false: כוכבית עוברת ל-parse (למשל במסך הסיסמה).
    */
-  private async ask<T>(prompt: string, maxDigits: number, parse: (raw: string) => T | null): Promise<T> {
+  private async ask<T>(
+    prompt: string,
+    maxDigits: number,
+    parse: (raw: string) => T | null,
+    { onSilence, secWait }: { onSilence?: T; secWait?: number } = {},
+  ): Promise<T> {
     let invalid = 0;
     let silent = 0;
     for (;;) {
-      const raw = await this.read(this.take(prompt), maxDigits);
+      const raw = await this.read(this.take(prompt), maxDigits, secWait);
       if (!raw) {
+        if (onSilence !== undefined) return onSilence;
         if (++silent >= 2) this.end(G.goodbye);
         this.say(G.noInput);
         continue;
@@ -141,12 +157,15 @@ export class Dialog {
 
   /** תפריט של ספרה אחת. כוכבית = חזרה, אפס = תפריט ראשי (אלא אם הם מבין האפשרויות) */
   async menu<K extends string>(prompt: string, keys: readonly K[]): Promise<K> {
-    return this.ask(prompt, 1, (raw) => {
-      if ((keys as readonly string[]).includes(raw)) return raw as K;
-      if (raw === "*") throw new Nav("back");
-      if (raw === "0") throw new Nav("main");
-      return null;
-    });
+    return this.ask(prompt, 1, digit(keys));
+  }
+
+  /** כמו choose, אבל בלי הקשה תוך secWait שניות ממשיכים הלאה (מחזיר null). לסוף השמעה שאין אחריה מה לבחור */
+  async chooseOrContinue<K extends string>(lead: string, options: readonly Option<K>[], secWait: number): Promise<K | null> {
+    const open = options.filter((o) => o !== false);
+    const keys = open.map(([key]) => key);
+    const choice = await this.ask<K | "">([lead, ...open.map(([, label]) => label)].join(", "), 1, digit<K>(keys), { onSilence: "", secWait });
+    return choice || null;
   }
 
   /**

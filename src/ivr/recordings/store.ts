@@ -1,13 +1,41 @@
 import { FOLDERS, RECORDINGS_ROOT } from "@/ivr/recordings/catalog";
+import { parseYemotTime } from "@/ivr/recordings/orphans";
 
 /**
  * אילו הקלטות מערכת קיימות בימות. הרשימה נטענת ברקע ונשמרת בזיכרון: שיחה לעולם לא ממתינה לה.
  * תקלה ברשימה = נשארים עם הידוע, ובהיעדרו הקראה ממוחשבת.
  */
 export interface Recordings {
-  has(file: string): boolean;
+  /** הנתיב להשמעה של הודעת הקטלוג, או undefined כשאין לה הקלטה. ימות משנה שמות בהעלאה, ולכן הוא עשוי להיות שונה */
+  find(file: string): string | undefined;
   /** מתחיל טעינה ברקע אם הרשימה ישנה. חוזר מיד */
   refreshIfStale(): void;
+}
+
+interface RemoteRecording {
+  name?: unknown;
+  mtime?: unknown;
+  meta?: { title?: unknown } | null;
+}
+
+/**
+ * ימות ממספרת מחדש קבצים שמועלים (000, 001, ...) ושומרת את השם המקורי בכותרת. לכן מספר ההודעה נלקח מהכותרת,
+ * ורק לקובץ בלי כותרת משם הקובץ. כמה קבצים לאותה הודעה: החדש ביותר
+ */
+function mapRecordings(dir: string, files: RemoteRecording[]): Map<string, string> {
+  const found = new Map<string, { actual: string; titled: boolean; at: number }>();
+  for (const file of files) {
+    const name = typeof file.name === "string" ? /^(\d{3})\.wav$/i.exec(file.name)?.[1] : undefined;
+    if (!name) continue;
+    const title = typeof file.meta?.title === "string" ? file.meta.title.trim() : "";
+    const number = title ? /^(\d{3})(\.\w+)?$/.exec(title)?.[1] : name;
+    if (!number) continue;
+    const entry = { actual: `${dir}/${name}`, titled: !!title, at: typeof file.mtime === "string" ? (parseYemotTime(file.mtime)?.getTime() ?? 0) : 0 };
+    const key = `${dir}/${number}`;
+    const current = found.get(key);
+    if (!current || Number(entry.titled) > Number(current.titled) || (entry.titled === current.titled && entry.at > current.at)) found.set(key, entry);
+  }
+  return new Map([...found].map(([key, value]) => [key, value.actual]));
 }
 
 export const LIST_URL = "https://www.call2all.co.il/ym/api/GetIVR2Dir";
@@ -15,7 +43,9 @@ const TTL_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 
 export class YemotRecordings implements Recordings {
-  private files = new Map<number, string[]>();
+  /** לכל תיקייה: נתיב הקטלוג -> הנתיב בפועל בימות */
+  private files = new Map<number, Map<string, string>>();
+  private failure = "";
   private loadedAt = 0;
   private loading: Promise<void> | null = null;
 
@@ -25,9 +55,11 @@ export class YemotRecordings implements Recordings {
     private readonly now: () => number = Date.now,
   ) {}
 
-  has(file: string): boolean {
-    for (const list of this.files.values()) if (list.includes(file)) return true;
-    return false;
+  find(file: string): string | undefined {
+    for (const list of this.files.values()) {
+      const actual = list.get(file);
+      if (actual) return actual;
+    }
   }
 
   refreshIfStale(): void {
@@ -52,11 +84,11 @@ export class YemotRecordings implements Recordings {
       }),
     );
     // תיקייה שעוד לא נוצרה בימות מחזירה שגיאה: זה מצב תקין, ולכן נרשם רק כשכולן נכשלו
-    if (failed === FOLDERS.length) console.warn("[ivr] system recordings list unavailable, using text to speech");
+    if (failed === FOLDERS.length) console.warn(`[ivr] system recordings list unavailable, using text to speech (${this.failure})`);
   }
 
   /** null = לא ניתן לקבל את הרשימה (הקודמת נשמרת) */
-  private async list(folder: number): Promise<string[] | null> {
+  private async list(folder: number): Promise<Map<string, string> | null> {
     try {
       const response = await this.fetcher(LIST_URL, {
         method: "POST",
@@ -64,13 +96,15 @@ export class YemotRecordings implements Recordings {
         body: new URLSearchParams({ token: this.apiKey, path: `ivr2:${RECORDINGS_ROOT}/${folder}` }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      const data = (await response.json()) as { responseStatus?: string; files?: { name?: unknown }[] };
-      if (data.responseStatus !== "OK" || !Array.isArray(data.files)) return null;
-      return data.files.flatMap((f) => {
-        const match = typeof f.name === "string" ? /^(\d{3})\.wav$/i.exec(f.name) : null;
-        return match ? [`${RECORDINGS_ROOT}/${folder}/${match[1]}`] : [];
-      });
-    } catch {
+      const data = (await response.json()) as { responseStatus?: string; message?: unknown; files?: RemoteRecording[] };
+      if (data.responseStatus !== "OK" || !Array.isArray(data.files)) {
+        // נוסח התשובה של ימות, בלי המפתח: בלעדיו אי אפשר לדעת למה הרשימה נדחתה
+        this.failure = `http ${response.status}, ${data.responseStatus}: ${String(data.message ?? "").replaceAll(this.apiKey, "***").slice(0, 150)}`;
+        return null;
+      }
+      return mapRecordings(`${RECORDINGS_ROOT}/${folder}`, data.files);
+    } catch (err) {
+      this.failure = err instanceof Error ? err.name : "unknown error";
       return null;
     }
   }
