@@ -12,7 +12,16 @@ import { openBlockedCancelInquiry } from "@/ivr/flows/inquiry";
 
 const DAY = 24 * 3_600_000;
 
-const END_OF_LIST = "סיימתם לשמוע את כל ההזמנות שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0";
+const ITEM_ACTIONS = "לביטול 3, לפרטים 4, להיסטוריה 5";
+const HISTORY_LIMIT = 30;
+
+/** הודעת סוף הרשימה, לפי מספר ההזמנות שהושמעו. capped: יש עוד הזמנות ישנות שלא הושמעו */
+function endOfList(count: number, capped = false): string {
+  if (count === 1) return "סיימתם לשמוע את ההזמנה שלכם, להשמעה חוזרת הקישו 1, לחזרה לתפריט הקודם הקישו 0";
+  if (capped) return `סיימתם לשמוע את ${count} ההזמנות האחרונות שלכם, להשמעה חוזרת הקישו 1, לחזרה לתפריט הקודם הקישו 0`;
+  const all = count === 2 ? "שתי ההזמנות" : `כל ${count} ההזמנות`;
+  return `סיימתם לשמוע את ${all} שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0`;
+}
 
 async function upcoming(s: Session) {
   await currentUser(s);
@@ -55,17 +64,20 @@ export async function myBookings(s: Session): Promise<void> {
     }
     index = Math.min(Math.max(index, 0), list.length - 1);
     const item = list[index];
-    const key = await d.menu(`${describe(item)}, לבאה 1, לקודמת 2, לביטול 3, לפרטים 4, להיסטוריה 5`, ["1", "2", "3", "4", "5"]);
-    if (key === "1" && index === list.length - 1) {
-      // התפריט הקודם כאן הוא הראשי: 0 (וכוכבית) יוצאים מהשלוחה דרך מנוע התפריטים
-      await d.menu(END_OF_LIST, ["1"]);
-      index = 0;
-      announced = false;
-      continue;
-    }
+    const last = index === list.length - 1;
+    // רק אפשרויות ניווט שיש להן יעד. בהזמנה האחרונה 1 משמיע את הרשימה מחדש, ו-0 (לתפריט הראשי) מטופל במנוע
+    const actions = last
+      ? `${index > 0 ? "לקודמת 2, " : ""}${ITEM_ACTIONS}, ${endOfList(list.length)}`
+      : index > 0
+        ? "לבאה 1, לקודמת 2, לביטול 3, לפרטים 4, להיסטוריה 5"
+        : `לבאה 1, ${ITEM_ACTIONS}`;
+    const key = await d.menu(`${describe(item)}, ${actions}`, index > 0 ? ["1", "2", "3", "4", "5"] : ["1", "3", "4", "5"]);
     try {
-      if (key === "1") index++;
-      else if (key === "2") index = (index - 1 + list.length) % list.length;
+      if (key === "1" && last) {
+        index = 0;
+        announced = false;
+      } else if (key === "1") index++;
+      else if (key === "2") index--;
       else if (key === "3") await cancel(s, item.id);
       else if (key === "4") d.say(details(item));
       else await history(s);
@@ -76,15 +88,16 @@ export async function myBookings(s: Session): Promise<void> {
 }
 
 async function history(s: Session) {
-  const rows = await prisma.appointment.findMany({
+  const found = await prisma.appointment.findMany({
     where: {
       userId: s.userId,
       OR: [{ status: "CANCELLED" }, { status: "CONFIRMED", endTime: { lte: new Date() } }],
     },
     include: { room: true },
     orderBy: { startTime: "desc" },
-    take: 30,
+    take: HISTORY_LIMIT + 1,
   });
+  const rows = found.slice(0, HISTORY_LIMIT);
   if (!rows.length) {
     s.d.say("אין היסטוריה");
     return;
@@ -92,21 +105,21 @@ async function history(s: Session) {
   let index = 0;
   await menuLoop<"1" | "2" | "0">(
     () => {
-      // index === rows.length: סוף הרשימה
-      if (index === rows.length) return s.d.menu(END_OF_LIST, ["1", "0"]);
       const a = rows[index];
-      return s.d.menu(
-        `${roomName(a.room.key)}, ${say.when(a.startTime)}, ${a.status === "CANCELLED" ? "בוטלה" : "הסתיימה"}, לבאה 1, לקודמת 2, לחזרה כוכבית`,
-        ["1", "2"],
-      );
+      const item = `${roomName(a.room.key)}, ${say.when(a.startTime)}, ${a.status === "CANCELLED" ? "בוטלה" : "הסתיימה"}`;
+      const previous = index > 0 ? (["2"] as const) : [];
+      if (index === rows.length - 1) {
+        const back = index > 0 ? "לקודמת 2, " : "";
+        return s.d.menu(`${item}, ${back}${endOfList(rows.length, found.length > rows.length)}`, ["1", ...previous, "0"]);
+      }
+      const nav = index > 0 ? "לבאה 1, לקודמת 2" : "לבאה 1";
+      return s.d.menu(`${item}, ${nav}, לחזרה כוכבית`, ["1", ...previous]);
     },
     async (key) => {
-      if (index === rows.length) {
-        // התפריט הקודם כאן הוא ההזמנות שלי, לא התפריט הראשי
-        if (key === "0") return "exit";
-        index = 0;
-      } else if (key === "1") index++;
-      else index = (index + rows.length - 1) % rows.length;
+      // בסוף הרשימה: 0 חוזר להזמנות שלי (התפריט הקודם), לא לתפריט הראשי
+      if (key === "0") return "exit";
+      if (key === "2") index--;
+      else index = index === rows.length - 1 ? 0 : index + 1;
     },
   );
 }

@@ -165,7 +165,12 @@
 | `014.wav` | `myBookings.blockedCancel` | החשבון חסום ולא ניתן לבטל, לפתיחת פנייה להנהלה 1 |
 | `015.wav` | `myBookings.inquiryExists` | כבר קיימת פנייה להזמנה זו |
 | `016.wav` | `myBookings.notFound` | ההזמנה לא נמצאה |
-| `017.wav` | `myBookings.endOfList` | סיימתם לשמוע את כל ההזמנות שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0 |
+| `018.wav` | `myBookings.endOfSingle` | סיימתם לשמוע את ההזמנה שלכם |
+| `019.wav` | `myBookings.endReplay` | להשמעה חוזרת הקישו 1, לחזרה לתפריט הקודם הקישו 0 |
+| `020.wav` | `myBookings.endReplayAll` | להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0 |
+| `021.wav` | `myBookings.itemActions` | לביטול 3, לפרטים 4, להיסטוריה 5 |
+| `022.wav` | `myBookings.next` | לבאה 1 |
+| `023.wav` | `myBookings.previous` | לקודמת 2 |
 
 ## כרטיסיות ותשלומים: תיקייה `90/7`
 
