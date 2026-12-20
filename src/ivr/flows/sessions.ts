@@ -28,6 +28,7 @@ import { addDays, roomName } from "@/ivr/flows/booking";
 import { simulatePayment } from "@/ivr/flows/payment-sim";
 import { playExcerpt } from "@/ivr/flows/legal";
 import { releaseLeftovers } from "@/ivr/flows/leftovers";
+import { sessionPriceList } from "@/ivr/flows/pricing";
 
 type Window = Awaited<ReturnType<typeof listShiftWindows>>[number];
 
@@ -259,12 +260,8 @@ async function mine(s: Session) {
 
 async function prices(s: Session) {
   const windows = await listShiftWindows({ activeOnly: true });
-  const lines = windows.map(
-    (w) =>
-      `${w.name}, ${hours(w)}: בקפסולה ${say.money(w.monthlyPriceAgorot)} לחודש, ולמסלול המלא ${say.money(w.monthlyPriceAgorot * 3)}, בסדנאות ${say.money(w.workshopMonthlyPriceAgorot)} לחודש`,
-  );
   await menuLoop(
-    () => s.d.menu(`${lines.length ? `${lines.join(", ")}, בקפסולה 1 ו2 יחד כפול` : "המחירון אינו זמין כרגע"}, לשמיעה חוזרת 1`, ["1"]),
+    () => s.d.menu(`${windows.length ? sessionPriceList(windows) : "המחירון אינו זמין כרגע"}, לשמיעה חוזרת 1`, ["1"]),
     async () => {},
   );
 }
