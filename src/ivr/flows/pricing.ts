@@ -2,10 +2,19 @@ import { getRegularPricing, hoursPackageOptions, workshopHoursPackageOptions } f
 import { TRIAL_DISCOUNT_PERCENT, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
 import { isShiftsEnabled } from "@/lib/shifts/flag";
-import { shiftHourlyAgorot } from "@/lib/shifts/windows";
+import { shiftHourlyAgorot, type ShiftWindowDef } from "@/lib/shifts/windows";
 import { menuLoop, type Dialog } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import type { Line } from "@/ivr/session";
+
+/** מחירון הססיות להקראה, לשלוחות 4 ו-8: מחיר לשעה כמו בעמוד המחירון באתר */
+export function sessionPriceList(windows: ShiftWindowDef[]): string {
+  const lines = windows.map(
+    (w) =>
+      `${w.name}, משעה ${say.timeOfDay(w.startMinutes)} עד ${say.timeOfDay(w.endMinutes)}, בקפסולה ${say.money(shiftHourlyAgorot(w.monthlyPriceAgorot, w))} לשעה, בסדנאות ${say.money(shiftHourlyAgorot(w.workshopMonthlyPriceAgorot, w))} לשעה`,
+  );
+  return `${lines.join(", ")}, בקפסולה 1 ו2 כפול, 12 מפגשים בעסקה אחת`;
+}
 
 /** שמיעת הודעה עם חזרה לפי בקשה */
 async function repeatable(d: Dialog, text: string) {
@@ -34,11 +43,7 @@ async function sessions(d: Dialog) {
     await repeatable(d, "המחירון אינו זמין כרגע");
     return;
   }
-  const lines = windows.map(
-    (w) =>
-      `${w.name}, משעה ${say.timeOfDay(w.startMinutes)} עד ${say.timeOfDay(w.endMinutes)}, בקפסולה ${say.money(shiftHourlyAgorot(w.monthlyPriceAgorot, w))} לשעה, בסדנאות ${say.money(shiftHourlyAgorot(w.workshopMonthlyPriceAgorot, w))} לשעה`,
-  );
-  await repeatable(d, `${lines.join(", ")}, בקפסולה 1 ו2 כפול, 12 מפגשים בעסקה אחת`);
+  await repeatable(d, sessionPriceList(windows));
 }
 
 async function trial() {
