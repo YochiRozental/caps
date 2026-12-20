@@ -1033,6 +1033,19 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal((await accountUser()).passwordHash, reset.passwordHash);
   });
 
+  test("בדיקת הקלדה (מסד בדיקות בלבד): מקלדת דואר, איות עם כרוכית ונקודה, ולא נשמר דבר", async () => {
+    const call = await inAccount();
+    assert.match(call.reply, /לבדיקת הקלדה 8/, call.reply);
+    const before = await accountUser();
+    await call.press("8", "3");
+    assert.match(call.reply, /EmailKeyboard/, call.reply);
+    await call.press("ab1@cd.co");
+    assert.match(call.reply, /התקבלו 9 תווים.*כרוכית.*נקודה/, call.reply);
+    await call.press("*");
+    assert.match(call.reply, /לשינוי סיסמה 4/, call.reply);
+    assert.deepEqual((await accountUser()).updatedAt, before.updatedAt);
+  });
+
   test("סיסמה זמנית מהניהול: ספרות בלבד, וחובה להחליף בקו", async () => {
     const { setTemporaryPassword, updateCustomerDetails } = await import("@/lib/admin-customer-tools");
     const temporary = await setTemporaryPassword("admin-test", userId);
@@ -1061,10 +1074,17 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
   test("שינוי מייל בניהול נשמר רק אחרי אימות הקוד", async () => {
     const { sendEmailCode, confirmEmailCode } = await import("@/lib/admin-customer-tools");
+    // קישור איפוס שנשלח לכתובת הקודמת, וקישור Google קיים
+    await prisma.passwordResetToken.create({ data: { userId, tokenHash: "old-address-token", expiresAt: new Date(Date.now() + 3_600_000) } });
+    await prisma.oAuthAccount.create({ data: { provider: "google", providerAccountId: "sub-sara", email: "sara@example.com", userId } });
     assert.equal((await sendEmailCode("admin-test", userId, "new@example.com")).ok, true);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email, "sara@example.com");
     assert.equal((await confirmEmailCode("admin-test", userId, "new@example.com", mailedCode())).ok, true);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email, "new@example.com");
+    assert.ok((await prisma.passwordResetToken.findUniqueOrThrow({ where: { tokenHash: "old-address-token" } })).usedAt, "הקישור לכתובת הקודמת מבוטל");
+    const { resolveGoogleLogin } = await import("@/lib/google-auth");
+    assert.deepEqual(await resolveGoogleLogin({ sub: "sub-sara", email: "sara@example.com", emailVerified: true }, null, prisma), { ok: true, userId });
+    await prisma.oAuthAccount.deleteMany({ where: { userId } });
   });
 
   test("הרשמה מהאתר שלא אומתה: משלימים אימות בקו, בלי כניסה לחשבון", async () => {

@@ -4,6 +4,7 @@ import { G, menuLoop, Nav } from "@/ivr/engine";
 import { checkPassword, choosePassword, savePassword, waitText } from "@/ivr/flows/password";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
+import { typingTrial, typingTrialAvailable } from "@/ivr/flows/typing-trial";
 
 const STATUS = { PENDING: "ממתין", APPROVED: "מאושר", BLOCKED: "חסום" } as const;
 const UPDATE = "לשינוי שם או דואר אלקטרוני השאירו הודעה בשלוחה 9, לשינוי מספר טלפון או מספר זהות פנו להנהלה";
@@ -89,16 +90,18 @@ export async function account(s: Session): Promise<void> {
   await menuLoop(
     async () => {
       const needsDeclaration = !(await currentUser(s)).adultDeclaredAt;
+      const trial = await typingTrialAvailable();
       return s.d.menu(
-        `לפרטי החשבון 1, להתנתקות 2${needsDeclaration ? ", להצהרה 3" : ""}, לשינוי סיסמה 4`,
-        needsDeclaration ? (["1", "2", "3", "4"] as const) : (["1", "2", "4"] as const),
+        `לפרטי החשבון 1, להתנתקות 2${needsDeclaration ? ", להצהרה 3" : ""}, לשינוי סיסמה 4${trial ? ", לבדיקת הקלדה 8" : ""}`,
+        ["1", "2", "4", ...(needsDeclaration ? (["3"] as const) : []), ...(trial ? (["8"] as const) : [])] as ("1" | "2" | "3" | "4" | "8")[],
       );
     },
     async (key) => {
       if (key === "1") await details(s);
       else if (key === "2") s.d.end("התנתקתם, להתראות");
       else if (key === "3") await declare(s);
-      else await changePassword(s);
+      else if (key === "4") await changePassword(s);
+      else await typingTrial(s);
     },
   );
 }
