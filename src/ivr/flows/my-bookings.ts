@@ -12,6 +12,8 @@ import { openBlockedCancelInquiry } from "@/ivr/flows/inquiry";
 
 const DAY = 24 * 3_600_000;
 
+const END_OF_LIST = "סיימתם לשמוע את כל ההזמנות שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0";
+
 async function upcoming(s: Session) {
   await currentUser(s);
   return prisma.appointment.findMany({
@@ -54,8 +56,15 @@ export async function myBookings(s: Session): Promise<void> {
     index = Math.min(Math.max(index, 0), list.length - 1);
     const item = list[index];
     const key = await d.menu(`${describe(item)}, לבאה 1, לקודמת 2, לביטול 3, לפרטים 4, להיסטוריה 5`, ["1", "2", "3", "4", "5"]);
+    if (key === "1" && index === list.length - 1) {
+      // התפריט הקודם כאן הוא הראשי: 0 (וכוכבית) יוצאים מהשלוחה דרך מנוע התפריטים
+      await d.menu(END_OF_LIST, ["1"]);
+      index = 0;
+      announced = false;
+      continue;
+    }
     try {
-      if (key === "1") index = (index + 1) % list.length;
+      if (key === "1") index++;
       else if (key === "2") index = (index - 1 + list.length) % list.length;
       else if (key === "3") await cancel(s, item.id);
       else if (key === "4") d.say(details(item));
@@ -81,8 +90,10 @@ async function history(s: Session) {
     return;
   }
   let index = 0;
-  await menuLoop(
+  await menuLoop<"1" | "2" | "0">(
     () => {
+      // index === rows.length: סוף הרשימה
+      if (index === rows.length) return s.d.menu(END_OF_LIST, ["1", "0"]);
       const a = rows[index];
       return s.d.menu(
         `${roomName(a.room.key)}, ${say.when(a.startTime)}, ${a.status === "CANCELLED" ? "בוטלה" : "הסתיימה"}, לבאה 1, לקודמת 2, לחזרה כוכבית`,
@@ -90,7 +101,12 @@ async function history(s: Session) {
       );
     },
     async (key) => {
-      index = (index + (key === "1" ? 1 : rows.length - 1)) % rows.length;
+      if (index === rows.length) {
+        // התפריט הקודם כאן הוא ההזמנות שלי, לא התפריט הראשי
+        if (key === "0") return "exit";
+        index = 0;
+      } else if (key === "1") index++;
+      else index = (index + rows.length - 1) % rows.length;
     },
   );
 }

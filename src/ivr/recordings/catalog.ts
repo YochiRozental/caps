@@ -181,6 +181,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [14, "blockedCancel", "החשבון חסום ולא ניתן לבטל, לפתיחת פנייה להנהלה 1"],
       [15, "inquiryExists", "כבר קיימת פנייה להזמנה זו"],
       [16, "notFound", "ההזמנה לא נמצאה"],
+      [17, "endOfList", "סיימתם לשמוע את כל ההזמנות שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0"],
     ],
   },
   {
