@@ -1,4 +1,5 @@
 import type { Call, Msg } from "yemot-router2";
+import { RECORDINGS_ROOT } from "@/ivr/recordings/catalog";
 import { renderText } from "@/ivr/recordings/render";
 import type { Recordings } from "@/ivr/recordings/store";
 
@@ -84,6 +85,9 @@ export class Dialog {
   private take(prompt: string): Msg[] {
     const all = [...this.queue, prompt].flatMap((item) => (typeof item === "string" ? renderText(item, this.recordings) : [item]));
     this.queue = [];
+    // כמה הקלטות מערכת נשלחו להשמעה בהנחיה הזו: החיווי היחיד בלוג שהקו מפנה לקבצים ולא מקריא
+    const played = all.filter((m) => m.type === "file" && String(m.data).startsWith(`${RECORDINGS_ROOT}/`)).length;
+    if (played) console.log(`[ivr] system recordings in prompt=${played} of ${all.length} parts callId=${this.call.callId}`);
     return all;
   }
 
