@@ -1035,7 +1035,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: started.paymentId } })).status, "CANCELLED");
   });
 
-  const END = /^read=t-סיימתם לשמוע את כל ההזמנות שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0=/;
+  const TAIL = "לחזרה לתפריט הקודם הקישו 0";
+  const ALL = (all: string) => `סיימתם לשמוע את ${all} שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, ${TAIL}=`;
+  const SINGLE = `סיימתם לשמוע את ההזמנה שלכם, להשמעה חוזרת הקישו 1, ${TAIL}=`;
 
   /** מחליף את כל ההזמנות של המשתמשת: future הזמנות עתידיות ו-past שהסתיימו */
   async function setBookings(future: number, past: number) {
@@ -1053,23 +1055,36 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     }
   }
 
-  test("ההזמנות שלי: בסוף הרשימה אין חזרה להתחלה, 1 משמיע שוב כולל המספר, 0 לתפריט", async () => {
+  test("ההזמנות שלי: הודעת הסיום נשמעת עם ההזמנה האחרונה, והניווט מוצע רק כשיש לאן", async () => {
     await setBookings(3, 0);
     const call = await dial();
     await call.press(PASSWORD, "2");
     assert.match(call.reply, /^read=t-יש 3 הזמנות קרובות/, call.reply);
+    assert.match(call.reply, /, לבאה 1, לביטול 3, לפרטים 4, להיסטוריה 5=/, call.reply);
+    assert.doesNotMatch(call.reply, /לקודמת|סיימתם/);
     const first = call.reply.match(/t-([^.=]+), לבאה 1/)?.[1];
     assert.ok(first, call.reply);
-    await call.press("1", "1");
-    assert.doesNotMatch(call.reply, /סיימתם/);
+    await call.press("2");
+    assert.match(call.reply, /ההקשה אינה תקינה/);
     await call.press("1");
-    assert.match(call.reply, END, call.reply);
+    assert.match(call.reply, /, לבאה 1, לקודמת 2, לביטול 3, לפרטים 4, להיסטוריה 5=/, call.reply);
+    await call.press("1");
+    assert.ok(call.reply.includes(`, לקודמת 2, לביטול 3, לפרטים 4, להיסטוריה 5, ${ALL("כל 3 ההזמנות")}`), call.reply);
+    assert.doesNotMatch(call.reply, /לבאה/);
+    // פרטים וביטול זמינים גם בהזמנה האחרונה
+    await call.press("4");
+    assert.match(call.reply, /טרם שולמה/, call.reply);
+    assert.ok(call.reply.includes(ALL("כל 3 ההזמנות")), call.reply);
+    await call.press("3");
+    assert.match(call.reply, /לאישור 1, להשארה 2/, call.reply);
+    await call.press("2");
+    assert.ok(call.reply.includes(ALL("כל 3 ההזמנות")), call.reply);
     await call.press("1");
     assert.match(call.reply, /^read=t-יש 3 הזמנות קרובות/, call.reply);
     assert.ok(call.reply.includes(first), call.reply);
-    await call.press("1", "1", "1", "0");
+    await call.press("1", "1", "0");
     assert.match(call.reply, /להזמנת קליניקה 1/, call.reply);
-    await call.press("2", "1", "1", "1", "*");
+    await call.press("2", "1", "1", "*");
     assert.match(call.reply, /להזמנת קליניקה 1/, call.reply);
     await call.hangup();
   });
@@ -1079,8 +1094,10 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const one = await dial();
     await one.press(PASSWORD, "2");
     assert.match(one.reply, /^read=t-יש הזמנה קרובה אחת/, one.reply);
-    await one.press("1");
-    assert.match(one.reply, END, one.reply);
+    assert.ok(one.reply.includes(`, לביטול 3, לפרטים 4, להיסטוריה 5, ${SINGLE}`), one.reply);
+    assert.doesNotMatch(one.reply, /לבאה|לקודמת/);
+    await one.press("2");
+    assert.match(one.reply, /ההקשה אינה תקינה/);
     await one.press("1");
     assert.match(one.reply, /^read=t-יש הזמנה קרובה אחת/, one.reply);
     await one.hangup();
@@ -1096,16 +1113,29 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await none.hangup();
   });
 
-  test("היסטוריית ההזמנות: בסוף הרשימה הודעת סיום, 1 מתחיל מחדש, 0 להזמנות שלי", async () => {
-    for (const count of [1, 3]) {
+  test("היסטוריית ההזמנות: הודעת סיום לפי מספר ההזמנות שהושמעו", async () => {
+    const cases = [
+      { count: 1, end: SINGLE },
+      { count: 2, end: ALL("שתי ההזמנות") },
+      { count: 3, end: ALL("כל 3 ההזמנות") },
+      { count: 30, end: ALL("כל 30 ההזמנות") },
+      { count: 31, end: `סיימתם לשמוע את 30 ההזמנות האחרונות שלכם, להשמעה חוזרת הקישו 1, ${TAIL}=` },
+    ];
+    for (const { count, end } of cases) {
       await setBookings(0, count);
       const call = await dial();
       await call.press(PASSWORD, "2", "5");
-      const first = call.reply.match(/t-([^.=]+), לבאה 1/)?.[1];
+      const first = call.reply.match(/t-([^.=]+?), (?:לבאה 1|סיימתם)/)?.[1];
       assert.ok(first, call.reply);
-      const next = Array<string>(count).fill("1");
-      await call.press(...next);
-      assert.match(call.reply, END, call.reply);
+      assert.doesNotMatch(call.reply, /לקודמת/);
+      const next = Array<string>(Math.min(count, 30) - 1).fill("1");
+      if (next.length) {
+        assert.match(call.reply, /, לבאה 1, לחזרה כוכבית=/, call.reply);
+        await call.press(...next);
+        assert.match(call.reply, /, לקודמת 2, סיימתם/, call.reply);
+      }
+      assert.ok(call.reply.includes(end), call.reply);
+      assert.doesNotMatch(call.reply, /לבאה/);
       await call.press("1");
       assert.ok(call.reply.includes(first), call.reply);
       await call.press(...next, "0");
@@ -1113,4 +1143,5 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       await call.hangup();
     }
   });
+
 });
