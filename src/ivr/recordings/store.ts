@@ -1,4 +1,4 @@
-import { FOLDERS, RECORDINGS_ROOT } from "@/ivr/recordings/catalog";
+import { FOLDERS, RECORDED_MESSAGES, RECORDINGS_ROOT } from "@/ivr/recordings/catalog";
 import { parseYemotTime } from "@/ivr/recordings/orphans";
 
 /**
@@ -45,7 +45,6 @@ const REQUEST_TIMEOUT_MS = 5_000;
 export class YemotRecordings implements Recordings {
   /** לכל תיקייה: נתיב הקטלוג -> הנתיב בפועל בימות */
   private files = new Map<number, Map<string, string>>();
-  private failure = "";
   private loadedAt = 0;
   private loading: Promise<void> | null = null;
 
@@ -75,20 +74,32 @@ export class YemotRecordings implements Recordings {
   }
 
   private async load() {
-    let failed = 0;
+    const failures: [folder: number, reason: string][] = [];
     await Promise.all(
       FOLDERS.map(async ({ folder }) => {
         const list = await this.list(folder);
-        if (list) this.files.set(folder, list);
-        else failed++;
+        if (typeof list === "string") failures.push([folder, list]);
+        else this.files.set(folder, list);
       }),
     );
-    // תיקייה שעוד לא נוצרה בימות מחזירה שגיאה: זה מצב תקין, ולכן נרשם רק כשכולן נכשלו
-    if (failed === FOLDERS.length) console.warn(`[ivr] system recordings list unavailable, using text to speech (${this.failure})`);
+    this.report(failures.sort(([a], [b]) => a - b));
   }
 
-  /** null = לא ניתן לקבל את הרשימה (הקודמת נשמרת) */
-  private async list(folder: number): Promise<Map<string, string> | null> {
+  /** שורה לכל טעינה: כמה הודעות קטלוג זוהו, ואילו תיקיות נכשלו ולמה. תיקייה שעוד לא נוצרה בימות נכשלת, וזה תקין */
+  private report(failures: [number, string][]) {
+    if (failures.length === FOLDERS.length) {
+      console.warn(`[ivr] system recordings list unavailable, using text to speech (${failures[0][1]})`);
+      return;
+    }
+    const identified = RECORDED_MESSAGES.filter((m) => this.find(m.file)).length;
+    const failed = failures.map(([folder, reason]) => `${folder} (${reason})`).join("; ");
+    console.log(
+      `[ivr] system recordings loaded: identified=${identified}/${RECORDED_MESSAGES.length} folders=${FOLDERS.length - failures.length}/${FOLDERS.length}${failed ? ` failed: ${failed}` : ""}`,
+    );
+  }
+
+  /** מחרוזת = למה לא ניתן לקבל את הרשימה (הקודמת נשמרת) */
+  private async list(folder: number): Promise<Map<string, string> | string> {
     try {
       const response = await this.fetcher(LIST_URL, {
         method: "POST",
@@ -99,13 +110,11 @@ export class YemotRecordings implements Recordings {
       const data = (await response.json()) as { responseStatus?: string; message?: unknown; files?: RemoteRecording[] };
       if (data.responseStatus !== "OK" || !Array.isArray(data.files)) {
         // נוסח התשובה של ימות, בלי המפתח: בלעדיו אי אפשר לדעת למה הרשימה נדחתה
-        this.failure = `http ${response.status}, ${data.responseStatus}: ${String(data.message ?? "").replaceAll(this.apiKey, "***").slice(0, 150)}`;
-        return null;
+        return `http ${response.status}, ${data.responseStatus}: ${String(data.message ?? "").replaceAll(this.apiKey, "***").slice(0, 150)}`;
       }
       return mapRecordings(`${RECORDINGS_ROOT}/${folder}`, data.files);
     } catch (err) {
-      this.failure = err instanceof Error ? err.name : "unknown error";
-      return null;
+      return err instanceof Error ? err.name : "unknown error";
     }
   }
 }

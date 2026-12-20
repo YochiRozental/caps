@@ -126,6 +126,13 @@ test("כמה קבצים לאותה הודעה: בעל הכותרת קודם, ו�
   assert.equal(store.find("/90/2/001"), "/90/2/004");
 });
 
+test("טעינה מוצלחת נרשמת עם מספר ההודעות שזוהו והתיקיות שנכשלו", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  await loaded([{ name: "000.wav", meta: { title: "001.wav" } }, { name: "009.wav", meta: { title: "999.wav" } }]);
+  const line = String(log.mock.calls[0].arguments[0]);
+  assert.match(line, new RegExp(`loaded: identified=1/${RECORDED_MESSAGES.length} folders=1/${FOLDERS.length} failed: 1 \\(http 200, ERROR: \\)`));
+});
+
 test("כשכל התיקיות נדחות נרשמת הסיבה, בלי המפתח", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
   const fetcher = (async () => ({ status: 200, json: async () => ({ responseStatus: "FORBIDDEN", message: "token secret-key blocked" }) })) as unknown as typeof fetch;
