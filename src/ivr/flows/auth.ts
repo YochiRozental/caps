@@ -1,13 +1,8 @@
-import { prisma } from "@/lib/prisma";
-import { verifyPassword } from "@/lib/password";
-import { globalRetryAfter, recordGlobalFailure, recordSuccess, reserveAttempt } from "@/lib/ivr-pin/throttle";
-import { IVR_PIN_POLICY } from "@/lib/ivr-pin/policy";
 import { Nav } from "@/ivr/engine";
 import { linePayments, type Line, type Session } from "@/ivr/session";
 import { publicExtension } from "@/ivr/flows/public";
-import { offerPendingPhoneReset, replaceTemporaryPassword, resetPassword, waitText } from "@/ivr/flows/password";
+import { checkPassword, offerPendingPhoneReset, replaceTemporaryPassword, resetPassword, waitText } from "@/ivr/flows/password";
 
-const SCOPE = "IVR_LOGIN";
 const MAX_HELP_ENTRIES = 3;
 const ENTER_PASSWORD = "להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית";
 const WRONG_PASSWORD = "הסיסמה שגויה, נסו שוב, לעזרה הקישו כוכבית";
@@ -57,19 +52,14 @@ export async function login(line: Line, userId: string): Promise<Session | null>
     }
     const password = answer.value;
 
-    const retry = await globalRetryAfter(prisma);
-    const reservation = retry ? null : await reserveAttempt(prisma, { scope: SCOPE, subject: userId, policy: IVR_PIN_POLICY.verify });
-    if (!reservation?.allowed) {
-      const seconds = reservation ? reservation.retryAfterSeconds : retry!;
-      d.say(`בוצעו יותר מדי ניסיונות, אפשר לנסות שוב בעוד ${waitText(seconds)}`);
+    const check = await checkPassword(userId, password);
+    if (check.result === "limited") {
+      d.say(`בוצעו יותר מדי ניסיונות, אפשר לנסות שוב בעוד ${waitText(check.retryAfterSeconds)}`);
       if (await help(line, userId)) prompt = PASSWORD_RESET;
       continue;
     }
-
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      await recordGlobalFailure(prisma, IVR_PIN_POLICY.global);
-      if (reservation.attemptsLeft) {
+    if (check.result === "wrong") {
+      if (check.attemptsLeft) {
         // חזרה ישירה להקשת הסיסמה. המגבלה נשארת במסד, ובכישלון האחרון נשמעת העזרה כי אי אפשר לנסות שוב
         prompt = WRONG_PASSWORD;
         continue;
@@ -78,7 +68,7 @@ export async function login(line: Line, userId: string): Promise<Session | null>
       if (await help(line, userId)) prompt = PASSWORD_RESET;
       continue;
     }
-    await recordSuccess(prisma, SCOPE, userId);
+    const { user } = check;
 
     d.say(`שלום ${user.firstName?.trim() || user.name}`);
     let { sessionVersion } = user;
