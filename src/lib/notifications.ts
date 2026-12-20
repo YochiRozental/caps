@@ -214,6 +214,15 @@ export async function sendPhoneChangedEmail(to: string, name: string) {
   ]);
 }
 
+/** נשלח לכתובת הקודמת אחרי שינוי כתובת. בלי הכתובת החדשה */
+export async function sendEmailChangedEmail(to: string, name: string) {
+  await sendSecurityEmail(to, "כתובת הדואר בחשבון שלך שונתה", [
+    `שלום ${name},`,
+    "כתובת הדואר האלקטרוני בחשבון שלך באתר שונתה, וכתובת זו אינה משמשת עוד להתחברות.",
+    `אם לא ביקשת את השינוי, יש לפנות אלינו מיד בכתובת ${CONTACT_EMAIL}.`,
+  ]);
+}
+
 /** קוד אימות כתובת מייל (6 ספרות, תקף 10 דקות). הקוד מופיע רק כאן ובגוף המייל: לעולם לא בלוגים */
 export async function sendVerificationCodeEmail(to: string, name: string, code: string, challengeId: string, channel: "site" | "phone" | "google" = "site") {
   const subject = "קוד אימות לכתובת המייל";

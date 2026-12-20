@@ -96,7 +96,7 @@ export async function sendEmailCode(adminId: string, userId: string, rawEmail: s
   const email = normalizeEmail(rawEmail);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("כתובת אימייל לא תקינה");
   if (await prisma.user.findFirst({ where: { email, id: { not: userId } }, select: { id: true } })) return fail("כתובת האימייל כבר רשומה במערכת");
-  const sent = await sendVerificationCode(prisma, { userId, email, channel: "phone" });
+  const sent = await sendVerificationCode(prisma, { userId, email, purpose: "CHANGE_EMAIL", channel: "phone" });
   if (sent.outcome === "cooldown") return fail("קוד נשלח לפני פחות מדקה");
   if (sent.outcome !== "sent") return fail("לא הצלחנו לשלוח את הקוד");
   await writeAudit(prisma, { action: "CUSTOMER_EMAIL_CODE_SENT", adminId, userId, entityType: "User", entityId: userId, outcome: "ok" });
@@ -106,8 +106,7 @@ export async function sendEmailCode(adminId: string, userId: string, rawEmail: s
 export async function confirmEmailCode(adminId: string, userId: string, rawEmail: string, code: string): Promise<ToolResult> {
   if (!(await client(userId))) return fail("הלקוח לא נמצא");
   const email = normalizeEmail(rawEmail);
-  const pending = await prisma.emailVerification.findFirst({ where: { userId, email, purpose: "VERIFY", usedAt: null, invalidatedAt: null } });
-  if (!pending || !(await verifyCode(prisma, { email, code })).ok) return fail("הקוד שגוי או שפג תוקפו");
+  if (!(await verifyCode(prisma, { email, code, purpose: "CHANGE_EMAIL", userId })).ok) return fail("הקוד שגוי או שפג תוקפו");
   await prisma.$transaction(async (tx) => {
     await tx.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
     await writeAudit(tx, { action: "CUSTOMER_EMAIL_CHANGED", adminId, userId, entityType: "User", entityId: userId, outcome: "ok" });
