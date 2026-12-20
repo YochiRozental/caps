@@ -46,6 +46,13 @@ const SILENT = ",";
 /** חלון אחרי קלט שנשלח אוטומטית, שבו הקשה ריקה נחשבת סולמית מיותרת ולא שתיקה */
 const STRAY_TERMINATOR_MS = 4000;
 
+/** מצבי ההקלדה של ימות: ימות מנהלת את ההקלדה, התיקון והסיום, ומחזירה טקסט */
+export type Keyboard = "HebrewKeyboard" | "EnglishKeyboard" | "EmailKeyboard";
+/** המתנה בין הקשות בהקלדה */
+const TYPING_SEC_WAIT = 20;
+/** הקלדה ארוכה מגיעה בתשובה אחת, ולכן ההמתנה לה ארוכה משלב רגיל */
+const TYPING_TIMEOUT_MS = 10 * 60_000;
+
 /** מיקום ברשימה: ניווט מוצע רק כשיש לאן. פריט יחיד: אין; ראשון: הבאה בלבד; אחרון: הקודמת בלבד */
 export function listPosition(index: number, count: number) {
   return { next: index < count - 1, previous: index > 0 };
@@ -236,6 +243,24 @@ export class Dialog {
       this.say(G.noInput);
       messages = this.take(prompt);
     }
+  }
+
+  /** הקלדת טקסט במקלדת הטלפון של ימות. null = לא התקבל דבר */
+  async type(prompt: string, keyboard: Keyboard): Promise<string | null> {
+    this.strayUntil = 0;
+    const value = await this.call.read(this.take(prompt), "tap", {
+      typing_playback_mode: keyboard,
+      min_digits: 1,
+      max_digits: "",
+      sec_wait: TYPING_SEC_WAIT,
+      allow_empty: true,
+      empty_val: EMPTY,
+      block_asterisk_key: false,
+      block_zero_key: false,
+      timeout: TYPING_TIMEOUT_MS,
+    } as unknown as Parameters<Call["read"]>[2]);
+    const text = String(value ?? "");
+    return !text || text === EMPTY ? null : text;
   }
 
   /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */

@@ -1,8 +1,10 @@
+import type { User } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { hashPassword } from "@/lib/password";
+import { hashPassword, verifyPassword } from "@/lib/password";
 import { passwordPolicyError } from "@/lib/password-policy";
 import { recordLoginSuccess } from "@/lib/login-throttle";
-import { recordSuccess } from "@/lib/ivr-pin/throttle";
+import { globalRetryAfter, recordGlobalFailure, recordSuccess, reserveAttempt } from "@/lib/ivr-pin/throttle";
+import { IVR_PIN_POLICY } from "@/lib/ivr-pin/policy";
 import { writeAudit } from "@/lib/finance/audit";
 import { sendPasswordChangedEmail } from "@/lib/notifications";
 import { sendVerificationCode } from "@/lib/email-verification-flow";
@@ -14,6 +16,30 @@ import { G, Nav } from "@/ivr/engine";
 import type { Line } from "@/ivr/session";
 import { recordInquiry } from "@/ivr/flows/service";
 import { publicExtension } from "@/ivr/flows/public";
+
+const LOGIN_SCOPE = "IVR_LOGIN";
+
+export type PasswordCheck =
+  | { result: "ok"; user: User }
+  | { result: "limited"; retryAfterSeconds: number }
+  | { result: "wrong"; attemptsLeft: number };
+
+/**
+ * בדיקת סיסמת האתר בקו, בכניסה ובשינוי סיסמה: אותם מונים ואותה חסימה, כך ששינוי סיסמה אינו מסלול ניחוש נוסף.
+ */
+export async function checkPassword(userId: string, password: string): Promise<PasswordCheck> {
+  const retry = await globalRetryAfter(prisma);
+  if (retry) return { result: "limited", retryAfterSeconds: retry };
+  const reservation = await reserveAttempt(prisma, { scope: LOGIN_SCOPE, subject: userId, policy: IVR_PIN_POLICY.verify });
+  if (!reservation.allowed) return { result: "limited", retryAfterSeconds: reservation.retryAfterSeconds };
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    await recordGlobalFailure(prisma, IVR_PIN_POLICY.global);
+    return { result: "wrong", attemptsLeft: reservation.attemptsLeft };
+  }
+  await recordSuccess(prisma, LOGIN_SCOPE, userId);
+  return { result: "ok", user };
+}
 
 /** בחירת סיסמה בספרות, פעמיים. כוכבית או שלושה כשלים = חזרה */
 export async function choosePassword(line: Line, email: string | null): Promise<string> {
@@ -34,7 +60,7 @@ export async function choosePassword(line: Line, email: string | null): Promise<
 }
 
 /** שמירת סיסמה חדשה: מבטלת את כל ההתחברויות (גם באתר) ומנקה חסימות התחברות. מחזירה את sessionVersion החדש */
-async function savePassword(userId: string, password: string, proof: "temporary" | "email_code" | "tzintuk_code"): Promise<number> {
+export async function savePassword(userId: string, password: string, proof: "temporary" | "email_code" | "tzintuk_code" | "current_password"): Promise<number> {
   const passwordHash = await hashPassword(password);
   const now = new Date();
   const user = await prisma.$transaction(async (tx) => {
@@ -44,7 +70,7 @@ async function savePassword(userId: string, password: string, proof: "temporary"
       select: { email: true, name: true, emailVerifiedAt: true, sessionVersion: true },
     });
     if (proof === "email_code" && !updated.emailVerifiedAt) await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
-    if (proof === "tzintuk_code") {
+    if (proof === "tzintuk_code" || proof === "current_password") {
       // קודים וקישורים פתוחים אחרים של אותו משתמש מתבטלים
       await tx.phoneResetCode.updateMany({ where: { userId, usedAt: null, invalidatedAt: null }, data: { invalidatedAt: now } });
       await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
@@ -52,7 +78,7 @@ async function savePassword(userId: string, password: string, proof: "temporary"
     await writeAudit(tx, { action: "PASSWORD_CHANGED_BY_PHONE", userId, entityType: "User", entityId: userId, outcome: "ok", reason: proof });
     return updated;
   });
-  await recordSuccess(prisma, "IVR_LOGIN", userId);
+  await recordSuccess(prisma, LOGIN_SCOPE, userId);
   if (user.email) {
     await recordLoginSuccess(prisma, user.email);
     void sendPasswordChangedEmail(user.email, user.name).catch(() => console.error("[ivr] password changed email failed"));

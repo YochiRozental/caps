@@ -157,6 +157,8 @@ export async function verifyCode(
         data: { email: challenge.email, emailVerifiedAt: now, signupPending: false },
       });
       await tx.emailVerification.updateMany({ where: { userId: user.id, usedAt: null, invalidatedAt: null }, data: { invalidatedAt: now } });
+      // הכתובת הוחלפה: קישורי איפוס שנשלחו לכתובת הקודמת לא יאפסו את החשבון
+      if (user.email && user.email !== challenge.email) await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
       return { ok: true as const, userId: user.id, wasSignupPending: user.signupPending };
     });
   } catch {

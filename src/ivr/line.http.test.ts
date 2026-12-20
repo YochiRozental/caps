@@ -28,7 +28,10 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
   let bookingDate: string;
   let packageId: string;
 
+  let bcrypt: typeof import("bcryptjs").default;
+
   before(async () => {
+    bcrypt = (await import("bcryptjs")).default;
     assertLocalTestDatabase(testUrl!);
     process.env.DATABASE_URL = testUrl;
     Object.assign(process.env, {
@@ -942,6 +945,107 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await clearTz();
   });
 
+  const accountUser = () => prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  /** לכל בדיקה: סיסמה ידועה, בלי חסימות, ושיחה מחוברת בתוך שלוחה 6 */
+  async function inAccount(data: { status?: "APPROVED" | "BLOCKED" } = {}) {
+    const { hashPassword } = await import("@/lib/password");
+    await prisma.pinThrottle.deleteMany({});
+    await prisma.user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(PASSWORD), status: "APPROVED", mustChangePassword: false, ...data } });
+    const call = await dial();
+    await call.press(PASSWORD, "6");
+    assert.match(call.reply, /לשינוי סיסמה 4/, call.reply);
+    return call;
+  }
+
+  test("שלוחה 6: שינוי סיסמה, השיחה נשארת מחוברת, התחברויות אחרות מבוטלות ונרשם תיעוד", async () => {
+    const call = await inAccount();
+    const before = await accountUser();
+    await call.press("4");
+    assert.match(call.reply, /הקישו את הסיסמה הנוכחית/, call.reply);
+    await call.press(PASSWORD, "864209", "864209");
+    assert.match(call.reply, /הסיסמה הוחלפה, היא משמשת גם באתר.*לשינוי סיסמה 4/, call.reply);
+    assert.ok(!call.reply.includes("864209") && !call.reply.includes("8 6 4"), "הסיסמה אינה מוקראת");
+    const after = await accountUser();
+    assert.equal(after.sessionVersion, before.sessionVersion + 1);
+    assert.ok(await bcrypt.compare("864209", after.passwordHash!));
+    assert.ok(await prisma.auditLog.findFirst({ where: { userId, action: "PASSWORD_CHANGED_BY_PHONE", reason: "current_password" } }));
+    await call.press("1");
+    assert.match(call.reply, /מצב החשבון מאושר/, call.reply);
+  });
+
+  test("שלוחה 6: כוכבית בכל שלב מבטלת בלי שינוי, ואפס חוזר לתפריט הראשי", async () => {
+    const call = await inAccount();
+    const before = await accountUser();
+    for (const keys of [["4", "*"], ["4", PASSWORD, "*"], ["4", PASSWORD, "864209", "*"]]) {
+      await call.press(...keys);
+      assert.match(call.reply, /הפעולה בוטלה, לא בוצע שינוי.*לשינוי סיסמה 4/, call.reply);
+    }
+    await call.press("4", "0");
+    assert.match(call.reply, /להזמנת קליניקה 1/, call.reply);
+    const after = await accountUser();
+    assert.equal(after.passwordHash, before.passwordHash);
+    assert.equal(after.sessionVersion, before.sessionVersion);
+  });
+
+  test("שלוחה 6: סיסמה חדשה חלשה או שאינה זהה בפעם השנייה", async () => {
+    const call = await inAccount();
+    const before = await accountUser();
+    await call.press("4", PASSWORD, "111111");
+    assert.match(call.reply, /פשוטה מדי/, call.reply);
+    await call.press("864209", "864208");
+    assert.match(call.reply, /אינן זהות/, call.reply);
+    await call.press("123");
+    assert.match(call.reply, /הפעולה בוטלה/, call.reply);
+    assert.equal((await accountUser()).passwordHash, before.passwordHash);
+  });
+
+  test("שלוחה 6: סיסמה נוכחית שגויה, ומגבלת הניסיונות משותפת עם הכניסה", async () => {
+    const call = await inAccount();
+    const before = await accountUser();
+    await call.press("4", "000001");
+    assert.match(call.reply, /הסיסמה שגויה, נסו שוב/, call.reply);
+    for (let i = 2; i <= 5; i++) await call.press(`00000${i}`);
+    assert.match(call.reply, /הסיסמה שגויה.*לשינוי סיסמה 4/, call.reply);
+    await call.press("4", PASSWORD);
+    assert.match(call.reply, /יותר מדי ניסיונות/, call.reply);
+    assert.equal((await accountUser()).passwordHash, before.passwordHash);
+    assert.equal(await prisma.auditLog.count({ where: { userId, action: "PASSWORD_CHANGE_BY_PHONE_DENIED" } }), 6);
+    // גם חיוג חדש חסום: אותו מונה
+    const again = await dial();
+    await again.press(PASSWORD);
+    assert.match(again.reply, /יותר מדי ניסיונות/, again.reply);
+    await prisma.pinThrottle.deleteMany({});
+  });
+
+  test("שלוחה 6: חשבון חסום אינו מחליף סיסמה", async () => {
+    const call = await inAccount({ status: "BLOCKED" });
+    await call.press("4");
+    assert.match(call.reply, /הפעולה אינה זמינה בחשבון שלכם/, call.reply);
+    await prisma.user.update({ where: { id: userId }, data: { status: "APPROVED" } });
+  });
+
+  test("שלוחה 6: איפוס מהניהול באמצע ההקשה מסיים את ההתחברות בלי לדרוס", async () => {
+    const call = await inAccount();
+    await call.press("4", PASSWORD, "864209");
+    const reset = await prisma.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
+    await call.press("864209");
+    assert.match(call.reply, /ההתחברות הסתיימה/, call.reply);
+    assert.equal((await accountUser()).passwordHash, reset.passwordHash);
+  });
+
+  test("בדיקת הקלדה (מסד בדיקות בלבד): מקלדת דואר, איות עם כרוכית ונקודה, ולא נשמר דבר", async () => {
+    const call = await inAccount();
+    assert.match(call.reply, /לבדיקת הקלדה 8/, call.reply);
+    const before = await accountUser();
+    await call.press("8", "3");
+    assert.match(call.reply, /EmailKeyboard/, call.reply);
+    await call.press("ab1@cd.co");
+    assert.match(call.reply, /התקבלו 9 תווים.*כרוכית.*נקודה/, call.reply);
+    await call.press("*");
+    assert.match(call.reply, /לשינוי סיסמה 4/, call.reply);
+    assert.deepEqual((await accountUser()).updatedAt, before.updatedAt);
+  });
+
   test("סיסמה זמנית מהניהול: ספרות בלבד, וחובה להחליף בקו", async () => {
     const { setTemporaryPassword, updateCustomerDetails } = await import("@/lib/admin-customer-tools");
     const temporary = await setTemporaryPassword("admin-test", userId);
@@ -970,10 +1074,17 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
   test("שינוי מייל בניהול נשמר רק אחרי אימות הקוד", async () => {
     const { sendEmailCode, confirmEmailCode } = await import("@/lib/admin-customer-tools");
+    // קישור איפוס שנשלח לכתובת הקודמת, וקישור Google קיים
+    await prisma.passwordResetToken.create({ data: { userId, tokenHash: "old-address-token", expiresAt: new Date(Date.now() + 3_600_000) } });
+    await prisma.oAuthAccount.create({ data: { provider: "google", providerAccountId: "sub-sara", email: "sara@example.com", userId } });
     assert.equal((await sendEmailCode("admin-test", userId, "new@example.com")).ok, true);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email, "sara@example.com");
     assert.equal((await confirmEmailCode("admin-test", userId, "new@example.com", mailedCode())).ok, true);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email, "new@example.com");
+    assert.ok((await prisma.passwordResetToken.findUniqueOrThrow({ where: { tokenHash: "old-address-token" } })).usedAt, "הקישור לכתובת הקודמת מבוטל");
+    const { resolveGoogleLogin } = await import("@/lib/google-auth");
+    assert.deepEqual(await resolveGoogleLogin({ sub: "sub-sara", email: "sara@example.com", emailVerified: true }, null, prisma), { ok: true, userId });
+    await prisma.oAuthAccount.deleteMany({ where: { userId } });
   });
 
   test("הרשמה מהאתר שלא אומתה: משלימים אימות בקו, בלי כניסה לחשבון", async () => {

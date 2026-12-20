@@ -24,6 +24,11 @@ export function toMessages(value: string): Msg[] {
   return chunks.map((data) => ({ type: "text", data, removeInvalidChars: true }) as Msg);
 }
 
+const CHARS: Record<string, string> = { " ": "רווח", ".": "נקודה", "@": "כרוכית", "-": "מקף", _: "קו תחתון", "+": "פלוס", "'": "גרש", '"': "גרשיים" };
+
+/** איות תו אחר תו, כולל סימנים שההקראה הרגילה מוחקת. פסיק בין התווים כדי שיישמעו בנפרד */
+export const spellText = (value: string) => [...value].map((c) => CHARS[c] ?? c).join(", ");
+
 /** ספרה ספרה */
 export const spell = (digits: string) => digits.split("").join(" ");
 
