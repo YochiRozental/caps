@@ -31,7 +31,8 @@ export function money(agorot: number): string {
   const whole = Math.floor(agorot / 100);
   const frac = agorot % 100;
   const shekels = whole === 1 ? "שקל אחד" : `${whole} שקלים`;
-  return frac ? `${shekels} ו${frac} אגורות` : shekels;
+  const coins = frac === 1 ? "ואגורה אחת" : `ו${frac} אגורות`;
+  return frac ? `${shekels} ${coins}` : shekels;
 }
 
 export function duration(minutes: number): string {
