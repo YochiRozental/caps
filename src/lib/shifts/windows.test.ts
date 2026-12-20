@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateWindowInputs, windowLabelOf, type WindowInput } from "@/lib/shifts/windows";
+import { shiftHourlyAgorot, validateWindowInputs, windowLabelOf, type WindowInput } from "@/lib/shifts/windows";
 
 // אימות ותמחור של משבצות משמרת: פונקציות טהורות, ללא מסד נתונים.
 
@@ -34,4 +34,11 @@ test("משבצת המסתיימת בדיוק בחצות (24:00) תקינה — �
   const night = base({ name: "לילה", startMinutes: 20 * 60 + 15, endMinutes: 24 * 60 });
   assert.equal(validateWindowInputs([night]), null);
   assert.equal(validateWindowInputs([base(), night]), null); // אינה חופפת למשבצת אחרת (07:00–11:00)
+});
+
+test("מחיר לשעה: מחיר ל-4 מפגשים חלקי שעות המשבצת, מעוגל לאגורה", () => {
+  const morning = { startMinutes: 7 * 60, endMinutes: 11 * 60 };
+  assert.equal(shiftHourlyAgorot(48000, morning), 3000);
+  assert.equal(shiftHourlyAgorot(52500, morning), 3281); // 32.8125 ₪
+  assert.equal(shiftHourlyAgorot(50000, { startMinutes: 20 * 60 + 15, endMinutes: 24 * 60 }), 3333); // 3.75 שעות
 });
