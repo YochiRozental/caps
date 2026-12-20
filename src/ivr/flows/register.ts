@@ -10,7 +10,7 @@ import { LEGAL_NOTICES } from "@/content/legal/notices";
 import { G, Nav } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import type { Line } from "@/ivr/session";
-import { documentOf, sectionText } from "@/ivr/flows/legal";
+import { documentOf, sectionStep } from "@/ivr/flows/legal";
 import { passwordPolicyError } from "@/lib/password-policy";
 import { alertAdminsNewUser } from "@/ivr/flows/password";
 import { RECORDINGS_PATH } from "@/ivr/flows/service";
@@ -21,12 +21,16 @@ export const PHONE_REGISTER_LIMITS = {
   all: { max: 30, windowMs: 60 * 60_000 },
 } as const;
 
-/** שמיעת מסמך שלם ברצף סעיפים; אפשר לעצור בכוכבית או באפס, וחוזרים לתפריט ההסכמה */
+/** שמיעת מסמך שלם סעיף אחר סעיף; כוכבית או אפס חוזרים לתפריט ההסכמה */
 async function hearDocument(line: Line, key: "terms" | "privacy") {
   const { d } = line;
   try {
-    for (const section of documentOf(key).sections) await d.menu(`${sectionText(section)}, לסעיף הבא 1`, ["1"]);
-    d.say("סוף המסמך");
+    const { sections } = documentOf(key);
+    for (let index = 0; sections.length; ) {
+      const { text, next, previous } = sectionStep(sections, index);
+      const choice = await d.choose(text, [next, previous], next ? "" : "לחזרה כוכבית");
+      index += choice === "1" ? 1 : -1;
+    }
   } catch (err) {
     // כוכבית, אפס או הקשות שגויות בזמן ההאזנה מחזירים לאישור, בלי לבטל את ההרשמה
     if (!(err instanceof Nav)) throw err;

@@ -45,6 +45,14 @@ const SILENT = ",";
 /** חלון אחרי קלט שנשלח אוטומטית, שבו הקשה ריקה נחשבת סולמית מיותרת ולא שתיקה */
 const STRAY_TERMINATOR_MS = 4000;
 
+/** מיקום ברשימה: ניווט מוצע רק כשיש לאן. פריט יחיד: אין; ראשון: הבאה בלבד; אחרון: הקודמת בלבד */
+export function listPosition(index: number, count: number) {
+  return { next: index < count - 1, previous: index > 0 };
+}
+
+/** אפשרות בתפריט: המקש והנוסח שלו. false = אינה רלוונטית עכשיו, לא מושמעת והמקש שלה אינו תקין */
+export type Option<K extends string> = readonly [key: K, label: string] | false;
+
 export class Dialog {
   private queue: (string | Msg)[] = [];
 
@@ -139,6 +147,16 @@ export class Dialog {
       if (raw === "0") throw new Nav("main");
       return null;
     });
+  }
+
+  /**
+   * תפריט שהאפשרויות שלו תלויות במצב: מושמעות ומתקבלות רק הרלוונטיות.
+   * tail: סיום ההנחיה; כשאין אף אפשרות, ברירת המחדל היא איך חוזרים
+   */
+  async choose<K extends string>(lead: string, options: readonly Option<K>[], tail?: string): Promise<K> {
+    const open = options.filter((o) => o !== false);
+    const end = tail ?? (open.length ? "" : "לחזרה כוכבית");
+    return this.menu([lead, ...open.map(([, label]) => label), end].filter(Boolean).join(", "), open.map(([key]) => key));
   }
 
   /**

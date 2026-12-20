@@ -180,7 +180,6 @@
 | `002.wav` | `payments.cardsMenu` | לפרטים 1, לרכישה 2, לביטול כרטיסייה 3 |
 | `003.wav` | `payments.noActiveCard` | אין כרטיסייה פעילה |
 | `004.wav` | `payments.cardItemMenu` | לבאה 1, לקודמת 2, לבקשת ביטול 3, לשנוצלו או פגו 4 |
-| `005.wav` | `payments.cancelOnlyActive` | אפשר לבקש ביטול רק לכרטיסייה בתוקף עם יתרה |
 | `006.wav` | `payments.noPast` | אין כרטיסיות שנוצלו או פגו |
 | `007.wav` | `payments.nothingToCancel` | אין כרטיסייה שאפשר לבקש את ביטולה |
 | `008.wav` | `payments.requestExists` | כבר קיימת בקשה פתוחה |
@@ -192,7 +191,6 @@
 | `014.wav` | `payments.confirmCard` | בתוקף שנה, הרכישה לפי התקנון ומדיניות הביטולים, לאישור 1, למדיניות 2, לביטול 3 |
 | `015.wav` | `payments.noHistory` | אין עדיין תנועות |
 | `016.wav` | `payments.historyMenu` | לבאה 1, לקודמת 2, לשמיעה חוזרת 3 |
-| `017.wav` | `payments.noMoreHistory` | אין תנועות נוספות |
 | `018.wav` | `payments.cancelOrContinue` | לביטולה 2, להמשך 3 |
 | `019.wav` | `payments.purchaseActivated` | תשלום הבדיקה התקבל, הרכישה הופעלה |
 | `020.wav` | `payments.purchaseCancelled` | הרכישה בוטלה |
@@ -200,6 +198,9 @@
 | `022.wav` | `payments.cannotVerify` | לא הצלחנו לוודא את מצב התשלום, אל תשלמו שוב, פנו לשירות |
 | `023.wav` | `payments.menu` | לרכישה 1, להיסטוריית התנועות 2 |
 | `024.wav` | `payments.buyWhat` | לכרטיסיית שעות 1, לססיה 2, להזמנת קליניקה 3 |
+| `025.wav` | `payments.requestCancelOption` | לבקשת ביטול 3 |
+| `026.wav` | `payments.usedOrExpiredOption` | לשנוצלו או פגו 4 |
+| `027.wav` | `payments.repeat3` | לשמיעה חוזרת 3 |
 
 ## ססיות: תיקייה `90/8`
 
@@ -224,6 +225,7 @@
 | `017.wav` | `sessions.pendingCancelled` | ביטול הרכישה הממתינה בוצע |
 | `018.wav` | `sessions.alreadyPaid` | הרכישה כבר שולמה |
 | `019.wav` | `sessions.cannotVerify` | לא הצלחנו לוודא שלא שולמה, אל תשלמו שוב, פנו לשירות |
+| `020.wav` | `sessions.previousSession` | לקודמת 6 |
 
 ## מידע ומחירונים: תיקייה `90/9`
 
@@ -242,6 +244,8 @@
 | `011.wav` | `info.cardKind` | לקפסולות 1, לסדנאות 2 |
 | `012.wav` | `info.workshopCards` | כרטיסיית סדנאות מנוצלת רק בחדר הסדנאות |
 | `013.wav` | `info.priceUnavailable` | המחירון אינו זמין כרגע |
+| `014.wav` | `info.previousSection` | לקודם 2 |
+| `015.wav` | `info.sectionByNumber` | לסעיף לפי מספר 4 |
 
 ## שירות לקוחות: תיקייה `90/10`
 

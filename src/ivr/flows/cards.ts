@@ -12,7 +12,7 @@ import { isOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import { mustVerifyEmail } from "@/lib/email-verification-policy";
 import { needsAdultDeclaration } from "@/lib/profile";
 import { renderMessage } from "@/lib/booking-messages";
-import { Nav, menuLoop } from "@/ivr/engine";
+import { Nav, listPosition, menuLoop } from "@/ivr/engine";
 import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
@@ -36,6 +36,15 @@ const requestStatus = (p: PackageView) =>
   p.cancellationRequest
     ? `, בקשת ביטול ${{ PENDING: "ממתינה", APPROVED: "אושרה", REJECTED: "נדחתה" }[p.cancellationRequest.status]}`
     : "";
+
+const [NEXT, PREVIOUS, REQUEST_CANCEL, USED_OR_EXPIRED] = "לבאה 1, לקודמת 2, לבקשת ביטול 3, לשנוצלו או פגו 4".split(", ");
+
+type BalanceView = Awaited<ReturnType<typeof getBalanceView>>;
+
+const pastLines = (view: BalanceView) => [
+  ...view.expiredPackages.map((p) => `כרטיסיית ${p.hours} שעות פגה ב${day(p.expiresAt)}, ${say.duration(p.minutesRemaining)} לא נוצלו`),
+  ...view.exhaustedPackages.map((p) => `כרטיסיית ${p.hours} שעות נוצלה במלואה`),
+];
 
 /** שלוחה 3 */
 export async function cards(s: Session): Promise<void> {
@@ -73,46 +82,55 @@ async function list(s: Session) {
       })),
       ...view.credits.map((c) => ({ pack: null, text: `זיכוי של ${say.duration(c.minutesRemaining)}, בתוקף עד ${day(c.expiresAt)}` })),
     ];
-    if (!lines.length) d.say("אין כרטיסייה פעילה");
-    index = lines.length ? (index + lines.length) % lines.length : 0;
-    const current = lines[index];
-    const key = await d.menu(
-      `${current ? `${current.text}, ` : ""}לבאה 1, לקודמת 2, לבקשת ביטול 3, לשנוצלו או פגו 4`,
-      ["1", "2", "3", "4"],
-    );
+    const hasPast = pastLines(view).length > 0;
+    // אין כרטיסייה פעילה ואין ישנות: ההודעה בלבד, וחוזרים לתפריט הכרטיסיות
+    if (!lines.length && !hasPast) {
+      d.say("אין כרטיסייה פעילה");
+      return;
+    }
+    index = Math.max(0, Math.min(index, lines.length - 1));
+    const current = lines.at(index);
+    const { next, previous } = listPosition(index, lines.length);
+    // ביטול מוצע רק לכרטיסייה (לא לזיכוי) שאין לה בקשה ממתינה
+    const cancellable = current?.pack && current.pack.cancellationRequest?.status !== "PENDING" ? current.pack : null;
+    const key = await d.choose(current ? current.text : "אין כרטיסייה פעילה", [
+      next && ["1", NEXT],
+      previous && ["2", PREVIOUS],
+      !!cancellable && ["3", REQUEST_CANCEL],
+      hasPast && ["4", USED_OR_EXPIRED],
+    ]);
     if (key === "1") index++;
     else if (key === "2") index--;
-    else if (key === "3") {
-      if (current?.pack) await requestCancel(s, current.pack);
-      else d.say("אפשר לבקש ביטול רק לכרטיסייה בתוקף עם יתרה");
-    } else await past(s);
+    else if (key === "3") await requestCancel(s, cancellable!);
+    else await past(s);
   }
 }
 
 async function past(s: Session) {
   const { view } = await balances(s);
-  const lines = [
-    ...view.expiredPackages.map((p) => `כרטיסיית ${p.hours} שעות פגה ב${day(p.expiresAt)}, ${say.duration(p.minutesRemaining)} לא נוצלו`),
-    ...view.exhaustedPackages.map((p) => `כרטיסיית ${p.hours} שעות נוצלה במלואה`),
-  ];
+  const lines = pastLines(view);
   if (!lines.length) {
     s.d.say("אין כרטיסיות שנוצלו או פגו");
     return;
   }
   let index = 0;
   await menuLoop(
-    () => s.d.menu(`${lines[index]}, לבאה 1, לקודמת 2`, ["1", "2"]),
+    () => {
+      const { next, previous } = listPosition(index, lines.length);
+      return s.d.choose(lines[index], [next && ["1", NEXT], previous && ["2", PREVIOUS]], "לחזרה כוכבית");
+    },
     async (key) => {
-      index = (index + (key === "1" ? 1 : lines.length - 1)) % lines.length;
+      index += key === "1" ? 1 : -1;
     },
   );
 }
 
 async function cancelChoice(s: Session) {
   const { view } = await balances(s);
-  const eligible = view.packages.slice(0, 9);
+  // כרטיסייה עם בקשה ממתינה אינה מוצעת שוב
+  const eligible = view.packages.filter((p) => p.cancellationRequest?.status !== "PENDING").slice(0, 9);
   if (!eligible.length) {
-    s.d.say("אין כרטיסייה שאפשר לבקש את ביטולה");
+    s.d.say(view.packages.length ? "כבר קיימת בקשה פתוחה" : "אין כרטיסייה שאפשר לבקש את ביטולה");
     return;
   }
   const keys = eligible.map((_, i) => String(i + 1));
@@ -125,10 +143,6 @@ async function cancelChoice(s: Session) {
 
 async function requestCancel(s: Session, pack: PackageView) {
   const { d } = s;
-  if (pack.cancellationRequest?.status === "PENDING") {
-    d.say("כבר קיימת בקשה פתוחה");
-    return;
-  }
   const key = await d.menu(
     "זו בקשה להנהלה, היא אינה מבטלת את הכרטיסייה ואינה מחזירה כסף אוטומטית, והכרטיסייה פעילה עד להחלטה, לשליחה 1, לחזרה 2",
     ["1", "2"],
@@ -169,6 +183,10 @@ async function buy(s: Session) {
         ? `ל${o.hours} שעות עם הנחת התנסות, ${say.money(o.priceAgorot - discount)} במקום ${say.money(o.priceAgorot)}, הקישו ${i + 1}`
         : `ל${o.hours} שעות ב${say.money(o.priceAgorot)} הקישו ${i + 1}`,
     );
+  }
+  if (!options.length) {
+    d.say("רכישה בטלפון אינה זמינה כרגע, אפשר לרכוש באתר");
+    return;
   }
   const choice = await d.menu(spoken.join(", "), options.map((_, i) => String(i + 1)));
   const option = options[Number(choice) - 1];

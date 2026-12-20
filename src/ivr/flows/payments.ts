@@ -4,7 +4,7 @@ import { providerFor } from "@/lib/payments/provider-for";
 import { getPaymentHistory, type HistoryEntry } from "@/lib/payments/views";
 import { finalizePackagePayment, restartPackagePurchase } from "@/lib/payments/packages";
 import { finalizeShiftPayment } from "@/lib/shifts/purchase";
-import { menuLoop } from "@/ivr/engine";
+import { listPosition, menuLoop } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
 import { simulatePayment } from "@/ivr/flows/payment-sim";
@@ -37,6 +37,8 @@ function historyText(e: HistoryEntry): string {
   }
 }
 
+const [NEXT, PREVIOUS, REPEAT] = "לבאה 1, לקודמת 2, לשמיעה חוזרת 3".split(", ");
+
 async function history(s: Session) {
   await currentUser(s);
   const entries = await getPaymentHistory(s.userId);
@@ -46,12 +48,13 @@ async function history(s: Session) {
   }
   let index = 0;
   await menuLoop(
-    () => s.d.menu(`${historyText(entries[index])}, לבאה 1, לקודמת 2, לשמיעה חוזרת 3`, ["1", "2", "3"]),
+    () => {
+      const { next, previous } = listPosition(index, entries.length);
+      return s.d.choose(historyText(entries[index]), [next && ["1", NEXT], previous && ["2", PREVIOUS], ["3", REPEAT]]);
+    },
     async (key) => {
-      if (key === "1") {
-        if (index < entries.length - 1) index++;
-        else s.d.say("אין תנועות נוספות");
-      } else if (key === "2") index = Math.max(0, index - 1);
+      if (key === "1") index++;
+      else if (key === "2") index--;
     },
   );
 }
