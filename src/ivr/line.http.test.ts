@@ -1033,17 +1033,185 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal((await accountUser()).passwordHash, reset.passwordHash);
   });
 
-  test("בדיקת הקלדה (מסד בדיקות בלבד): מקלדת דואר, איות עם כרוכית ונקודה, ולא נשמר דבר", async () => {
+  const auditCount = (action: string) => prisma.auditLog.count({ where: { userId, action } });
+  async function resetAccountLimits() {
+    await prisma.pinThrottle.deleteMany({});
+    await prisma.emailVerification.deleteMany({ where: { userId } });
+  }
+
+  test("שלוחה 6: שינוי שם פרטי ושם משפחה במקלדת עברית, עם הקראה, תיקון ואישור", async () => {
+    await resetAccountLimits();
     const call = await inAccount();
-    assert.match(call.reply, /לבדיקת הקלדה 8/, call.reply);
     const before = await accountUser();
-    await call.press("8", "3");
+    await call.press("5");
+    assert.match(call.reply, /הקלידו את השם הפרטי החדש.*HebrewKeyboard/, call.reply);
+    await call.press("רבקה");
+    assert.match(call.reply, /השם הפרטי שהוקלד.*רבקה.*באיות.*ר, ב, ק, ה.*לאישור ושמירה/, call.reply);
+    assert.equal((await accountUser()).firstName, "שרה", "לפני אישור לא נשמר דבר");
+    await call.press("4");
+    assert.match(call.reply, /ר, ב, ק, ה/, call.reply);
+    await call.press("2", "לאה", "1");
+    assert.match(call.reply, /השם עודכן, הוא מופיע גם באתר/, call.reply);
+    await call.press("6", "לוי", "1");
+    const after = await accountUser();
+    assert.deepEqual([after.firstName, after.lastName, after.name], ["לאה", "לוי", "לאה לוי"]);
+    assert.equal(after.sessionVersion, before.sessionVersion);
+    const { checkSession } = await import("@/lib/session-version");
+    const check = await checkSession(prisma, userId, after.sessionVersion);
+    assert.equal(check.state === "ok" && check.claims.name, "לאה לוי", "האתר מתרענן מהמסד");
+    assert.ok(await auditCount("CUSTOMER_DETAILS_CHANGED"));
+    await prisma.user.update({ where: { id: userId }, data: { firstName: "שרה", lastName: "כהן", name: "שרה כהן" } });
+  });
+
+  test("שלוחה 6: ביטול וקלט שגוי בשם לא משנים דבר, ומגבלת השינויים", async () => {
+    await resetAccountLimits();
+    const call = await inAccount();
+    await call.press("5", "רבקה", "3");
+    assert.match(call.reply, /הפעולה בוטלה.*לשינוי שם פרטי 5/, call.reply);
+    await call.press("5", "רבקה", "*");
+    assert.match(call.reply, /הפעולה בוטלה/, call.reply);
+    await call.press("5", "");
+    assert.match(call.reply, /הפעולה בוטלה/, call.reply);
+    await call.press("5", "א1");
+    assert.match(call.reply, /השם אינו תקין/, call.reply);
+    await call.press("ב", "@@");
+    assert.match(call.reply, /הפעולה בוטלה/, call.reply);
+    await call.press("5", "שרה");
+    assert.match(call.reply, /זה השם הרשום כבר/, call.reply);
+    await prisma.pinThrottle.create({ data: { scope: "PHONE_NAME_CHANGE", subject: userId, failedCount: 5, windowStart: new Date() } });
+    await call.press("5", "רבקה", "1");
+    assert.match(call.reply, /מגבלת השינויים/, call.reply);
+    assert.equal((await accountUser()).name, "שרה כהן");
+  });
+
+  /** עד המסך של הקשת הקוד */
+  async function requestEmailCode(address: string) {
+    const call = await inAccount();
+    await call.press("7", PASSWORD, address, "1");
+    assert.match(call.reply, /הקישו את שש הספרות שנשלחו לכתובת החדשה/, call.reply);
+    return call;
+  }
+  const otherCode = (code: string) => (code === "000000" ? "000001" : "000000");
+  const setEmail = (email: string | null) => prisma.user.update({ where: { id: userId }, data: { email, emailVerifiedAt: email ? new Date() : null } });
+
+  test("שלוחה 6: הוספה ושינוי דואר: סיסמה, הקלדה, הקראה, קוד, ורק אז שמירה", async () => {
+    await resetAccountLimits();
+    await setEmail("old@example.com");
+    await prisma.passwordResetToken.create({ data: { userId, tokenHash: "phone-change-token", expiresAt: new Date(Date.now() + 3_600_000) } });
+    await prisma.oAuthAccount.create({ data: { provider: "google", providerAccountId: "sub-phone", email: "old@example.com", userId } });
+    const before = await accountUser();
+    const sentBefore = mails.length;
+    const call = await inAccount();
+    await call.press("7");
+    assert.match(call.reply, /הקישו את הסיסמה הנוכחית/, call.reply);
+    await call.press(PASSWORD);
     assert.match(call.reply, /EmailKeyboard/, call.reply);
-    await call.press("ab1@cd.co");
-    assert.match(call.reply, /התקבלו 9 תווים.*כרוכית.*נקודה/, call.reply);
-    await call.press("*");
-    assert.match(call.reply, /לשינוי סיסמה 4/, call.reply);
-    assert.deepEqual((await accountUser()).updatedAt, before.updatedAt);
+    await call.press("New.Name1@Example.com");
+    assert.match(call.reply, /הכתובת שהוקלדה.*n, e, w, נקודה.*כרוכית.*לאישור ושליחת קוד/, call.reply);
+    assert.equal(mails.length, sentBefore, "לפני אישור לא נשלח קוד");
+    await call.press("1");
+    assert.deepEqual(mails.at(-1)!.to, ["new.name1@example.com"]);
+    const code = mailedCode();
+    assert.equal((await accountUser()).email, "old@example.com");
+
+    // הקוד אינו מתקבל במסך האימות באתר
+    const { verifyCode } = await import("@/lib/email-verification");
+    assert.equal((await verifyCode(prisma, { email: "new.name1@example.com", code })).ok, false);
+
+    await call.press(otherCode(code));
+    assert.match(call.reply, /הקוד שגוי/, call.reply);
+    await call.press(code);
+    assert.match(call.reply, /כתובת הדואר עודכנה ואומתה.*לשינוי סיסמה 4/, call.reply);
+    const after = await accountUser();
+    assert.equal(after.email, "new.name1@example.com");
+    assert.ok(after.emailVerifiedAt);
+    assert.equal(after.passwordHash === null, false);
+    assert.equal(after.sessionVersion, before.sessionVersion + 1);
+    assert.ok((await prisma.passwordResetToken.findUniqueOrThrow({ where: { tokenHash: "phone-change-token" } })).usedAt);
+    assert.ok(await auditCount("CUSTOMER_EMAIL_CHANGED"));
+    for (let i = 0; i < 50 && !mails.slice(sentBefore).some((m) => m.to.includes("old@example.com")); i++) await h.sleep(20);
+    assert.ok(mails.slice(sentBefore).some((m) => m.to.includes("old@example.com")), "התראה לכתובת הקודמת");
+    const { resolveGoogleLogin } = await import("@/lib/google-auth");
+    assert.deepEqual(await resolveGoogleLogin({ sub: "sub-phone", email: "old@example.com", emailVerified: true }, null, prisma), { ok: true, userId });
+    await prisma.oAuthAccount.deleteMany({ where: { userId } });
+
+    // הוספה לחשבון בלי כתובת
+    await resetAccountLimits();
+    await setEmail(null);
+    const add = await requestEmailCode("first@example.com");
+    await add.press(mailedCode());
+    assert.match(add.reply, /כתובת הדואר עודכנה/, add.reply);
+    assert.equal((await accountUser()).email, "first@example.com");
+  });
+
+  test("שלוחה 6: דואר: ביטול, כתובת שגויה, כפולה ואותה כתובת", async () => {
+    await resetAccountLimits();
+    await setEmail("sara@example.com");
+    const other = await prisma.user.create({ data: { name: "אחרת", email: "taken@example.com" } });
+    const sentBefore = mails.length;
+    const call = await inAccount();
+    await call.press("7", "*");
+    assert.match(call.reply, /הפעולה בוטלה/, call.reply);
+    await call.press("7", PASSWORD, "x@example.com", "3");
+    assert.match(call.reply, /הפעולה בוטלה/, call.reply);
+    await call.press("7", PASSWORD, "not-an-email");
+    assert.match(call.reply, /כתובת הדואר אינה תקינה/, call.reply);
+    await call.press("TAKEN@example.com", "1");
+    assert.match(call.reply, /לא ניתן להשתמש בכתובת הזו/, call.reply);
+    await call.press("sara@example.com");
+    assert.match(call.reply, /זו הכתובת הרשומה כבר/, call.reply);
+    assert.equal(mails.length, sentBefore);
+
+    // ביטול בזמן הקשת הקוד מבטל גם את הקוד
+    const pending = await requestEmailCode("later@example.com");
+    const code = mailedCode();
+    await pending.press("*");
+    assert.match(pending.reply, /הפעולה בוטלה/, pending.reply);
+    const { verifyCode } = await import("@/lib/email-verification");
+    assert.equal((await verifyCode(prisma, { email: "later@example.com", code, purpose: "CHANGE_EMAIL", userId })).ok, false);
+    assert.equal((await accountUser()).email, "sara@example.com");
+    await prisma.user.delete({ where: { id: other.id } });
+  });
+
+  test("שלוחה 6: דואר: סיסמה שגויה, חמישה קודים שגויים, קוד של חשבון אחר וחשבון חסום", async () => {
+    await resetAccountLimits();
+    await setEmail("sara@example.com");
+    const call = await inAccount();
+    await call.press("7", "000001");
+    assert.match(call.reply, /הסיסמה שגויה, נסו שוב/, call.reply);
+    assert.ok(await auditCount("EMAIL_CHANGE_BY_PHONE_DENIED"));
+
+    const guess = await requestEmailCode("guess@example.com");
+    const code = mailedCode();
+    for (let i = 0; i < 5; i++) await guess.press(otherCode(code));
+    assert.match(guess.reply, /הקוד אינו תקף עוד/, guess.reply);
+    assert.equal((await accountUser()).email, "sara@example.com");
+
+    // חשבון אחר ביקש קוד לאותה כתובת אחריי: הקוד שלו לא משנה את החשבון שלי, ושלי עדיין תקף
+    await resetAccountLimits();
+    const mine = await requestEmailCode("shared@example.com");
+    const myCode = mailedCode();
+    const other = await prisma.user.create({ data: { name: "אחרת" } });
+    const { sendVerificationCode } = await import("@/lib/email-verification-flow");
+    await sendVerificationCode(prisma, { userId: other.id, email: "shared@example.com", purpose: "CHANGE_EMAIL" });
+    const theirCode = mailedCode();
+    if (theirCode !== myCode) {
+      await mine.press(theirCode);
+      assert.match(mine.reply, /הקוד שגוי/, mine.reply);
+    }
+    await mine.press(myCode);
+    assert.match(mine.reply, /כתובת הדואר עודכנה/, mine.reply);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: other.id } })).email, null);
+    await prisma.user.delete({ where: { id: other.id } });
+
+    await resetAccountLimits();
+    const blocked = await inAccount({ status: "BLOCKED" });
+    for (const key of ["5", "6", "7"]) {
+      await blocked.press(key);
+      assert.match(blocked.reply, /הפעולה אינה זמינה בחשבון שלכם/, blocked.reply);
+    }
+    await prisma.user.update({ where: { id: userId }, data: { status: "APPROVED", email: "sara@example.com", emailVerifiedAt: new Date() } });
+    await resetAccountLimits();
   });
 
   test("סיסמה זמנית מהניהול: ספרות בלבד, וחובה להחליף בקו", async () => {

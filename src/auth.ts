@@ -92,6 +92,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           refreshed.role = check.claims.role;
           refreshed.status = check.claims.status;
           refreshed.mustChangePassword = check.claims.mustChangePassword;
+          refreshed.name = check.claims.name;
+          refreshed.email = check.claims.email;
           // רק מ-false ל-true (אימות הושלם): טוקן ישן בלי ev נשאר ללא חסימה עד ההתחברות הבאה
           if (refreshed.ev === false && check.claims.emailVerified) refreshed.ev = true;
         }

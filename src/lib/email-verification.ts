@@ -60,7 +60,8 @@ export type IssueResult =
   | { status: "limited" }
   | { status: "skipped" };
 
-export type CodePurpose = "VERIFY" | "RESET" | "GOOGLE_LINK";
+/** CHANGE_EMAIL: שינוי כתובת בקו או בניהול. מאמת כמו VERIFY, אבל אינו מתקבל במסך האימות באתר */
+export type CodePurpose = "VERIFY" | "RESET" | "GOOGLE_LINK" | "CHANGE_EMAIL";
 
 /** האם לכתובת הזו מותר עוד קוד: משתמש קיים, ממתין לאימות. null = אין משתמש כזה (הקורא מחזיר תשובה אחידה) */
 async function loadTarget(db: PrismaClient, userId: string) {
@@ -119,14 +120,15 @@ export type VerifyResult =
  */
 export async function verifyCode(
   db: PrismaClient,
-  params: { email: string; code: string; now?: Date; purpose?: CodePurpose },
+  /** userId: הקוד חייב להיות של החשבון הזה (שני חשבונות יכולים לבקש קוד לאותה כתובת) */
+  params: { email: string; code: string; now?: Date; purpose?: CodePurpose; userId?: string },
 ): Promise<VerifyResult> {
   const { now = new Date(), purpose = "VERIFY" } = params;
   const email = normalizeEmail(params.email);
   if (!/^\d{6}$/.test(params.code)) return { ok: false };
 
   const challenge = await db.emailVerification.findFirst({
-    where: { email, purpose, usedAt: null, invalidatedAt: null, expiresAt: { gt: now } },
+    where: { email, purpose, usedAt: null, invalidatedAt: null, expiresAt: { gt: now }, ...(params.userId && { userId: params.userId }) },
     orderBy: { createdAt: "desc" },
   });
   if (!challenge) return { ok: false };
@@ -149,8 +151,8 @@ export async function verifyCode(
       const user = await tx.user.findUnique({ where: { id: challenge.userId }, select: { id: true, email: true, signupPending: true } });
       if (!user) return { ok: false as const };
       // איפוס סיסמה: הקוד רק מוכיח בעלות. הסיסמה נשמרת אחרי שהלקוח בוחר אותה
-      // רק VERIFY משנה את החשבון
-      if (purpose !== "VERIFY") return { ok: true as const, userId: user.id, wasSignupPending: user.signupPending };
+      // רק VERIFY ו-CHANGE_EMAIL משנים את החשבון
+      if (purpose !== "VERIFY" && purpose !== "CHANGE_EMAIL") return { ok: true as const, userId: user.id, wasSignupPending: user.signupPending };
       await tx.user.update({
         where: { id: user.id },
         // בשינוי כתובת (challenge.email שונה מהנוכחית) הכתובת מוחלפת רק עכשיו, אחרי ההוכחה. unique על email מונע התנגשות

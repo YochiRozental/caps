@@ -14,6 +14,8 @@ export type SessionClaims = {
   mustChangePassword: boolean;
   /** כתובת המייל מאומתת (או שאין כתובת לאמת) */
   emailVerified: boolean;
+  name: string;
+  email: string | null;
 };
 
 export type SessionCheck = { state: "revoked" } | { state: "unknown" } | { state: "ok"; claims: SessionClaims };
@@ -26,10 +28,10 @@ export async function checkSession(
   try {
     const current = await db.user.findUnique({
       where: { id: userId },
-      select: { sessionVersion: true, role: true, status: true, mustChangePassword: true, email: true, emailVerifiedAt: true },
+      select: { name: true, sessionVersion: true, role: true, status: true, mustChangePassword: true, email: true, emailVerifiedAt: true },
     });
     if (!current || (tokenVersion ?? 0) !== current.sessionVersion) return { state: "revoked" };
-    return { state: "ok", claims: { role: current.role, status: current.status, mustChangePassword: current.mustChangePassword, emailVerified: !!current.emailVerifiedAt || !current.email } };
+    return { state: "ok", claims: { role: current.role, status: current.status, mustChangePassword: current.mustChangePassword, emailVerified: !!current.emailVerifiedAt || !current.email, name: current.name, email: current.email } };
   } catch (error) {
     console.error("[auth] session check failed:", error instanceof Error ? error.name : "unknown");
     return { state: "unknown" };

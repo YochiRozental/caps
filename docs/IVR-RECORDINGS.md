@@ -110,9 +110,31 @@
 | `021.wav` | `account.declare` | אני מצהיר או מצהירה שאני בן או בת 18 ומעלה, לאישור 1 |
 | `022.wav` | `account.declared` | ההצהרה נרשמה |
 | `024.wav` | `account.changePasswordOption` | לשינוי סיסמה 4 |
-| `025.wav` | `account.updateDetails` | לשינוי שם או דואר אלקטרוני השאירו הודעה בשלוחה 9, לשינוי מספר טלפון או מספר זהות פנו להנהלה |
 | `026.wav` | `account.currentPassword` | הקישו את הסיסמה הנוכחית וסולמית |
 | `027.wav` | `account.wrongCurrentPassword` | הסיסמה שגויה, נסו שוב |
+| `028.wav` | `account.updateByManagement` | לשינוי מספר טלפון או מספר זהות פנו להנהלה |
+| `029.wav` | `account.changeFirstNameOption` | לשינוי שם פרטי 5 |
+| `030.wav` | `account.changeLastNameOption` | לשינוי שם משפחה 6 |
+| `031.wav` | `account.changeEmailOption` | לעדכון דואר אלקטרוני 7 |
+| `032.wav` | `account.typeFirstName` | הקלידו את השם הפרטי החדש |
+| `033.wav` | `account.typeLastName` | הקלידו את שם המשפחה החדש |
+| `034.wav` | `account.typedFirstName` | השם הפרטי שהוקלד |
+| `035.wav` | `account.typedLastName` | שם המשפחה שהוקלד |
+| `036.wav` | `account.spelled` | באיות |
+| `037.wav` | `account.confirmSave` | לאישור ושמירה הקישו 1, לתיקון 2, לביטול 3, לשמיעה חוזרת 4 |
+| `038.wav` | `account.invalidName` | השם אינו תקין, יש להקליד לפחות שתי אותיות, בלי ספרות וסימנים |
+| `039.wav` | `account.sameName` | זה השם הרשום כבר, לא בוצע שינוי |
+| `040.wav` | `account.nameSaved` | השם עודכן, הוא מופיע גם באתר |
+| `041.wav` | `account.changeLimit` | הגעתם למגבלת השינויים, אפשר לנסות שוב מחר |
+| `042.wav` | `account.typeEmail` | הקלידו את כתובת הדואר האלקטרוני החדשה |
+| `043.wav` | `account.typedEmail` | הכתובת שהוקלדה |
+| `044.wav` | `account.confirmSendCode` | לאישור ושליחת קוד הקישו 1, לתיקון 2, לביטול 3, לשמיעה חוזרת 4 |
+| `045.wav` | `account.invalidEmail` | כתובת הדואר אינה תקינה |
+| `046.wav` | `account.sameEmail` | זו הכתובת הרשומה כבר, לא בוצע שינוי |
+| `047.wav` | `account.emailUnavailable` | לא ניתן להשתמש בכתובת הזו |
+| `048.wav` | `account.enterNewEmailCode` | הקישו את שש הספרות שנשלחו לכתובת החדשה, לקוד חדש הקישו 1 וסולמית, לביטול כוכבית |
+| `049.wav` | `account.codeNoLongerValid` | הקוד אינו תקף עוד |
+| `050.wav` | `account.emailSaved` | כתובת הדואר עודכנה ואומתה, היא משמשת גם באתר |
 
 ## תפריט ראשי והזמנת קליניקה: תיקייה `90/5`
 
