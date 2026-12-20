@@ -1034,4 +1034,83 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /הרכישה בוטלה/);
     assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: started.paymentId } })).status, "CANCELLED");
   });
+
+  const END = /^read=t-סיימתם לשמוע את כל ההזמנות שלכם, להשמעה חוזרת של כל ההזמנות הקישו 1, לחזרה לתפריט הקודם הקישו 0=/;
+
+  /** מחליף את כל ההזמנות של המשתמשת: future הזמנות עתידיות ו-past שהסתיימו */
+  async function setBookings(future: number, past: number) {
+    // הזמנות קודמות מועברות למשתמש צדדי (לא נמחקות: תשלומים מצביעים עליהן)
+    const aside = await prisma.user.upsert({ where: { phone: "0501110002" }, create: { name: "צד", phone: "0501110002" }, update: {} });
+    await prisma.appointment.updateMany({ where: { userId }, data: { userId: aside.id } });
+    const [room] = await prisma.room.findMany({ take: 1 });
+    const hour = 3_600_000;
+    const starts = [
+      ...Array.from({ length: future }, (_, i) => Date.now() + (400 + i) * 24 * hour),
+      ...Array.from({ length: past }, (_, i) => Date.now() - (400 + i) * 24 * hour),
+    ];
+    for (const start of starts) {
+      await prisma.appointment.create({ data: { userId, roomId: room.id, startTime: new Date(start), endTime: new Date(start + hour), status: "CONFIRMED" } });
+    }
+  }
+
+  test("ההזמנות שלי: בסוף הרשימה אין חזרה להתחלה, 1 משמיע שוב כולל המספר, 0 לתפריט", async () => {
+    await setBookings(3, 0);
+    const call = await dial();
+    await call.press(PASSWORD, "2");
+    assert.match(call.reply, /^read=t-יש 3 הזמנות קרובות/, call.reply);
+    const first = call.reply.match(/t-([^.=]+), לבאה 1/)?.[1];
+    assert.ok(first, call.reply);
+    await call.press("1", "1");
+    assert.doesNotMatch(call.reply, /סיימתם/);
+    await call.press("1");
+    assert.match(call.reply, END, call.reply);
+    await call.press("1");
+    assert.match(call.reply, /^read=t-יש 3 הזמנות קרובות/, call.reply);
+    assert.ok(call.reply.includes(first), call.reply);
+    await call.press("1", "1", "1", "0");
+    assert.match(call.reply, /להזמנת קליניקה 1/, call.reply);
+    await call.press("2", "1", "1", "1", "*");
+    assert.match(call.reply, /להזמנת קליניקה 1/, call.reply);
+    await call.hangup();
+  });
+
+  test("ההזמנות שלי: הזמנה אחת, ואין הזמנות", async () => {
+    await setBookings(1, 0);
+    const one = await dial();
+    await one.press(PASSWORD, "2");
+    assert.match(one.reply, /^read=t-יש הזמנה קרובה אחת/, one.reply);
+    await one.press("1");
+    assert.match(one.reply, END, one.reply);
+    await one.press("1");
+    assert.match(one.reply, /^read=t-יש הזמנה קרובה אחת/, one.reply);
+    await one.hangup();
+
+    await setBookings(0, 0);
+    const none = await dial();
+    await none.press(PASSWORD, "2");
+    assert.match(none.reply, /אין הזמנות עתידיות, להזמנה 1, להיסטוריה 5, לתפריט 0/, none.reply);
+    assert.doesNotMatch(none.reply, /סיימתם/);
+    await none.press("5");
+    assert.match(none.reply, /אין היסטוריה/, none.reply);
+    assert.doesNotMatch(none.reply, /סיימתם/);
+    await none.hangup();
+  });
+
+  test("היסטוריית ההזמנות: בסוף הרשימה הודעת סיום, 1 מתחיל מחדש, 0 להזמנות שלי", async () => {
+    for (const count of [1, 3]) {
+      await setBookings(0, count);
+      const call = await dial();
+      await call.press(PASSWORD, "2", "5");
+      const first = call.reply.match(/t-([^.=]+), לבאה 1/)?.[1];
+      assert.ok(first, call.reply);
+      const next = Array<string>(count).fill("1");
+      await call.press(...next);
+      assert.match(call.reply, END, call.reply);
+      await call.press("1");
+      assert.ok(call.reply.includes(first), call.reply);
+      await call.press(...next, "0");
+      assert.match(call.reply, /אין הזמנות עתידיות, להזמנה 1/, call.reply);
+      await call.hangup();
+    }
+  });
 });
