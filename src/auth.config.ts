@@ -14,7 +14,7 @@ export const authConfig: NextAuthConfig = {
     jwt: async ({ token, user }) => {
       if (user) {
         token.id = user.id as string;
-        token.role = (user as { role: string }).role;
+        token.role = (user as { role: "CLIENT" | "ADMIN" }).role;
         token.status = (user as { status: "PENDING" | "APPROVED" | "BLOCKED" }).status;
         token.mustChangePassword = (user as { mustChangePassword?: boolean }).mustChangePassword ?? false;
         token.sv = (user as { sessionVersion?: number }).sessionVersion ?? 0;

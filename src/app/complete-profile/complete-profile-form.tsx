@@ -19,6 +19,8 @@ type Props = {
   needsAdultDeclaration?: boolean;
   /** משתמש חדש שטרם אישר את התקנון ומדיניות הפרטיות (נקבע בשרת): מוצגת תיבת אישור חובה */
   needsLegalAcceptance?: boolean;
+  /** ההרשמה טרם הושלמה (נקבע בשרת): אחרי השמירה נדרשת טעינה מלאה */
+  completingSignup?: boolean;
 };
 
 export function CompleteProfileForm({
@@ -27,6 +29,7 @@ export function CompleteProfileForm({
   initial,
   needsAdultDeclaration = false,
   needsLegalAcceptance = false,
+  completingSignup = false,
 }: Props) {
   const router = useRouter();
   const [form, setForm] = useState(initial);
@@ -59,6 +62,11 @@ export function CompleteProfileForm({
       }
 
       // חזרה לתהליך ההזמנה המקורי — בחירת החדר והמועד נשמרת בדפדפן
+      // בסיום הרשמה: טעינה מלאה. מטמון הניווט בדפדפן עדיין מחזיק את ההפניות של שער ההרשמה
+      if (completingSignup) {
+        window.location.assign(nextPath);
+        return;
+      }
       router.push(nextPath);
       router.refresh();
     } catch {

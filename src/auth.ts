@@ -84,7 +84,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const refreshed = await authConfig.callbacks!.jwt!(params);
       // התחברות חדשה (user קיים) נושאת את הגרסה והנתונים העדכניים. בכל קריאה אחרת בודקים מול המסד: אחרי החלפת/איפוס סיסמה, חסימה או שינוי תפקיד
       // הגרסה עלתה, ו-null מוחק את עוגיית ה-Session (Auth.js). אחרת role/status/mustChangePassword מתרעננים מהמסד ולא נשארים ישנים ב-JWT.
-      // לא נבדק ב-middleware (Edge, בלי מסד); ההרשאות נאכפות ב-Node (requireAdmin ושאר השערים קוראים מהמסד).
+      // לא נבדק ב-proxy; ההרשאות נאכפות ב-Node (requireAdmin ושאר השערים קוראים מהמסד).
       if (!params.user && refreshed?.id) {
         const check = await checkSession(prisma, refreshed.id as string, refreshed.sv as number | undefined);
         if (check.state === "revoked") return null;
