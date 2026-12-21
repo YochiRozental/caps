@@ -7,7 +7,7 @@ import { Icon } from "@/components/ui";
 export const ANNOUNCEMENT_ENABLED = true;
 export const ANNOUNCEMENT_TEXT = "האתר בהרצה. תודה על הסבלנות!";
 export const ANNOUNCEMENT_CONTACT_TEXT = "ניתן ליצור קשר במספר";
-export const ANNOUNCEMENT_PHONE = "0534841223";
+export const ANNOUNCEMENT_PHONE = "083130541";
 
 export function AnnouncementBar() {
   const pathname = usePathname();
