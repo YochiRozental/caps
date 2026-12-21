@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getMissingBookingDetails, splitMissingForClient } from "@/lib/profile";
 import { safeInternalPath } from "@/lib/safe-path";
 import { registrationAcceptanceRequired } from "@/lib/legal";
+import { readSignupState } from "@/lib/signup-gate";
 import { CompleteProfileForm } from "./complete-profile-form";
 
 export default async function CompleteProfilePage({
@@ -34,6 +35,7 @@ export default async function CompleteProfilePage({
       isEdit={isEdit}
       needsAdultDeclaration={user.role === "CLIENT" && !user.adultDeclaredAt}
       needsLegalAcceptance={needsLegalAcceptance}
+      completingSignup={!!(await readSignupState(prisma, user.id))?.redirectTo}
       initial={{
         firstName: user.firstName ?? "",
         lastName: user.lastName ?? "",
