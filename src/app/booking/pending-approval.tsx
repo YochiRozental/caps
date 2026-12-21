@@ -12,3 +12,10 @@ export function PendingApprovalProvider({ value, children }: { value: PendingApp
 }
 
 export const usePendingApproval = () => useContext(PendingApprovalContext);
+
+/** true = אין משתמש מחובר. הערך נקבע בשרת ב-layout */
+const SignedOutContext = createContext(false);
+
+export const SignedOutProvider = SignedOutContext.Provider;
+
+export const useSignedOut = () => useContext(SignedOutContext);
