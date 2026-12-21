@@ -245,7 +245,8 @@ test("מסך ההזמנה: אין ניסוח חסימה ידני, וכפתור �
   assert.doesNotMatch(page, /השעה מתנגשת עם הזמנה קיימת/);
   assert.match(page, /aria-describedby=\{submitBlockReason \? "booking-block-reason"/);
   assert.match(page, /id="booking-block-reason"/);
-  for (const reason of ["AUTO_PICK_STALE", "SELECT_VALID_DATE", "ROOM_TAKEN"]) assert.match(page, new RegExp(`renderMessage\\("${reason}"\\)`));
+  const availability = read("lib/booking-availability.ts");
+  for (const reason of ["AUTO_PICK_STALE", "SELECT_VALID_DATE", "ROOM_TAKEN"]) assert.match(availability, new RegExp(`renderMessage\\("${reason}"\\)`));
   assert.match(page, /EMAIL_NOT_VERIFIED/);
   // Alert בעיצוב soft במסלול ההזמנה, בלי שינוי ברירת המחדל של הרכיב
   assert.match(page, /<Alert variant="soft"/);
@@ -308,7 +309,7 @@ test("הודעות לפני שליחת בקשה (לקוח) מגיעות מהקט
   const page = read("app/booking/page.tsx");
   assert.doesNotMatch(page, /הזינו תאריך תקין/);
   assert.doesNotMatch(page, /"טוען שעות פעילות/);
-  assert.match(page, /renderMessage\("HOURS_LOADING"\)/);
+  assert.match(read("lib/booking-availability.ts"), /renderMessage\("HOURS_LOADING"\)/);
   assert.match(read("components/shifts/purchase-panel.tsx"), /renderMessage\("SESSION_SELECT_SLOT"\)/);
   assert.match(read("components/payments/hours-center.tsx"), /renderMessage\("PURCHASE_UNDER_REVIEW"\)/);
   assert.doesNotMatch(read("lib/payments/client.ts"), /error: "[^"]*[א-ת]/);
@@ -350,7 +351,7 @@ test("עמוד ההזמנות: כל הודעות החסימה מוצגות במ�
   assert.equal((page.match(/<Alert variant="soft" tone="(?:error|warning)"/g) ?? []).length, 1);
   // כל מקור חסימה מזין את הסרגל: תאריך, שעות/יום סגור, טווח, בחירה אוטומטית (ישנה ושגיאה), תפוסה, פרופיל, שגיאת שרת
   const block = page.slice(page.indexOf("const submitBlockReason"), page.indexOf("function handleManualDate"));
-  for (const part of ["dateDraftInvalid", "selectedReason", "rangeError", "autoStale", "autoErrorText", "conflict", "profileIncomplete", "error"]) assert.match(block, new RegExp(part));
+  for (const part of ["dateDraftInvalid", "selectedReason", "rangeError", "autoStale", "autoErrorText", "conflict", "profileIncomplete", "error", "signedOut", "pendingApproval"]) assert.match(block, new RegExp(part));
   // מידע שאינו חסימה נשמר: שעות פעילות וסימון שעות שאינן זמינות
   assert.match(page, /שעות פעילות ביום זה/);
   assert.match(page, /unavailable=\{\(m\) => unavailableReason\(m\) !== null\}/);
