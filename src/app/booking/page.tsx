@@ -33,6 +33,7 @@ import {
 } from "@/components/ui";
 import type { RoomKey } from "@/generated/prisma/client";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
+import { usePendingApproval } from "./pending-approval";
 
 type BusyInterval = {
   startTime: string;
@@ -66,6 +67,7 @@ type StoredSelection = {
 
 export default function BookingPage() {
   const router = useRouter();
+  const pendingApproval = usePendingApproval();
   // שער זרימת התשלום: סגור כברירת מחדל (באתר החי תמיד סגור); כשסגור ההזמנה פועלת בדיוק כמו קודם
   const paymentsGate = usePaymentsGate();
   // משמרות קבועות: הקישור מופיע רק כשהשער פתוח (באתר החי הנתיב מחזיר 404) ורק ללקוח מחובר
@@ -218,7 +220,10 @@ export default function BookingPage() {
   // כל הודעות מניעת ההזמנה מוצגות במקום אחד: הסרגל התחתון (ומקושרות אליו ב-aria-describedby). כשיש כמה סיבות מוצגת
   // הרלוונטית ביותר, לפי הסדר: תאריך, שעות ויום סגור, שעת התחלה, בחירה אוטומטית, תפוסה, ואחרונה תשובת השרת על ניסיון
   // ההזמנה (היא מופיעה רק כשהקלט תקין בצד הלקוח, ולכן אינה מסתירה סיבה מקומית)
-  const submitBlockReason: string | null = dateDraftInvalid
+  // המתנה לאישור מנהל קודמת לכל סיבה אחרת: תיקון התאריך או השעה לא יאפשר להזמין
+  const submitBlockReason: string | null = pendingApproval
+    ? renderMessage(pendingApproval.missingDetails ? "AWAITING_APPROVAL_DETAILS" : "AWAITING_APPROVAL")
+    : dateDraftInvalid
     ? renderMessage("SELECT_VALID_DATE")
     : selectedReason !== null
       ? selectedReason
@@ -660,6 +665,11 @@ export default function BookingPage() {
                 <div id="booking-block-reason" className="mt-2">
                   <Alert variant="soft" tone="warning" surface="dark">
                     {submitBlockReason}
+                    {pendingApproval?.missingDetails && (
+                      <Link href="/complete-profile?next=%2Fbooking" className="block underline font-semibold">
+                        להשלמת הפרטים
+                      </Link>
+                    )}
                   </Alert>
                 </div>
               )}
@@ -670,6 +680,7 @@ export default function BookingPage() {
             aria-describedby={submitBlockReason ? "booking-block-reason" : undefined}
             disabled={
               submitting ||
+              pendingApproval !== null ||
               conflict ||
               dateDraftInvalid ||
               selectedReason !== null ||
