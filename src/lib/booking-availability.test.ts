@@ -1,0 +1,150 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { bookingBlockReason, hasBookableStart, timeBlockReason, type BusyRange } from "@/lib/booking-availability";
+import { renderMessage } from "@/lib/booking-messages";
+import type { ResolvedDay } from "@/lib/opening-hours";
+import { combineDateAndTime } from "@/lib/slots";
+
+const DATE = "2030-01-07"; // יום שני
+const at = (time: string, date = DATE) => combineDateAndTime(date, time);
+const busy = (from: string, to: string): BusyRange => ({ startTime: at(from).toISOString(), endTime: at(to).toISOString() });
+const open = (from: number, to: number): ResolvedDay => ({
+  source: "weekly",
+  closed: false,
+  note: null,
+  windows: [{ startMinutes: from * 60, endMinutes: to * 60, activity: "BOYS" }],
+});
+const DAY = open(9, 14); // שעות התחלה אפשריות: 09:00–13:00
+const FULL = [busy("09:00", "14:00")];
+
+const reason = (over: Partial<Parameters<typeof timeBlockReason>[0]> & { hour?: number } = {}) => {
+  const { hour = 9, ...rest } = over;
+  return timeBlockReason({
+    date: DATE,
+    day: DAY,
+    track: "BOYS",
+    now: at("11:30"),
+    startMinutes: hour * 60,
+    roomBusy: [],
+    otherRoomsBusy: null,
+    ...rest,
+  });
+};
+
+const PAST = renderMessage("PAST_TIME");
+const OTHER_DATE = renderMessage("NO_ACTIVITY_DAY");
+const OTHER_ROOM = renderMessage("ROOM_UNAVAILABLE");
+const LOADING = renderMessage("HOURS_LOADING");
+
+test("שעה שעברה: 'בחרו שעה מאוחרת יותר' רק כשנשארה שעה שאפשר להזמין", () => {
+  assert.equal(reason(), PAST);
+  assert.equal(reason({ hour: 12 }), null);
+  // נשארה רק 13:00
+  assert.equal(reason({ roomBusy: [busy("12:00", "13:00")] }), PAST);
+});
+
+test("כל שעות היום עברו: תאריך אחר, לא שעה אחרת (גם לשעה תקינה, שעברה או מחוץ לפעילות)", () => {
+  for (const hour of [9, 13, 20]) assert.equal(reason({ now: at("13:30"), hour }), OTHER_DATE, String(hour));
+  // אותו דבר לתאריך שכבר חלף (עמוד שנשאר פתוח אחרי חצות)
+  assert.equal(reason({ now: at("00:05", "2030-01-08") }), OTHER_DATE);
+});
+
+test("השעה העגולה הנוכחית: זמינה רק עד תחילתה, כמו בשרת", () => {
+  assert.equal(reason({ now: at("13:00"), hour: 13 }), null);
+  assert.equal(reason({ now: new Date(at("13:00").getTime() + 1000), hour: 13 }), OTHER_DATE);
+});
+
+test("השעות שנותרו תפוסות בכל הקליניקות: תאריך אחר", () => {
+  const roomBusy = [busy("12:00", "14:00")];
+  for (const hour of [9, 12]) assert.equal(reason({ hour, roomBusy, otherRoomsBusy: [roomBusy, roomBusy] }), OTHER_DATE);
+});
+
+test("יום תפוס כולו (תאריך עתידי) בכל הקליניקות: תאריך אחר, לפני 'הקליניקה תפוסה'", () => {
+  assert.equal(reason({ now: at("08:00", "2030-01-01"), roomBusy: FULL, otherRoomsBusy: [FULL, FULL] }), OTHER_DATE);
+});
+
+test("בקליניקה הנבחרת לא נשארה שעה אבל באחרת כן: קליניקה אחרת, לא שעה אחרת ולא תאריך אחר", () => {
+  const roomBusy = [busy("12:00", "14:00")];
+  assert.equal(reason({ roomBusy, otherRoomsBusy: [roomBusy, []] }), OTHER_ROOM);
+  assert.equal(reason({ hour: 20, roomBusy, otherRoomsBusy: [[]] }), OTHER_ROOM);
+  // שעה תפוסה שלא עברה: נשארת הודעת 'הקליניקה תפוסה' הקיימת (null כאן)
+  assert.equal(reason({ hour: 12, roomBusy, otherRoomsBusy: [[]] }), null);
+});
+
+test("בזמן טעינת התפוסה לא ממליצים על שעה אחרת", () => {
+  assert.equal(reason({ roomBusy: null }), LOADING);
+  assert.equal(reason({ roomBusy: null, hour: 12 }), null);
+  assert.equal(reason({ roomBusy: FULL }), LOADING);
+  assert.equal(reason({ day: null }), LOADING);
+  // כשהכול עבר אין צורך בתפוסת חדרים אחרים
+  assert.equal(reason({ now: at("23:30"), otherRoomsBusy: null }), OTHER_DATE);
+});
+
+test("יום סגור, שבת ויום בלי פעילות: ההודעות הקיימות, גם כשהשעה שנבחרה כבר עברה", () => {
+  const closed: ResolvedDay = { source: "exception", closed: true, note: "חג", windows: [] };
+  assert.equal(reason({ day: closed }), renderMessage("DAY_CLOSED", "client", { note: "חג" }));
+  assert.equal(reason({ day: closed, roomBusy: null }), renderMessage("DAY_CLOSED", "client", { note: "חג" }));
+  assert.equal(
+    reason({ date: "2030-01-05", now: at("11:30", "2030-01-05"), day: { ...closed, note: "יום שבת" } }),
+    renderMessage("SHABBAT_CLOSED"),
+  );
+  assert.equal(reason({ day: { ...DAY, windows: [] } }), OTHER_DATE);
+});
+
+test("רק שעות המסלול של המשתמש נחשבות זמינות", () => {
+  const mixed: ResolvedDay = {
+    ...DAY,
+    windows: [
+      { startMinutes: 9 * 60, endMinutes: 11 * 60, activity: "BOYS" },
+      { startMinutes: 15 * 60, endMinutes: 18 * 60, activity: "GIRLS" },
+    ],
+  };
+  assert.equal(reason({ day: mixed }), OTHER_DATE);
+  assert.equal(reason({ day: mixed, track: "GIRLS" }), PAST);
+  assert.equal(hasBookableStart({ date: DATE, day: DAY, track: "GIRLS", now: at("08:00") }, []), false);
+});
+
+test("שעה מחוץ לפעילות כשיש שעות אחרות: ההודעה הקיימת", () => {
+  assert.equal(reason({ hour: 20 }), renderMessage("OUTSIDE_HOURS"));
+});
+
+const state = (over: Partial<Parameters<typeof bookingBlockReason>[0]>): Parameters<typeof bookingBlockReason>[0] => ({
+  signedOut: false,
+  pendingApproval: null,
+  dateDraftInvalid: false,
+  timeReason: null,
+  rangeError: null,
+  autoStale: false,
+  autoErrorText: null,
+  conflict: false,
+  profileIncomplete: false,
+  error: null,
+  ...over,
+});
+
+test("סדר הקדימויות בכל שילוב: לא מחובר, ממתין לאישור, ואז המועד", () => {
+  for (const timeReason of [null, PAST, OTHER_DATE, OTHER_ROOM, LOADING]) {
+    for (const conflict of [false, true]) {
+      for (const dateDraftInvalid of [false, true]) {
+        const base = { timeReason, conflict, dateDraftInvalid };
+        const pending = { missingDetails: false };
+        assert.equal(bookingBlockReason(state({ ...base, signedOut: true })), renderMessage("SIGNED_OUT"));
+        assert.equal(bookingBlockReason(state({ ...base, signedOut: true, pendingApproval: pending })), renderMessage("SIGNED_OUT"));
+        assert.equal(bookingBlockReason(state({ ...base, pendingApproval: pending })), renderMessage("AWAITING_APPROVAL"));
+        assert.equal(
+          bookingBlockReason(state({ ...base, pendingApproval: { missingDetails: true } })),
+          renderMessage("AWAITING_APPROVAL_DETAILS"),
+        );
+        assert.equal(
+          bookingBlockReason(state(base)),
+          dateDraftInvalid ? renderMessage("SELECT_VALID_DATE") : (timeReason ?? (conflict ? renderMessage("ROOM_TAKEN") : null)),
+        );
+      }
+    }
+  }
+});
+
+test("אין שעות בתאריך קודם לבחירה אוטומטית, לתפוסה ולתשובת שרת", () => {
+  const all = { timeReason: OTHER_DATE, autoStale: true, autoErrorText: "x", conflict: true, profileIncomplete: true, error: "y" };
+  assert.equal(bookingBlockReason(state(all)), OTHER_DATE);
+});
