@@ -5,7 +5,7 @@ import { sendApprovalNotification } from "@/lib/notifications";
 import { writeAudit } from "@/lib/finance/audit";
 import { approvalGenderError, profileFieldSchemas } from "@/lib/profile";
 import { NAME_PENDING } from "@/lib/name-pending";
-import { isUnverifiedNewUser } from "@/lib/unverified-signup";
+import { isIncompleteGoogleSignup, isUnverifiedNewUser } from "@/lib/unverified-signup";
 
 export async function PATCH(
   request: Request,
@@ -50,7 +50,7 @@ export async function PATCH(
 
   const existing = await prisma.user.findUnique({
     where: { id },
-    select: { status: true, name: true, email: true, phone: true, role: true, gender: true, emailVerifiedAt: true, signupPending: true, passwordHash: true, createdAt: true, _count: { select: { oauthAccounts: true } } },
+    select: { status: true, name: true, firstName: true, lastName: true, email: true, phone: true, idNumber: true, adultDeclaredAt: true, role: true, gender: true, emailVerifiedAt: true, signupPending: true, passwordHash: true, createdAt: true, _count: { select: { oauthAccounts: true } } },
   });
   if (!existing) return NextResponse.json({ error: "משתמש לא נמצא" }, { status: 404 });
 
@@ -62,9 +62,13 @@ export async function PATCH(
     return NextResponse.json({ error: "יש להזין שם פרטי ושם משפחה בכרטיס המשתמש לפני האישור" }, { status: 409 });
   }
 
-  // משתמש חדש שלא אימת את כתובת המייל אינו ניתן לאישור, גם אם הבקשה הגיעה שלא דרך הממשק (עוקף-ממשק)
+  // משתמש שטרם השלים הרשמה (פרטי חובה ב-Google, או אימות המייל) אינו ניתן לאישור, גם אם הבקשה הגיעה שלא דרך הממשק (עוקף-ממשק)
   if (status === "APPROVED" && existing.status !== "APPROVED") {
-    if (isUnverifiedNewUser({ ...existing, hasGoogleAccount: (existing._count?.oauthAccounts ?? 0) > 0 })) {
+    const subject = { ...existing, hasGoogleAccount: (existing._count?.oauthAccounts ?? 0) > 0 };
+    if (isIncompleteGoogleSignup(subject)) {
+      return NextResponse.json({ error: "לא ניתן לאשר משתמש שטרם השלים את ההרשמה" }, { status: 409 });
+    }
+    if (isUnverifiedNewUser(subject)) {
       return NextResponse.json({ error: "לא ניתן לאשר משתמש שטרם אימת את כתובת המייל" }, { status: 409 });
     }
   }

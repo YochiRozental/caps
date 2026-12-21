@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { Icon } from "@/components/ui";
 import { prisma } from "@/lib/prisma";
+import { incompleteGoogleSignupWhere } from "@/lib/unverified-signup";
 
 export default async function AccountStatusPage() {
   const session = await auth();
@@ -14,6 +15,8 @@ export default async function AccountStatusPage() {
   });
   if (!user) redirect("/login");
   if (user.status === "APPROVED") redirect("/booking");
+  // הרשמת Google שטרם הושלמה אינה "ממתינה לאישור": חוזרים להשלמת הפרטים
+  if (await prisma.user.count({ where: { AND: [{ id: session.user.id }, incompleteGoogleSignupWhere] } })) redirect("/complete-profile?next=/account-status");
 
   const isBlocked = user.status === "BLOCKED";
 

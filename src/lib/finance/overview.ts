@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { unverifiedNewUserWhere } from "@/lib/unverified-signup";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import type { Prisma } from "@/generated/prisma/client";
 import { getBalanceView } from "@/lib/payments/views";
@@ -268,7 +269,7 @@ export async function searchCustomers(q: string) {
   const text = q.trim();
   if (text.length < 2) return [];
   return prisma.user.findMany({
-    where: { role: "CLIENT", OR: [{ name: { contains: text, mode: "insensitive" } }, { email: { contains: text, mode: "insensitive" } }, { phone: { contains: text } }] },
+    where: { role: "CLIENT", NOT: unverifiedNewUserWhere, OR: [{ name: { contains: text, mode: "insensitive" } }, { email: { contains: text, mode: "insensitive" } }, { phone: { contains: text } }] },
     select: { id: true, name: true, email: true, phone: true, status: true },
     orderBy: { name: "asc" },
     take: 20,

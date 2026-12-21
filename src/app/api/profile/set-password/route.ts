@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { newPasswordSchema } from "@/lib/password-policy";
+import { incompleteGoogleSignupWhere } from "@/lib/unverified-signup";
 
 const schema = z.object({ newPassword: newPasswordSchema });
 
@@ -18,9 +19,13 @@ export async function POST(request: Request) {
   const hash = await hashPassword(parsed.data.newPassword);
   // תנאי passwordHash=null בעדכון עצמו: אטומי, ולא ניתן לדרוס סיסמה קיימת גם בבקשות מקבילות
   const { count } = await prisma.user.updateMany({
-    where: { id: session.user.id, role: "CLIENT", passwordHash: null },
+    // לא לפני השלמת הרשמת Google: סיסמה הייתה הופכת הרשמה חלקית ל"ממתין לאישור" (ראו unverified-signup)
+    where: { id: session.user.id, role: "CLIENT", passwordHash: null, NOT: incompleteGoogleSignupWhere },
     data: { passwordHash: hash },
   });
-  if (count === 0) return NextResponse.json({ error: "לחשבון כבר מוגדרת סיסמה" }, { status: 409 });
+  if (count === 0) {
+    const incomplete = await prisma.user.count({ where: { AND: [{ id: session.user.id }, incompleteGoogleSignupWhere] } });
+    return NextResponse.json({ error: incomplete ? "יש להשלים את פרטי ההרשמה לפני הגדרת סיסמה" : "לחשבון כבר מוגדרת סיסמה" }, { status: 409 });
+  }
   return NextResponse.json({ ok: true });
 }
