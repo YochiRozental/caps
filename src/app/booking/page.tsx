@@ -7,8 +7,6 @@ import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { renderMessage } from "@/lib/booking-messages";
 import {
   activityMatches,
-  explainUnavailable,
-  isClosedDate,
   formatMinutes,
   formatWindow,
   parseTimeOption,
@@ -18,6 +16,13 @@ import {
   todayIsoDate,
   WEB_BOOKING_DURATION_MINUTES,
 } from "@/lib/slots";
+import {
+  bookingBlockReason,
+  hasBookableStart,
+  overlapsBusy,
+  startTimeReason,
+  timeBlockReason,
+} from "@/lib/booking-availability";
 import { MonthCalendar } from "@/components/month-calendar";
 import { ClockTimePicker } from "@/components/clock-time-picker";
 import { useDayHours } from "@/lib/use-day-hours";
@@ -57,6 +62,14 @@ function isValidStart(t: string) {
   );
 }
 const LAST_SELECTION_KEY = "booking:lastSelection";
+
+/** ההזמנות שחוסמות את החדר בתאריך; בכשל — רשימה ריקה (השרת מאמת שוב בעת ההזמנה) */
+function fetchBusy(date: string, roomKey: RoomKey): Promise<BusyInterval[]> {
+  return fetch(`/api/appointments/day?date=${date}&roomKey=${roomKey}`)
+    .then((res) => res.json())
+    .then((data) => (Array.isArray(data) ? (data as BusyInterval[]) : []))
+    .catch(() => []);
+}
 
 type StoredSelection = {
   date: string;
@@ -107,6 +120,9 @@ export default function BookingPage() {
   const [dateDraft, setDateDraft] = useState<string | null>(null);
 
   const [busy, setBusy] = useState<BusyInterval[]>([]);
+  // לאיזה תאריך וחדר שייכת התפוסה שנטענה; עד אז אין לדעת אם נשארה שעה
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [otherRooms, setOtherRooms] = useState<{ key: string; busy: BusyInterval[][] } | null>(null);
   const [loadingBusy, setLoadingBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,44 +163,48 @@ export default function BookingPage() {
   }, [date, roomKey, startTime, notes]);
 
   useEffect(() => {
+    let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading flag for a client-side fetch triggered by date/room changes
     setLoadingBusy(true);
     setError(null);
-    fetch(`/api/appointments/day?date=${date}&roomKey=${roomKey}`)
-      .then((res) => res.json())
-      .then((data) => setBusy(Array.isArray(data) ? data : []))
-      .catch(() => setBusy([]))
-      .finally(() => setLoadingBusy(false));
+    fetchBusy(date, roomKey).then((data) => {
+      if (cancelled) return;
+      setBusy(data);
+      setBusyKey(`${date}|${roomKey}`);
+      setLoadingBusy(false);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [date, roomKey]);
 
   // שעות הפעילות ליום הנבחר — אותו מקור נתונים שבו משתמש השרת לאימות
   const { day: dayHours, userTrack } = useDayHours(date);
 
   const track = userTrack; // מסלול המשתמש המחובר (לפי המגדר שלו); בלעדיו מוצגים כל החלונות
-  const isToday = date === todayIsoDate();
-  const unavailableReason = (startMinutes: number): string | null => {
-    if (!dayHours) return renderMessage("HOURS_LOADING");
-    if (isToday) {
-      const now = new Date();
-      if (startMinutes < now.getHours() * 60 + now.getMinutes())
-        return renderMessage("PAST_TIME");
-    }
-    const reason = explainUnavailable(
-      dayHours,
-      startMinutes,
-      startMinutes + durationMinutes,
-      track ?? undefined,
-    );
-    if (!reason) return null;
-    // ההסבר הפנימי (כולל המסלול) אינו מוצג: מציגים רק את ההודעה המרכזית המתאימה
-    if (dayHours.closed)
-      return isClosedDate(date)
-        ? renderMessage("SHABBAT_CLOSED")
-        : renderMessage("DAY_CLOSED", "client", { note: dayHours.note ?? undefined });
-    if (dayHours.windows.length === 0) return renderMessage("NO_ACTIVITY_DAY");
-    return renderMessage("OUTSIDE_HOURS");
-  };
-  const selectedReason = unavailableReason(parseTimeOption(startTime));
+  const dayContext = { date, day: dayHours, track: track ?? undefined, now: new Date() };
+  const unavailableReason = (startMinutes: number) => startTimeReason(dayContext, startMinutes);
+  const selectedKey = `${date}|${roomKey}`;
+  const roomBusy = busyKey === selectedKey ? busy : null;
+  // תפוסת שאר החדרים נטענת רק כשבחדר הנבחר לא נשארה שעה בגלל תפוסה: כדי לדעת אם להפנות לחדר אחר או לתאריך אחר
+  const needOtherRooms =
+    roomBusy !== null && !hasBookableStart(dayContext, roomBusy) && hasBookableStart(dayContext, []);
+  useEffect(() => {
+    if (!needOtherRooms) return;
+    let cancelled = false;
+    Promise.all(ROOM_KEYS.filter((key) => key !== roomKey).map((key) => fetchBusy(date, key))).then((lists) => {
+      if (!cancelled) setOtherRooms({ key: `${date}|${roomKey}`, busy: lists });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needOtherRooms, date, roomKey]);
+  const selectedReason = timeBlockReason({
+    ...dayContext,
+    startMinutes: parseTimeOption(startTime),
+    roomBusy,
+    otherRoomsBusy: otherRooms?.key === selectedKey ? otherRooms.busy : null,
+  });
   const dayWindows = dayHours?.windows ?? [];
   // רק המועדים הפנויים עבור המשתמש (לפי המסלול שלו) — בלי לחשוף את החלוקה הפנימית
   const availableWindows = dayWindows.filter((w) =>
@@ -203,13 +223,10 @@ export default function BookingPage() {
     setAutoPick({ ...autoPick, stale: true });
   }
   const autoHintId = "auto-clinic-hint";
-  const conflict = useMemo(() => {
-    const start = combineDateAndTime(date, startTime);
-    const end = new Date(start.getTime() + durationMinutes * 60000);
-    return busy.some(
-      (b) => start < new Date(b.endTime) && end > new Date(b.startTime),
-    );
-  }, [busy, date, startTime]);
+  const conflict = useMemo(
+    () => overlapsBusy(date, parseTimeOption(startTime), busy),
+    [busy, date, startTime],
+  );
 
   const dateDraftInvalid =
     dateDraft !== null && (!dateDraft || dateDraft < todayIsoDate());
@@ -218,29 +235,19 @@ export default function BookingPage() {
     !dateDraftInvalid && !rangeError && selectedReason === null && !autoSearching;
   // חיפוש אוטומטי שנכשל תקף רק לאותם תאריך ושעות שבהם בוצע
   const autoErrorText = autoError && autoError.sig === autoSig ? autoError.text : null;
-  // כל הודעות מניעת ההזמנה מוצגות במקום אחד: הסרגל התחתון (ומקושרות אליו ב-aria-describedby). כשיש כמה סיבות מוצגת
-  // הרלוונטית ביותר, לפי הסדר: תאריך, שעות ויום סגור, שעת התחלה, בחירה אוטומטית, תפוסה, ואחרונה תשובת השרת על ניסיון
-  // ההזמנה (היא מופיעה רק כשהקלט תקין בצד הלקוח, ולכן אינה מסתירה סיבה מקומית)
-  // חוסר התחברות והמתנה לאישור מנהל קודמים לכל סיבה אחרת: תיקון התאריך או השעה לא יאפשר להזמין
-  const submitBlockReason: string | null = signedOut
-    ? renderMessage("SIGNED_OUT")
-    : pendingApproval
-    ? renderMessage(pendingApproval.missingDetails ? "AWAITING_APPROVAL_DETAILS" : "AWAITING_APPROVAL")
-    : dateDraftInvalid
-    ? renderMessage("SELECT_VALID_DATE")
-    : selectedReason !== null
-      ? selectedReason
-      : rangeError
-        ? rangeError
-        : autoStale
-          ? renderMessage("AUTO_PICK_STALE")
-          : autoErrorText
-            ? autoErrorText
-            : conflict
-              ? renderMessage("ROOM_TAKEN")
-              : profileIncomplete
-                ? renderMessage("ACCOUNT_SETUP_PENDING")
-                : error;
+  // כל הודעות מניעת ההזמנה מוצגות במקום אחד: הסרגל התחתון (ומקושרות אליו ב-aria-describedby). סדר הקדימויות: bookingBlockReason
+  const submitBlockReason = bookingBlockReason({
+    signedOut,
+    pendingApproval,
+    dateDraftInvalid,
+    timeReason: selectedReason,
+    rangeError,
+    autoStale,
+    autoErrorText,
+    conflict,
+    profileIncomplete,
+    error,
+  });
 
   function handleManualDate(value: string) {
     setDateDraft(value);
