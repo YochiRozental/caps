@@ -57,7 +57,6 @@
 | `003.wav` | `opening.guestMenu` | להסבר על המערכת הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9 |
 | `005.wav` | `opening.noPassword` | לא התקבלה סיסמה, להתראות |
 | `007.wav` | `opening.wrongPassword` | הסיסמה שגויה |
-| `008.wav` | `opening.underConstruction` | הקו בהקמה, להתראות |
 | `010.wav` | `opening.enterPassword` | להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית |
 | `011.wav` | `opening.helpMenu` | לאיפוס סיסמה הקישו 4, להסבר הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9, לחזרה הקישו כוכבית |
 | `012.wav` | `opening.wrongPasswordRetry` | הסיסמה שגויה, נסו שוב, לעזרה הקישו כוכבית |
