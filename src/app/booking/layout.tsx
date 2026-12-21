@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getMissingBookingDetails, splitMissingForClient } from "@/lib/profile";
-import { PendingApprovalProvider } from "./pending-approval";
+import { PendingApprovalProvider, SignedOutProvider } from "./pending-approval";
 
 export const metadata: Metadata = { title: "הזמנת קליניקה", alternates: { canonical: "/booking" } };
 
@@ -15,5 +15,9 @@ export default async function Layout({ children }: { children: React.ReactNode }
       ? { missingDetails: splitMissingForClient(getMissingBookingDetails(user)).clientMissing.length > 0 }
       : null;
 
-  return <PendingApprovalProvider value={pending}>{children}</PendingApprovalProvider>;
+  return (
+    <SignedOutProvider value={!session?.user}>
+      <PendingApprovalProvider value={pending}>{children}</PendingApprovalProvider>
+    </SignedOutProvider>
+  );
 }

@@ -38,6 +38,7 @@ const num = (v: MessageParams[string]) => (typeof v === "number" ? v : undefined
 export const BOOKING_MESSAGES = {
   // ───────────── חשבון והרשאות ─────────────
   AUTH_REQUIRED: def("account", "יש להתחבר כדי להמשיך."),
+  SIGNED_OUT: def("account", "אתה לא מחובר, ולכן אינך יכול להזמין קליניקה."),
   EMAIL_NOT_VERIFIED: def("account", "כדי להמשיך, יש לאמת את כתובת המייל."),
   PROFILE_INCOMPLETE: def("account", "יש להשלים את פרטי החשבון לפני ההזמנה."),
   ACCOUNT_SETUP_PENDING: def("account", "טרם הושלמה הגדרת החשבון. להשלמת התהליך יש לפנות להנהלת הקפסולה."),
