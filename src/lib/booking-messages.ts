@@ -42,6 +42,8 @@ export const BOOKING_MESSAGES = {
   PROFILE_INCOMPLETE: def("account", "יש להשלים את פרטי החשבון לפני ההזמנה."),
   ACCOUNT_SETUP_PENDING: def("account", "טרם הושלמה הגדרת החשבון. להשלמת התהליך יש לפנות להנהלת הקפסולה."),
   NOT_APPROVED: def("account", "הפעולה אפשרית רק לחשבון מאושר. מצב החשבון מופיע במסך מצב החשבון."),
+  AWAITING_APPROVAL: def("account", "החשבון שלך ממתין לאישור מנהל, ולכן עדיין אי אפשר להזמין תורים."),
+  AWAITING_APPROVAL_DETAILS: def("account", "החשבון שלך ממתין לאישור מנהל, ולכן עדיין אי אפשר להזמין תורים. כדי שנוכל לאשר אותו, יש להשלים את פרטי החשבון."),
   ACCOUNT_BLOCKED: def("account", "החשבון אינו פעיל להזמנות. לפרטים יש לפנות להנהלה."),
   ADULT_DECLARATION_REQUIRED: def("account", "לפני רכישה יש לאשר שאתם בני 18 ומעלה."),
   PASSWORD_CHANGE_REQUIRED: def("account", "יש להחליף את הסיסמה הזמנית לפני המשך."),
