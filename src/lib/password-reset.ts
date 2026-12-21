@@ -6,6 +6,7 @@ import { hashPassword } from "@/lib/password";
 import { passwordPolicyError } from "@/lib/password-policy";
 import { SITE_URL, isIndexableSite } from "@/lib/site";
 import { resolveTrustedPublicOrigin, type StagingGateEnv } from "@/lib/staging-gate/config";
+import { isIncompleteGoogleSignup } from "@/lib/unverified-signup";
 
 /**
  * איפוס סיסמה ("שכחתי סיסמה"), לפי הנחיות OWASP:
@@ -80,10 +81,16 @@ export async function createPasswordReset(
 
   const user = await db.user.findUnique({
     where: { email: normalized },
-    select: { id: true, name: true, email: true, status: true, signupPending: true },
+    select: {
+      id: true, name: true, email: true, status: true, signupPending: true,
+      role: true, passwordHash: true, firstName: true, lastName: true, phone: true, idNumber: true, adultDeclaredAt: true,
+      oauthAccounts: { select: { id: true }, take: 1 },
+    },
   });
   // הרשמה שטרם אומתה אינה מקבלת מייל איפוס: מי שאינו בעל הכתובת לא יכול להשתמש בה כדי להציף או למצות את התקרה הכללית (הבעלים נרשם מחדש)
   if (!user?.email || user.status === "BLOCKED" || user.signupPending) return null;
+  // הרשמת Google שטרם הושלמה: אין לה סיסמה לאפס, והיא ממשיכה בכניסה עם Google
+  if (isIncompleteGoogleSignup({ ...user, hasGoogleAccount: (user.oauthAccounts?.length ?? 0) > 0 })) return null;
   // התקרה הכללית נצרכת רק כשמייל באמת עומד להישלח (ראו RESET_LIMITS)
   if (!(await consumeWindowedQuota(db, { scope: "RESET_ALL", subject: "*", ...RESET_LIMITS.global, now }))) return null;
 
