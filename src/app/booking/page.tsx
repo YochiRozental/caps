@@ -669,9 +669,12 @@ export default function BookingPage() {
                   <Alert variant="soft" tone="warning" surface="dark">
                     {submitBlockReason}
                     {signedOut && (
-                      <Link href="/login?callbackUrl=%2Fbooking" className="block underline font-semibold">
-                        להתחברות
-                      </Link>
+                      <>
+                        {" "}
+                        <Link href="/login?callbackUrl=%2Fbooking" className="font-bold no-underline hover:no-underline">
+                          להתחברות
+                        </Link>
+                      </>
                     )}
                     {pendingApproval?.missingDetails && (
                       <Link href="/complete-profile?next=%2Fbooking" className="block underline font-semibold">
