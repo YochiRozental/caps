@@ -10,20 +10,23 @@ import { mainMenu } from "@/ivr/flows/main";
 import { publicExtension } from "@/ivr/flows/public";
 import { completeSignup } from "@/ivr/flows/password";
 
+/** שלוחה בימות שאליה מועבר מספר שאינו ברשימת הבודקים */
+const UNLISTED_FOLDER = "/1";
+
 const WELCOME = "ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה";
 
 /** שלוחת ה-API היחידה של הקו */
 export function lineHandler(config: LineConfig, recordings?: Recordings) {
   return async (call: Call) => {
+    const phone = normalizeCallerPhone(call.phone);
+    // בדיקות: הגישה למורשים בלבד. כל השאר מועברים מיד, בלי הודעה ולפני כל דבר אחר (כולל גישה למסד)
+    if (config.testers && !(phone && config.testers.has(phone))) return call.go_to_folder(UNLISTED_FOLDER);
     const d = new Dialog(call, recordings);
     // שיחה חדשה לשרת שכבר נושאת הקשות: מצב השיחה אבד (פריסה, קריסה או פקיעת המתנה). לא מתחילים מהתחלה
     if (Object.keys(call.values).some((key) => /^val_\d+$/.test(key))) {
       console.warn(`[ivr] call state lost callId=${call.callId}`);
       d.end("השיחה נקטעה בגלל תקלה במערכת, ייתכן שהפעולה האחרונה לא הושלמה, אנא חייגו שוב");
     }
-    const phone = normalizeCallerPhone(call.phone);
-    // בדיקות: הגישה למורשים בלבד, לפני כל דבר אחר (כולל שלוחות ציבוריות)
-    if (config.testers && !(phone && config.testers.has(phone))) d.end("הקו בהקמה, להתראות");
 
     const line: Line = { d, config, phone };
     const identity = await identifyCaller(call.phone, (last9) =>

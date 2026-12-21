@@ -169,10 +169,14 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
   const appointments = (status: "CONFIRMED" | "PENDING_PAYMENT" | "CANCELLED") =>
     prisma.appointment.findMany({ where: { userId, status }, include: { room: true }, orderBy: { startTime: "asc" } });
 
-  test("מספר שאינו בודק נחסם לפני כל דבר", async () => {
-    const call = await dial(OUTSIDER);
-    assert.match(call.reply, /הקו בהקמה/);
-    assert.match(call.reply, /go_to_folder=hangup|g-hangup/);
+  test("מספר שאינו בודק או חסוי מועבר לשלוחה /1 בלי הודעה, לפני זיהוי במסד", async (t) => {
+    // שורת הזיהוי נרשמת אחרי כל פנייה לזיהוי לקוח במסד: בלעדיה לא היה זיהוי
+    const log = t.mock.method(console, "log");
+    for (const phone of [OUTSIDER, ""]) {
+      const call = await dial(phone);
+      assert.equal(call.reply, "go_to_folder=/1");
+    }
+    assert.ok(!log.mock.calls.some((c) => String(c.arguments[0]).includes("caller identity=")));
   });
 
   test("בודק לא רשום שומע את תפריט הפתיחה", async () => {
