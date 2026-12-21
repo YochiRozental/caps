@@ -132,7 +132,7 @@ async function attempt(userId: string, origin: string, recipient: string, deps: 
   try {
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { name: true, email: true, phone: true, createdAt: true, status: true, role: true, emailVerifiedAt: true, signupPending: true, passwordHash: true, _count: { select: { oauthAccounts: true } } },
+      select: { name: true, firstName: true, lastName: true, email: true, phone: true, idNumber: true, adultDeclaredAt: true, createdAt: true, status: true, role: true, emailVerifiedAt: true, signupPending: true, passwordHash: true, _count: { select: { oauthAccounts: true } } },
     });
     // המשתמש נמחק, אושר, נחסם או שאינו לקוח: אין מה להתריע עליו, וההתראה נסגרת
     if (!user || user.status !== "PENDING" || user.role !== "CLIENT") {
@@ -141,9 +141,9 @@ async function attempt(userId: string, origin: string, recipient: string, deps: 
       log(userId, "skip reason=not_pending_client");
       return false;
     }
-    // רשת ביטחון: אין התראה על הרשמה שכתובת המייל שלה טרם אומתה (גם אם נקראנו מנתיב שגוי או מניסיון חוזר ישן). נשארת ממתינה עד האימות
+    // רשת ביטחון: אין התראה על הרשמה שטרם הושלמה (גם אם נקראנו מנתיב שגוי או מניסיון חוזר ישן). נשארת ממתינה עד ההשלמה
     if (isUnverifiedNewUser({ ...user, hasGoogleAccount: (user._count?.oauthAccounts ?? 0) > 0 })) {
-      log(userId, "skip reason=email_not_verified");
+      log(userId, "skip reason=signup_incomplete");
       return false;
     }
     const mail = buildNewUserAlert({ user, origin, subjectTag: isIndexableSite(env as never) ? "" : "[Staging] " });
