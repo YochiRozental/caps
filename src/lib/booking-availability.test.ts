@@ -111,6 +111,7 @@ test("שעה מחוץ לפעילות כשיש שעות אחרות: ההודעה 
 const state = (over: Partial<Parameters<typeof bookingBlockReason>[0]>): Parameters<typeof bookingBlockReason>[0] => ({
   signedOut: false,
   pendingApproval: null,
+  roomInactive: false,
   dateDraftInvalid: false,
   timeReason: null,
   rangeError: null,
@@ -147,4 +148,15 @@ test("סדר הקדימויות בכל שילוב: לא מחובר, ממתין �
 test("אין שעות בתאריך קודם לבחירה אוטומטית, לתפוסה ולתשובת שרת", () => {
   const all = { timeReason: OTHER_DATE, autoStale: true, autoErrorText: "x", conflict: true, profileIncomplete: true, error: "y" };
   assert.equal(bookingBlockReason(state(all)), OTHER_DATE);
+});
+
+test("קליניקה מושבתת: נחסמת מיד, אחרי סיבות החשבון ולפני המועד; כשל בבחירה האוטומטית עדיין מוצג", () => {
+  const roomInactive = true;
+  for (const over of [{}, { dateDraftInvalid: true }, { timeReason: PAST }, { conflict: true }, { autoStale: true }, { error: "x" }]) {
+    assert.equal(bookingBlockReason(state({ roomInactive, ...over })), OTHER_ROOM);
+  }
+  assert.equal(bookingBlockReason(state({ roomInactive, signedOut: true })), renderMessage("SIGNED_OUT"));
+  assert.equal(bookingBlockReason(state({ roomInactive, pendingApproval: { missingDetails: false } })), renderMessage("AWAITING_APPROVAL"));
+  assert.equal(bookingBlockReason(state({ roomInactive, autoErrorText: "אין קליניקה" })), "אין קליניקה");
+  assert.equal(bookingBlockReason(state({ roomInactive: false })), null);
 });
