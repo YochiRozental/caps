@@ -57,6 +57,11 @@ export function hasBookableStart(context: DayContext, busy: BusyRange[]): boolea
   return false;
 }
 
+/** תפוסת הקליניקות החלופיות שאפשר להמליץ עליהן: קליניקה מושבתת אינה חלופה */
+export function activeRoomsBusy<K>(rooms: { key: K; busy: BusyRange[] }[], inactive: readonly K[]): BusyRange[][] {
+  return rooms.filter((room) => !inactive.includes(room.key)).map((room) => room.busy);
+}
+
 /**
  * הודעת המועד, לפי סדר הקדימויות: אין אף שעה להזמנה בתאריך ← תאריך אחר; אחרת הסיבה של השעה שנבחרה.
  * null = אין חסימה מצד המועד (תפוסה של השעה שנבחרה מטופלת בנפרד).
@@ -87,11 +92,13 @@ export function timeBlockReason(
 
 /**
  * ההודעה היחידה בסרגל התחתון. חוסר התחברות והמתנה לאישור מנהל קודמים לכל סיבה אחרת: תיקון התאריך או השעה לא יאפשר
- * להזמין. אחריהם: תאריך, מועד, שעת התחלה, בחירה אוטומטית, תפוסה, ואחרונה תשובת השרת על ניסיון ההזמנה.
+ * להזמין. אחריהם קליניקה מושבתת (גם שינוי תאריך או שעה לא יועיל; כשל בבחירה האוטומטית מוצג במקומה, כדי שהמשתמש
+ * יראה את תוצאת החיפוש), ואז: תאריך, מועד, שעת התחלה, בחירה אוטומטית, תפוסה, ואחרונה תשובת השרת על ניסיון ההזמנה.
  */
 export function bookingBlockReason(state: {
   signedOut: boolean;
   pendingApproval: { missingDetails: boolean } | null;
+  roomInactive: boolean;
   dateDraftInvalid: boolean;
   timeReason: string | null;
   rangeError: string | null;
@@ -104,6 +111,7 @@ export function bookingBlockReason(state: {
   if (state.signedOut) return renderMessage("SIGNED_OUT");
   if (state.pendingApproval)
     return renderMessage(state.pendingApproval.missingDetails ? "AWAITING_APPROVAL_DETAILS" : "AWAITING_APPROVAL");
+  if (state.roomInactive && !state.autoErrorText) return renderMessage("ROOM_UNAVAILABLE");
   if (state.dateDraftInvalid) return renderMessage("SELECT_VALID_DATE");
   if (state.timeReason !== null) return state.timeReason;
   if (state.rangeError) return state.rangeError;
