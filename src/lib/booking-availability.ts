@@ -57,6 +57,11 @@ export function hasBookableStart(context: DayContext, busy: BusyRange[]): boolea
   return false;
 }
 
+/** תפוסת הקליניקות החלופיות שאפשר להמליץ עליהן: קליניקה מושבתת אינה חלופה */
+export function activeRoomsBusy<K>(rooms: { key: K; busy: BusyRange[] }[], inactive: readonly K[]): BusyRange[][] {
+  return rooms.filter((room) => !inactive.includes(room.key)).map((room) => room.busy);
+}
+
 /**
  * הודעת המועד, לפי סדר הקדימויות: אין אף שעה להזמנה בתאריך ← תאריך אחר; אחרת הסיבה של השעה שנבחרה.
  * null = אין חסימה מצד המועד (תפוסה של השעה שנבחרה מטופלת בנפרד).
