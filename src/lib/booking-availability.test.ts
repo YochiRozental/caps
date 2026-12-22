@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bookingBlockReason, hasBookableStart, timeBlockReason, type BusyRange } from "@/lib/booking-availability";
+import { activeRoomsBusy, bookingBlockReason, hasBookableStart, timeBlockReason, type BusyRange } from "@/lib/booking-availability";
 import { renderMessage } from "@/lib/booking-messages";
 import type { ResolvedDay } from "@/lib/opening-hours";
 import { combineDateAndTime } from "@/lib/slots";
@@ -159,4 +159,13 @@ test("קליניקה מושבתת: נחסמת מיד, אחרי סיבות החש
   assert.equal(bookingBlockReason(state({ roomInactive, pendingApproval: { missingDetails: false } })), renderMessage("AWAITING_APPROVAL"));
   assert.equal(bookingBlockReason(state({ roomInactive, autoErrorText: "אין קליניקה" })), "אין קליניקה");
   assert.equal(bookingBlockReason(state({ roomInactive: false })), null);
+});
+
+test("חלופות: רק קליניקה פעילה נחשבת; כשהפנויות היחידות מושבתות מוצע תאריך אחר", () => {
+  const rooms = [{ key: "ROOM2", busy: [] as BusyRange[] }, { key: "ROOM3", busy: FULL }];
+  const pick = (inactive: string[]) => reason({ roomBusy: FULL, otherRoomsBusy: activeRoomsBusy(rooms, inactive), hour: 12 });
+  assert.equal(pick([]), null);
+  assert.equal(reason({ roomBusy: FULL, otherRoomsBusy: activeRoomsBusy(rooms, []) }), OTHER_ROOM);
+  assert.equal(pick(["ROOM2"]), OTHER_DATE);
+  assert.equal(pick(["ROOM2", "ROOM3"]), OTHER_DATE);
 });

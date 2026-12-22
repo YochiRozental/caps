@@ -17,6 +17,7 @@ import {
   WEB_BOOKING_DURATION_MINUTES,
 } from "@/lib/slots";
 import {
+  activeRoomsBusy,
   bookingBlockReason,
   hasBookableStart,
   overlapsBusy,
@@ -130,7 +131,7 @@ export default function BookingPage() {
   const [busy, setBusy] = useState<BusyInterval[]>([]);
   // לאיזה תאריך וחדר שייכת התפוסה שנטענה; עד אז אין לדעת אם נשארה שעה
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [otherRooms, setOtherRooms] = useState<{ key: string; busy: BusyInterval[][] } | null>(null);
+  const [otherRooms, setOtherRooms] = useState<{ key: string; rooms: { key: RoomKey; busy: BusyInterval[] }[] } | null>(null);
   const [loadingBusy, setLoadingBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -186,20 +187,6 @@ export default function BookingPage() {
     };
   }, [date, roomKey]);
 
-  // סטטוס הקליניקות נטען מחדש בכל החלפת קליניקה או תאריך, ואחרי שהשרת דחה הזמנה כי הקליניקה אינה זמינה
-  const [inactiveRooms, setInactiveRooms] = useState<RoomKey[]>([]);
-  const [roomStatusVersion, setRoomStatusVersion] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    fetchInactiveRooms().then((keys) => {
-      if (!cancelled && keys) setInactiveRooms(keys);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [date, roomKey, roomStatusVersion]);
-  const roomInactive = inactiveRooms.includes(roomKey);
-
   // שעות הפעילות ליום הנבחר — אותו מקור נתונים שבו משתמש השרת לאימות
   const { day: dayHours, userTrack } = useDayHours(date);
 
@@ -214,18 +201,34 @@ export default function BookingPage() {
   useEffect(() => {
     if (!needOtherRooms) return;
     let cancelled = false;
-    Promise.all(ROOM_KEYS.filter((key) => key !== roomKey).map((key) => fetchBusy(date, key))).then((lists) => {
-      if (!cancelled) setOtherRooms({ key: `${date}|${roomKey}`, busy: lists });
+    Promise.all(
+      ROOM_KEYS.filter((key) => key !== roomKey).map(async (key) => ({ key, busy: await fetchBusy(date, key) })),
+    ).then((rooms) => {
+      if (!cancelled) setOtherRooms({ key: `${date}|${roomKey}`, rooms });
     });
     return () => {
       cancelled = true;
     };
   }, [needOtherRooms, date, roomKey]);
+  // סטטוס הקליניקות נטען מחדש בכל החלפת קליניקה או תאריך, ואחרי שהשרת דחה הזמנה כי הקליניקה אינה זמינה
+  const [inactiveRooms, setInactiveRooms] = useState<RoomKey[]>([]);
+  const [roomStatusVersion, setRoomStatusVersion] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetchInactiveRooms().then((keys) => {
+      if (!cancelled && keys) setInactiveRooms(keys);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [date, roomKey, roomStatusVersion]);
+  const roomInactive = inactiveRooms.includes(roomKey);
+
   const selectedReason = timeBlockReason({
     ...dayContext,
     startMinutes: parseTimeOption(startTime),
     roomBusy,
-    otherRoomsBusy: otherRooms?.key === selectedKey ? otherRooms.busy : null,
+    otherRoomsBusy: otherRooms?.key === selectedKey ? activeRoomsBusy(otherRooms.rooms, inactiveRooms) : null,
   });
   const dayWindows = dayHours?.windows ?? [];
   // רק המועדים הפנויים עבור המשתמש (לפי המסלול שלו) — בלי לחשוף את החלוקה הפנימית
