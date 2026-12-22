@@ -351,7 +351,7 @@ test("עמוד ההזמנות: כל הודעות החסימה מוצגות במ�
   assert.equal((page.match(/<Alert variant="soft" tone="(?:error|warning)"/g) ?? []).length, 1);
   // כל מקור חסימה מזין את הסרגל: תאריך, שעות/יום סגור, טווח, בחירה אוטומטית (ישנה ושגיאה), תפוסה, פרופיל, שגיאת שרת
   const block = page.slice(page.indexOf("const submitBlockReason"), page.indexOf("function handleManualDate"));
-  for (const part of ["dateDraftInvalid", "selectedReason", "rangeError", "autoStale", "autoErrorText", "conflict", "profileIncomplete", "error", "signedOut", "pendingApproval"]) assert.match(block, new RegExp(part));
+  for (const part of ["dateDraftInvalid", "selectedReason", "rangeError", "autoStale", "autoErrorText", "conflict", "profileIncomplete", "error", "signedOut", "pendingApproval", "roomInactive"]) assert.match(block, new RegExp(part));
   // מידע שאינו חסימה נשמר: שעות פעילות וסימון שעות שאינן זמינות
   assert.match(page, /שעות פעילות ביום זה/);
   assert.match(page, /unavailable=\{\(m\) => unavailableReason\(m\) !== null\}/);

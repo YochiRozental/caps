@@ -71,6 +71,14 @@ function fetchBusy(date: string, roomKey: RoomKey): Promise<BusyInterval[]> {
     .catch(() => []);
 }
 
+/** הקליניקות המושבתות כרגע; בכשל — null, והמסך נשאר עם הידוע לו (השרת מאמת שוב בעת ההזמנה) */
+function fetchInactiveRooms(): Promise<RoomKey[] | null> {
+  return fetch("/api/appointments/rooms", { cache: "no-store" })
+    .then((res) => res.json())
+    .then((data) => (Array.isArray(data?.inactive) ? (data.inactive as RoomKey[]) : null))
+    .catch(() => null);
+}
+
 type StoredSelection = {
   date: string;
   roomKey: RoomKey;
@@ -178,6 +186,20 @@ export default function BookingPage() {
     };
   }, [date, roomKey]);
 
+  // סטטוס הקליניקות נטען מחדש בכל החלפת קליניקה או תאריך, ואחרי שהשרת דחה הזמנה כי הקליניקה אינה זמינה
+  const [inactiveRooms, setInactiveRooms] = useState<RoomKey[]>([]);
+  const [roomStatusVersion, setRoomStatusVersion] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetchInactiveRooms().then((keys) => {
+      if (!cancelled && keys) setInactiveRooms(keys);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [date, roomKey, roomStatusVersion]);
+  const roomInactive = inactiveRooms.includes(roomKey);
+
   // שעות הפעילות ליום הנבחר — אותו מקור נתונים שבו משתמש השרת לאימות
   const { day: dayHours, userTrack } = useDayHours(date);
 
@@ -239,6 +261,7 @@ export default function BookingPage() {
   const submitBlockReason = bookingBlockReason({
     signedOut,
     pendingApproval,
+    roomInactive,
     dateDraftInvalid,
     timeReason: selectedReason,
     rangeError,
@@ -360,6 +383,7 @@ export default function BookingPage() {
       }
 
       if (!res.ok) {
+        if (data.code === "ROOM_UNAVAILABLE") setRoomStatusVersion((v) => v + 1);
         setError(data.error ?? renderMessage("GENERIC_ERROR"));
         setSubmitting(false);
         return;
@@ -700,6 +724,7 @@ export default function BookingPage() {
               submitting ||
               signedOut ||
               pendingApproval !== null ||
+              roomInactive ||
               conflict ||
               dateDraftInvalid ||
               selectedReason !== null ||
