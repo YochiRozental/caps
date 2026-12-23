@@ -407,7 +407,7 @@ interface RefundRow {
   payment: { id: string; purpose: string; amountAgorot: number; provider: string; appointmentId: string | null };
   refundableLeftAgorot: number;
 }
-interface ExceptionRow {
+export interface ExceptionRow {
   appointmentId: string;
   user: { id: string; name: string };
   roomName: string;
@@ -518,7 +518,7 @@ export function RefundsTab({ version, onChanged, tell }: Props) {
   );
 }
 
-function ExceptionDialog({ row, onClose, onDone, onError }: { row: ExceptionRow; onClose: () => void; onDone: (t: string) => void; onError: (t: string) => void }) {
+export function ExceptionDialog({ row, onClose, onDone, onError }: { row: ExceptionRow; onClose: () => void; onDone: (t: string) => void; onError: (t: string) => void }) {
   const [reason, setReason] = useState("");
   const [waiveDebt, setWaiveDebt] = useState(false);
   const { busy, run } = useSingleFlight();
@@ -599,7 +599,7 @@ export function RefundDialog({ paymentId, maxAgorot, onClose, onDone, onError }:
 
 // ───────────────────────────── בקשות ביטול חבילה ─────────────────────────────
 
-interface PkgRequest {
+export interface PkgRequest {
   id: string;
   status: string;
   reason: string | null;
@@ -671,7 +671,7 @@ export function PackageRequestsTab({ version, onChanged, tell }: Props) {
   );
 }
 
-function PackageDecisionDialog({ row, onClose, onDone, onError }: { row: PkgRequest; onClose: () => void; onDone: (t: string) => void; onError: (t: string) => void }) {
+export function PackageDecisionDialog({ row, onClose, onDone, onError }: { row: PkgRequest; onClose: () => void; onDone: (t: string) => void; onError: (t: string) => void }) {
   const [reason, setReason] = useState("");
   const [refund, setRefund] = useState("");
   const { busy, run } = useSingleFlight();

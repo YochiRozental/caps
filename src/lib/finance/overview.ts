@@ -4,6 +4,7 @@ import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import type { Prisma } from "@/generated/prisma/client";
 import { getBalanceView } from "@/lib/payments/views";
 import { toDebtView } from "@/lib/finance/debts";
+import { packageViewInclude, toPackageView } from "@/lib/finance/package-view";
 import { listAudit } from "@/lib/finance/audit";
 import { listRefundExceptions } from "@/lib/finance/refunds";
 import { STUCK_PAYMENT_MS } from "@/lib/finance/unknown";
@@ -282,7 +283,7 @@ export async function getCustomerFinance(userId: string, includeShifts = true, n
       include: { user: { select: { id: true, name: true, email: true, phone: true, status: true } }, appointment: { include: { room: { select: { name: true } } } }, settlements: { orderBy: { createdAt: "asc" } } },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.hoursPackage.findMany({ where: { userId }, orderBy: { purchasedAt: "desc" }, include: { payment: { select: { provider: true, manualMethod: true, discountAgorot: true } } } }),
+    prisma.hoursPackage.findMany({ where: { userId }, orderBy: { purchasedAt: "desc" }, include: packageViewInclude }),
     prisma.packageCancellationRequest.findMany({ where: { userId }, orderBy: { createdAt: "desc" } }),
     includeShifts
       ? prisma.shift.findMany({ where: { userId }, include: { room: { select: { name: true } }, charges: { orderBy: { month: "asc" } } }, orderBy: { createdAt: "desc" } })
@@ -299,23 +300,7 @@ export async function getCustomerFinance(userId: string, includeShifts = true, n
     payments: payments.map((p) => ({ id: p.id, purpose: p.purpose, status: p.status, amountAgorot: p.amountAgorot, createdAt: p.createdAt.toISOString(), paidAt: p.paidAt?.toISOString() ?? null })),
     refunds: refunds.map((r) => ({ id: r.id, paymentId: r.paymentId, status: r.status, amountAgorot: r.amountAgorot, reason: r.reason, createdAt: r.createdAt.toISOString() })),
     debts: debts.map(toDebtView),
-    packages: packages.map((p) => ({
-      id: p.id,
-      hours: p.hours,
-      pricePaidAgorot: p.pricePaidAgorot,
-      minutesRemaining: p.minutesRemaining,
-      minutesTotal: p.minutesTotal,
-      expiresAt: p.expiresAt.toISOString(),
-      expired: p.expiresAt.getTime() <= now.getTime(),
-      cancelledAt: p.cancelledAt?.toISOString() ?? null,
-      workshop: p.workshop,
-      hasPayment: !!p.paymentId,
-      hasHourlySnapshot: p.regularHourlyAgorotAtPurchase != null,
-      transferredFromPackageId: p.transferredFromPackageId,
-      source: p.transferredFromPackageId ? "TRANSFER" : p.payment?.provider === "manual" ? `MANUAL_${p.payment.manualMethod ?? ""}` : "ONLINE",
-      discountAgorot: p.payment?.discountAgorot ?? 0,
-      history: adjustments.filter((a) => a.packageId === p.id).map((a) => ({ id: a.id, kind: a.kind, reason: a.reason, minutes: a.minutes, previousExpiresAt: a.previousExpiresAt?.toISOString() ?? null, newExpiresAt: a.newExpiresAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString() })),
-    })),
+    packages: packages.map((p) => toPackageView(p, adjustments, now)),
     appointments: appointments.map((a) => ({
       id: a.id,
       room: a.room,

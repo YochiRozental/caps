@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { bookingErrorBody, messageBody } from "@/lib/booking-messages";
 import { requireAdmin } from "@/lib/require-admin";
 import { prisma } from "@/lib/prisma";
+import { withPaymentDetails } from "@/lib/admin/booking-rows";
 import { createAppointment, BookingError } from "@/lib/booking";
 import type { Prisma, RoomKey } from "@/generated/prisma/client";
 import {
@@ -27,6 +28,22 @@ const APPOINTMENT_FILTER_FIELDS: Record<string, ServerField> = {
   notes: { type: "text", path: ["notes"] },
   createdAt: { type: "date", path: ["createdAt"] },
 };
+
+/** מועד ההזמנה ביחס לעכשיו: עתידית, מתקיימת כעת, או היסטורית */
+function whenField(now: Date): ServerField {
+  return {
+    type: "select",
+    build: (f) => {
+      const parts = (f.values ?? []).flatMap((v): Prisma.AppointmentWhereInput[] => {
+        if (v === "UPCOMING") return [{ startTime: { gt: now } }];
+        if (v === "NOW") return [{ startTime: { lte: now }, endTime: { gt: now } }];
+        if (v === "PAST") return [{ endTime: { lte: now } }];
+        return [];
+      });
+      return parts.length > 0 ? { OR: parts } : {};
+    },
+  };
+}
 
 // עמודות הניתנות למיון. טקסט: מיון עברית/אנגלית בזיכרון; שאר העמודות: במסד
 const APPOINTMENT_SORT_FIELDS: Record<string, SortField> = {
@@ -55,10 +72,13 @@ export async function GET(request: Request) {
 
   if (searchParams.has("page")) {
     const query = parseListQuery(searchParams);
-    const filtered = (await buildWhere(query, {
+    const conditions = (await buildWhere(query, {
       searchPaths: APPOINTMENT_SEARCH_PATHS,
-      fields: APPOINTMENT_FILTER_FIELDS,
+      fields: { ...APPOINTMENT_FILTER_FIELDS, when: whenField(new Date()) },
     })) as Prisma.AppointmentWhereInput;
+    // מסך הלקוח: אותה רשימה בדיוק, מוגבלת ללקוח אחד
+    const userId = searchParams.get("userId");
+    const filtered: Prisma.AppointmentWhereInput = userId ? { AND: [{ userId }, conditions] } : conditions;
     // בסינון לפי תאריך ההזמנות מוצגות בסדר כרונולוגי; בלעדיו — החדשים קודם
     const byDate = query.filters.some((f) => f.key === "startTime");
     const include = {
@@ -80,7 +100,7 @@ export async function GET(request: Request) {
         where: { id: { in: ids } },
         include,
       });
-      return NextResponse.json({ appointments: orderByIds(rows, ids), total });
+      return NextResponse.json({ appointments: await withPaymentDetails(orderByIds(rows, ids)), total });
     }
 
     const [appointments, total] = await Promise.all([
@@ -93,7 +113,7 @@ export async function GET(request: Request) {
       }),
       prisma.appointment.count({ where: filtered }),
     ]);
-    return NextResponse.json({ appointments, total });
+    return NextResponse.json({ appointments: await withPaymentDetails(appointments), total });
   }
 
   const date = searchParams.get("date");

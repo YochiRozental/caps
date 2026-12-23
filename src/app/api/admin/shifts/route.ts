@@ -19,6 +19,7 @@ export async function GET(request: Request) {
       roomKey: q.get("roomKey") || undefined,
       weekday: weekday !== null && weekday !== "" && Number.isInteger(Number(weekday)) ? Number(weekday) : undefined,
       query: q.get("q") || undefined,
+      userId: q.get("userId") || undefined,
     });
     return NextResponse.json({ shifts: rows });
   } catch (err) {
