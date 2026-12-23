@@ -1,3 +1,4 @@
+import { isFinanceAdminEnabled } from "@/lib/finance/flag";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { errorResponse, getFlowProvider, notFound, requireAdminAppointment } from "@/lib/payments/flow";
@@ -19,7 +20,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   try {
     const details = await getHoldDetails(id, authed.userId);
     const customer = await prisma.user.findUnique({ where: { id: authed.userId }, select: { name: true } });
-    return NextResponse.json({ ...details, customerName: customer?.name, cardPaymentAvailable: isAdminBookingCardPaymentAvailable(provider) });
+    return NextResponse.json({ ...details, customerName: customer?.name, cardPaymentAvailable: isAdminBookingCardPaymentAvailable(provider), manualPaymentAvailable: isFinanceAdminEnabled() });
   } catch (err) {
     return errorResponse(err);
   }

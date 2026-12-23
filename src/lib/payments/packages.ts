@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { findHoursPackage, packageExpiry, packageMinutes, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db";
 import { assertOnlinePackageAllowed } from "@/lib/payments/online-scope";
+import { computeAdminPrice, type AdminPricingInput } from "@/lib/payments/admin-pricing";
+import { writeAudit } from "@/lib/finance/audit";
 import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/lib/payments/provider";
 import { recordPaymentAnomaly } from "@/lib/payments/anomalies";
 import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
@@ -108,8 +110,13 @@ export async function startPackagePurchase(params: {
   workshop?: boolean;
   clientKey: string;
   provider: PaymentProvider;
+  /**
+   * מנהל שפותח רכישה באשראי עבור לקוח (ממשק הניהול בלבד; הנתיב של הלקוח לא מעביר). המחיר הסופי מחושב כאן מהמחירון לפי
+   * תמחור המנהל, ומחליף את הנחת ההתנסות. expectedFinalAgorot = הסכום שהמנהל ראה
+   */
+  admin?: { adminId: string; pricing: AdminPricingInput; expectedFinalAgorot: unknown };
 }): Promise<StartedPackagePurchase> {
-  const { userId, hours, clientKey, provider, workshop = false } = params;
+  const { userId, hours, clientKey, provider, workshop = false, admin } = params;
 
   const user = await timeStep("db.user", () => prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true, adultDeclaredAt: true } }));
   if (!user) throw new PaymentFlowError(msg("USER_NOT_FOUND"), "NOT_FOUND");
@@ -126,7 +133,11 @@ export async function startPackagePurchase(params: {
   if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
 
   const idempotencyKey = `package:${userId}:${clientKey}`;
-  const trialOffer = isTrialCardOffer(option.hours, workshop);
+  const priced = admin && admin.pricing.mode !== "REGULAR" ? computeAdminPrice(option.priceAgorot, admin.pricing) : null;
+  // תמחור מנהל לא מצטבר עם הנחת ההתנסות; רכישה שמנהל פותח במחיר רגיל אינה מנצלת אותה (כמו הפעלה ידנית)
+  const trialOffer = !admin && isTrialCardOffer(option.hours, workshop);
+  const listOrPriced = priced ? priced.finalAgorot : option.priceAgorot;
+  if (admin && admin.expectedFinalAgorot !== listOrPriced) throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
   if (trialOffer) {
     await releaseStaleTrialReservation(userId, idempotencyKey);
     await releaseStaleAppointmentReservation(userId);
@@ -142,7 +153,7 @@ export async function startPackagePurchase(params: {
         await lockUserRow(tx, userId);
         const open = await tx.payment.findFirst({ where: { userId, purpose: "PACKAGE", status: "PENDING" }, orderBy: { createdAt: "desc" } });
         if (open) {
-          if (open.packageHours === option.hours && open.packageWorkshop === workshop) return open;
+          if (open.packageHours === option.hours && open.packageWorkshop === workshop && (!admin || open.amountAgorot === listOrPriced)) return open;
           throw new PaymentFlowError(msg("PACKAGE_PURCHASE_OPEN"), "PURCHASE_OPEN");
         }
         // ההכרעה על הנחת ההתנסות נעשית תחת אותה נעילה: שתי רכישות מקבילות לא יקבלו שתיהן את ההטבה
@@ -157,8 +168,11 @@ export async function startPackagePurchase(params: {
             purpose: "PACKAGE",
             packageHours: option.hours,
             packageWorkshop: workshop,
-            amountAgorot: option.priceAgorot - discountAgorot,
+            amountAgorot: listOrPriced - discountAgorot,
             discountAgorot,
+            ...(priced
+              ? { adminPricingMode: priced.mode, adminListPriceAgorot: priced.listAgorot, adminDiscountAgorot: priced.discountAgorot, adminDiscountBp: priced.discountBp, adminPricedById: admin!.adminId }
+              : {}),
             status: "PENDING",
             environment: environmentOf(provider),
             provider: provider.name,
@@ -166,6 +180,7 @@ export async function startPackagePurchase(params: {
           },
         });
         if (discountAgorot > 0) await tx.user.update({ where: { id: userId }, data: { trialDiscountReservedPaymentId: created.id } });
+        if (admin) await writeAudit(tx, { action: "PACKAGE_CARD_OPENED_BY_ADMIN", adminId: admin.adminId, userId, entityType: "Payment", entityId: created.id, paymentId: created.id, outcome: "ok", after: { hours: option.hours, workshop, amountAgorot: created.amountAgorot, listPriceAgorot: option.priceAgorot } });
         return created;
       })
     );

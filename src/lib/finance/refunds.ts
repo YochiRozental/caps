@@ -4,6 +4,7 @@ import { IdempotencyConflictError, PaymentStateError, type PaymentProvider } fro
 import { approveCancellationRefund } from "@/lib/payments/booking-payment";
 import { audit as paymentAudit, environmentOf, lockPaymentRow } from "@/lib/payments/shared";
 import { writeAudit, writeAuditSafe } from "@/lib/finance/audit";
+import { MANUAL_PROVIDER } from "@/lib/finance/manual-payment";
 import { FinanceError, requireAgorot, requireClientKey, requireReason } from "@/lib/finance/errors";
 
 /**
@@ -22,7 +23,7 @@ const ALLOWED_PURPOSES = ["BOOKING", "DEBT"] as const;
 export const refundableAgorot = (payment: { amountAgorot: number; refunds: { amountAgorot: number; status: string }[] }) =>
   Math.max(0, payment.amountAgorot - payment.refunds.filter((r) => r.status !== "FAILED").reduce((n, r) => n + r.amountAgorot, 0));
 
-export type ExecuteResult = { status: "SUCCEEDED" | "FAILED" | "UNKNOWN" | "ALREADY_FINAL"; refundId: string; failureCode?: string };
+export type ExecuteResult = { status: "SUCCEEDED" | "FAILED" | "UNKNOWN" | "ALREADY_FINAL" | "PENDING_MANUAL"; refundId: string; failureCode?: string };
 
 const DISPATCH = "refund_dispatch";
 
@@ -33,6 +34,8 @@ export async function executeRefund(params: { refundId: string; provider: Paymen
   if (!refund) throw new FinanceError("ההחזר לא נמצא", "NOT_FOUND");
   if (refund.status !== "PENDING") return { status: "ALREADY_FINAL", refundId };
   const payment = refund.payment;
+  // מזומן/העברה: אין ספק. ההחזר נשאר בתור הידני עד תיעוד הביצוע
+  if (payment.provider === MANUAL_PROVIDER) return { status: "PENDING_MANUAL", refundId };
   if (!payment.providerPaymentId || payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
     throw new FinanceError("התשלום אינו שייך לספק הנוכחי", "INVALID");
   }

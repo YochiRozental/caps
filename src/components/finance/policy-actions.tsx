@@ -435,66 +435,6 @@ function RefundForm({ pkg, onClose, onDone, onError }: Notify & { pkg: PolicyPac
   );
 }
 
-// ───────────────────────────── רכישה ידנית ─────────────────────────────
-
-export function ManualPurchaseDialog({ userId, onClose, onDone, onError }: Notify & { userId: string }) {
-  const [hours, setHours] = useState("5");
-  const [workshop, setWorkshop] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("CASH");
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
-  const [reference, setReference] = useState("");
-  const [confirm, setConfirm] = useState(false);
-  const intent = useIntentKey();
-  const { busy, run } = useSingleFlight();
-  const amountAgorot = toAgorot(amount);
-  async function submit() {
-    await run(async () => {
-      const r = await api<{ listPriceAgorot: number }>(`/api/admin/finance/packages/manual`, { body: { userId, hours: Number(hours), workshop, amountAgorot, method, paidOn, reference, confirmReceived: true, clientKey: intent.get() } });
-      if (r.ok) {
-        intent.renew();
-        onDone(`הכרטיסייה הופעלה (מחיר מחירון ${shekel((r.data as { listPriceAgorot: number }).listPriceAgorot)})`);
-      } else onError(r.data.error ?? "ההפעלה נכשלה");
-    });
-  }
-  return (
-    <Dialog title="רכישה ידנית (מזומן / העברה בנקאית)" labelId="manual-buy" onClose={onClose}>
-      <div className="space-y-3 text-sm" data-testid="manual-purchase">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="field-label" htmlFor="mp-hours">כרטיסייה</label>
-            <select id="mp-hours" className="field" value={hours} onChange={(e) => setHours(e.target.value)}>
-              <option value="5">5 שעות</option><option value="10">10 שעות</option><option value="20">20 שעות</option>
-            </select>
-          </div>
-          <div>
-            <label className="field-label" htmlFor="mp-method">אמצעי תשלום</label>
-            <select id="mp-method" className="field" value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="CASH">מזומן</option><option value="BANK_TRANSFER">העברה בנקאית</option>
-            </select>
-          </div>
-          <div>
-            <label className="field-label" htmlFor="mp-amount">סכום שהתקבל (₪)</label>
-            <input id="mp-amount" className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </div>
-          <div>
-            <label className="field-label" htmlFor="mp-date">מועד קבלת התשלום</label>
-            <input id="mp-date" type="date" className="field" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
-          </div>
-        </div>
-        <Confirm checked={workshop} onChange={setWorkshop}>כרטיסיית חדר סדנאות</Confirm>
-        <div>
-          <label className="field-label" htmlFor="mp-ref">אסמכתה{method === "BANK_TRANSFER" ? " (חובה)" : " (רשות)"}</label>
-          <input id="mp-ref" className="field" value={reference} onChange={(e) => setReference(e.target.value)} />
-        </div>
-        <Note>לא תיפתח עסקת Grow. הסכום, האמצעי, המועד והמנהל יתועדו, והקבלה מופקת ב-Finbot מחוץ לאתר.</Note>
-        <Confirm checked={confirm} onChange={setConfirm}>אני מאשר/ת שהתשלום התקבל בפועל</Confirm>
-        <Buttons busy={busy} disabled={!amountAgorot || !paidOn || !confirm || (method === "BANK_TRANSFER" && reference.trim().length < 3)} onClose={onClose} onSubmit={submit} label="הפעלת כרטיסייה" />
-      </div>
-    </Dialog>
-  );
-}
-
 // ───────────────────────────── החזרים ידניים ─────────────────────────────
 
 interface ManualRefund {

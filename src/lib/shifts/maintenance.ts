@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
+import { MANUAL_PROVIDER } from "@/lib/finance/manual-payment";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import { audit, isUniqueViolation } from "@/lib/payments/shared";
@@ -106,10 +107,17 @@ export async function refundChargeAmount(params: {
   createdById?: string;
 }): Promise<number> {
   const { db = defaultDb, provider, chargeId, amountAgorot, key, reason, createdById } = params;
-  const charge = await db.shiftCharge.findUniqueOrThrow({ where: { id: chargeId }, include: { payment: { include: { refunds: true } }, shift: { select: { purchasePayment: { include: { refunds: true } } } } } });
+  const charge = await db.shiftCharge.findUniqueOrThrow({
+    where: { id: chargeId },
+    include: { payment: { include: { refunds: true } }, shift: { select: { purchasePayment: { include: { refunds: true } }, debt: { select: { payments: { where: { status: "SUCCEEDED" }, include: { refunds: true }, orderBy: { createdAt: "asc" } } } } } } },
+  });
   // ססיה שנרכשה מקוונת בעסקה אחת: ההחזר החלקי נגזר מהעסקה היחידה של הססיה (בגבול הסכום ששולם)
-  const payment = charge.payment ?? charge.shift.purchasePayment;
-  if (charge.status !== "PAID" || !payment || payment.status !== "SUCCEEDED" || !payment.providerPaymentId) return 0;
+  // ססיה בתשלום דחוי שהוסדר: ההחזר מתוך תשלום ההסדרה שנותרה בו יתרה (או זה שכבר נושא את ההחזר הזה)
+  const settlements = charge.shift.debt?.payments ?? [];
+  const settled = settlements.find((p) => p.refunds.some((r) => r.idempotencyKey === key)) ?? settlements.find((p) => p.amountAgorot > p.refunds.filter((r) => r.status !== "FAILED").reduce((n, r) => n + r.amountAgorot, 0));
+  const payment = charge.payment ?? charge.shift.purchasePayment ?? settled;
+  const manual = payment?.provider === MANUAL_PROVIDER;
+  if (charge.status !== "PAID" || !payment || payment.status !== "SUCCEEDED" || (!manual && !payment.providerPaymentId)) return 0;
 
   const existing = payment.refunds.find((r) => r.idempotencyKey === key);
   if (existing?.status === "SUCCEEDED") return existing.amountAgorot;
@@ -127,8 +135,13 @@ export async function refundChargeAmount(params: {
       if (refund.status === "SUCCEEDED") return refund.amountAgorot;
     }
   }
+  // מזומן/העברה: ההחזר נכנס לתור הידני ונזקף לשורה כבר עכשיו, כדי שלא יירשם שוב
+  if (manual) {
+    if (!existing) await db.shiftCharge.update({ where: { id: chargeId }, data: { refundedAgorot: { increment: refund.amountAgorot } } });
+    return refund.amountAgorot;
+  }
   try {
-    const res = await provider.refund({ providerPaymentId: payment.providerPaymentId, amountAgorot: refund.amountAgorot, idempotencyKey: key, reason });
+    const res = await provider.refund({ providerPaymentId: payment.providerPaymentId!, amountAgorot: refund.amountAgorot, idempotencyKey: key, reason });
     if (res.status !== "SUCCEEDED") return 0;
     await db.$transaction([
       db.refund.update({ where: { id: refund.id }, data: { status: "SUCCEEDED", providerRefundId: res.providerRefundId } }),

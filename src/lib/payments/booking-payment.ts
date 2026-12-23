@@ -1,4 +1,6 @@
 import { msg } from "@/lib/booking-messages";
+import { MANUAL_PROVIDER, manualPaymentFields, parseManualReceipt } from "@/lib/finance/manual-payment";
+import { debtPaymentRequest, finalizeDebtPayment, type DebtFinalizeResult } from "@/lib/payments/debt-payment";
 import { prisma } from "@/lib/prisma";
 import { BookingError, blockingAppointmentWhere, createBookingHold, lockRoomZone } from "@/lib/booking";
 import { CONFLICTING_ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
@@ -816,9 +818,10 @@ export async function refundPaymentFull(params: {
 }) {
   const { paymentId, provider, reason, createdById, allowCancelled = false } = params;
   const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { refunds: true } });
-  if (!payment || !payment.providerPaymentId) throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
+  const manual = payment?.provider === MANUAL_PROVIDER;
+  if (!payment || (!manual && !payment.providerPaymentId)) throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   if (payment.status !== "SUCCEEDED" && !(allowCancelled && payment.status === "CANCELLED")) throw new PaymentFlowError("ניתן להחזיר רק תשלום שהצליח", "INVALID");
-  if (payment.provider !== provider.name || payment.environment !== environmentOf(provider)) {
+  if (!manual && (payment.provider !== provider.name || payment.environment !== environmentOf(provider))) {
     throw new PaymentFlowError(msg("PAYMENT_VERIFY_FAILED"), "INVALID");
   }
 
@@ -841,9 +844,12 @@ export async function refundPaymentFull(params: {
     }
   }
 
+  // תשלום במזומן/העברה: אין ספק להחזיר דרכו. ההחזר נשאר "ממתין" בתור ההחזרים הידני עד שמנהל מתעד שבוצע
+  if (manual) return refund;
+
   try {
     const res = await provider.refund({
-      providerPaymentId: payment.providerPaymentId,
+      providerPaymentId: payment.providerPaymentId!,
       amountAgorot: refund.amountAgorot,
       idempotencyKey: key,
       reason,
@@ -949,20 +955,30 @@ export async function cancelBooking(params: {
     return { outcome: "HOLD_CANCELLED", ...noRestore };
   }
 
-  const paid = await prisma.payment.findFirst({ where: { appointmentId: appt.id, purpose: "BOOKING", status: "SUCCEEDED" } });
+  const paid = await paidPaymentsOf(appt.id);
   if (cancelled.lateCancelDebtAgorot) return { outcome: "CANCELLED_LATE_DEBT", ...cancelled };
-  if (!paid && appt.paidFromBalanceMinutes === 0) return { outcome: "CANCELLED_NO_PAYMENT", ...cancelled };
+  if (paid.length === 0 && appt.paidFromBalanceMinutes === 0) return { outcome: "CANCELLED_NO_PAYMENT", ...cancelled };
   if (!eligible) return { outcome: "CANCELLED_NO_REFUND", ...cancelled };
-  if (!paid) return { outcome: "MINUTES_RESTORED", ...cancelled };
+  if (paid.length === 0) return { outcome: "MINUTES_RESTORED", ...cancelled };
 
-  try {
-    await refundPaymentFull({ paymentId: paid.id, provider, reason: "cancellation_24h_or_more" });
-    return { outcome: "REFUNDED", ...cancelled };
-  } catch (err) {
-    console.error("[payments] cancellation refund failed", err instanceof Error ? err.message : "unknown");
-    await alertRefundNeeded(paid.id, provider);
-    return { outcome: "CANCELLED_REFUND_PENDING", ...cancelled };
+  // תשלום דחוי שהוסדר (גם בחלקים) מוחזר כמו תשלום רגיל: כל תשלום בנפרד
+  let pending = false;
+  for (const p of paid) {
+    try {
+      const refund = await refundPaymentFull({ paymentId: p.id, provider, reason: "cancellation_24h_or_more" });
+      if (refund?.status === "PENDING") pending = true;
+    } catch (err) {
+      console.error("[payments] cancellation refund failed", err instanceof Error ? err.message : "unknown");
+      await alertRefundNeeded(p.id, provider);
+      pending = true;
+    }
   }
+  return { outcome: pending ? "CANCELLED_REFUND_PENDING" : "REFUNDED", ...cancelled };
+}
+
+/** תשלומים שהצליחו על ההזמנה: התשלום המקורי, או הסדרות של תשלום דחוי */
+function paidPaymentsOf(appointmentId: string) {
+  return prisma.payment.findMany({ where: { appointmentId, purpose: { in: ["BOOKING", "DEBT"] }, status: "SUCCEEDED" }, orderBy: { createdAt: "asc" } });
 }
 
 /**
@@ -983,9 +999,9 @@ export async function approveCancellationRefund(params: {
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { debt: true } });
   if (!appt) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
   if (appt.status !== "CANCELLED") throw new PaymentFlowError("ניתן לאשר חריג רק להזמנה מבוטלת", "CONFLICT");
-  const paid = await prisma.payment.findFirst({ where: { appointmentId, purpose: "BOOKING", status: "SUCCEEDED" } });
+  const paid = await paidPaymentsOf(appointmentId);
   const hasOpenDebt = appt.debt?.status === "OPEN" || appt.debt?.status === "IN_REVIEW";
-  if (!paid && appt.paidFromBalanceMinutes === 0 && !(waiveDebt && hasOpenDebt)) {
+  if (paid.length === 0 && appt.paidFromBalanceMinutes === 0 && !(waiveDebt && hasOpenDebt)) {
     throw new PaymentFlowError("אין תשלום, דקות או חוב לטיפול בהזמנה זו", "NOT_FOUND");
   }
 
@@ -1000,7 +1016,8 @@ export async function approveCancellationRefund(params: {
     return { minutesRestored: restored.restoredMinutes, creditedMinutes: restored.creditedMinutes, debtWaived };
   });
 
-  const refund = paid ? await refundPaymentFull({ paymentId: paid.id, provider, reason: "admin_approved_exception", createdById: adminId }) : null;
+  let refund: Awaited<ReturnType<typeof refundPaymentFull>> = null;
+  for (const p of paid) refund = await refundPaymentFull({ paymentId: p.id, provider, reason: "admin_approved_exception", createdById: adminId });
   return { refund, ...handled };
 }
 
@@ -1060,7 +1077,7 @@ export async function expireStaleHolds(params: { provider: PaymentProvider; now?
 
 // ───────────────────────────── שיגור לפי סוג תשלום ─────────────────────────────
 
-export type AnyFinalizeResult = FinalizeResult | PackageFinalizeResult | ShiftFinalizeResult;
+export type AnyFinalizeResult = FinalizeResult | PackageFinalizeResult | ShiftFinalizeResult | DebtFinalizeResult;
 
 /** מאמת ומסיים תשלום לפי מטרתו: הזמנה או רכישת חבילה */
 export async function finalizePayment(params: {
@@ -1076,6 +1093,7 @@ export async function finalizePayment(params: {
   if (payment.purpose === "BOOKING") return finalizeBookingPayment(rest);
   if (payment.purpose === "PACKAGE") return finalizePackagePayment({ ...rest, recheck });
   if (payment.purpose === "SHIFT_PURCHASE") return finalizeShiftPayment({ ...rest, recheck });
+  if (payment.purpose === "DEBT") return finalizeDebtPayment(rest);
   throw new PaymentFlowError("סוג תשלום לא נתמך", "INVALID");
 }
 
@@ -1087,7 +1105,7 @@ export async function reconcilePendingPayments(params: { provider: PaymentProvid
   const { provider, olderThanMs = 60_000, now = new Date(), limit = 100 } = params;
   const candidates = await prisma.payment.findMany({
     where: {
-      purpose: { in: ["BOOKING", "PACKAGE", "SHIFT_PURCHASE"] },
+      purpose: { in: ["BOOKING", "PACKAGE", "SHIFT_PURCHASE", "DEBT"] },
       status: "PENDING",
       provider: provider.name,
       environment: environmentOf(provider),
@@ -1104,7 +1122,8 @@ export async function reconcilePendingPayments(params: { provider: PaymentProvid
         // לא נשמר מזהה הספק: ניסיון אידמפוטנטי לאחזר אותו (אם הבקשה לספק לא נוצרה, ייווצר עכשיו)
         const shiftId = p.purpose === "SHIFT_PURCHASE" ? (await prisma.shift.findFirst({ where: { purchasePaymentId: p.id }, select: { id: true } }))?.id : undefined;
         if (p.purpose === "SHIFT_PURCHASE" && !shiftId) continue;
-        const req = await provider.createPaymentRequest({
+        const debt = p.purpose === "DEBT" && p.debtId ? await prisma.debt.findUnique({ where: { id: p.debtId }, select: { packageId: true, shiftId: true } }) : null;
+        const req = await provider.createPaymentRequest(debt ? debtPaymentRequest(p, !!debt.packageId || !!debt.shiftId) : {
           amountAgorot: p.amountAgorot,
           currency: "ILS",
           description: p.purpose === "PACKAGE" ? `רכישת חבילת ${p.packageHours} שעות` : p.purpose === "SHIFT_PURCHASE" ? "רכישת ססיה: 12 מפגשים" : "תשלום על הזמנת חדר",
@@ -1201,9 +1220,121 @@ const HANDLED_OUTCOMES: ReadonlySet<string> = new Set([
   "LATE_REFUND_FAILED",
   "BALANCE_CHANGED_REFUNDED",
   "BALANCE_CHANGED_REFUND_FAILED",
+  "DEBT_SETTLED",
+  "ALREADY_SETTLED",
+  "DEBT_ALREADY_CLOSED_REFUND",
 ]);
 export function isWebhookHandled(outcome: string): boolean {
   return HANDLED_OUTCOMES.has(outcome);
+}
+
+// ───────────────────────────── תשלום ידני או דחוי להחזקת מנהל ─────────────────────────────
+
+/**
+ * מנהל משלים החזקה שיצר בלי סליקה: מזומן/העברה שהתקבלו בפועל (Payment ידני) או תשלום דחוי (חוב פתוח). אותם זמינות,
+ * נעילות, תמחור והנחות כמו בתשלום באשראי, כך שהמחיר הסופי זהה בכל אמצעי. אינו משתמש ביתרות הלקוח. אידמפוטנטי: קריאה
+ * חוזרת על הזמנה שכבר הושלמה באותה דרך אינה יוצרת תשלום או חוב נוסף.
+ */
+export async function settleHoldByAdmin(params: {
+  appointmentId: string;
+  adminId: string;
+  method: unknown;
+  provider: PaymentProvider;
+  pricing: AdminPricingInput;
+  expectedFinalAgorot: unknown;
+  paidOn?: unknown;
+  reference?: unknown;
+  confirmReceived?: unknown;
+  now?: Date;
+}) {
+  const { appointmentId, adminId, provider, pricing, now = new Date() } = params;
+  const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { role: true } });
+  if (admin?.role !== "ADMIN") throw new PaymentFlowError(msg("ADMIN_ONLY"), "FORBIDDEN");
+  const deferred = params.method === "DEFERRED";
+  const receipt = deferred ? null : parseManualReceipt({ method: params.method, paidOn: params.paidOn, reference: params.reference, confirmReceived: params.confirmReceived }, now);
+
+  const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true, debt: true } });
+  if (!appt || appt.source !== "ADMIN") throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
+  const done = async () => {
+    const fresh = await prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId }, include: { debt: true, payments: { where: { purpose: "BOOKING", status: "SUCCEEDED" } } } });
+    if (fresh.status !== "CONFIRMED") return null;
+    if (deferred && fresh.debt) return { outcome: "ALREADY_CONFIRMED" as const, appointmentId, amountAgorot: fresh.debt.amountAgorot };
+    if (!deferred && fresh.payments[0]?.manualMethod === receipt!.method) return { outcome: "ALREADY_CONFIRMED" as const, appointmentId, amountAgorot: fresh.payments[0].amountAgorot };
+    return null;
+  };
+  const already = await done();
+  if (already) return already;
+  assertActiveHold(appt, now);
+  // קישור אשראי שנפתח קודם לאותה החזקה מבוטל (ואם כבר שולם, ההזמנה מאושרת לפיו והקריאה נדחית)
+  await cancelPendingPayments(appt.id, provider, now);
+  const list = priceFor(appt, hourlyAgorotFor(await getRegularPricing(), appt.room.key));
+
+  return prisma.$transaction(async (tx) => {
+    await lockRoomZone(tx, appt.room.key);
+    await lockAppointmentRow(tx, appt.id);
+    const fresh = await tx.appointment.findUniqueOrThrow({ where: { id: appt.id } });
+    assertActiveHold(fresh, now);
+    if ((await tx.payment.count({ where: { appointmentId, purpose: "BOOKING", status: { in: ["PENDING", "SUCCEEDED"] } } })) > 0) {
+      throw new PaymentFlowError(msg("PAYMENT_IN_PROGRESS"), "CONFLICT");
+    }
+    if (await hasBlockingConflict(tx, appt, appt.room.key, now)) throw new PaymentFlowError(msg("ROOM_TAKEN"), "CONFLICT");
+
+    const priced = pricing.mode === "REGULAR" ? null : computeAdminPrice(list, pricing);
+    const discountAgorot = priced ? 0 : await reserveTrialDiscount(tx, fresh.userId, appt.id, list, 0);
+    const amountAgorot = priced ? priced.finalAgorot : list - discountAgorot;
+    if (params.expectedFinalAgorot !== amountAgorot) throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
+
+    const totalDiscount = discountAgorot + (priced?.discountAgorot ?? 0);
+    await tx.appointment.update({
+      where: { id: appt.id },
+      data: {
+        status: "CONFIRMED",
+        holdExpiresAt: null,
+        paymentStatus: deferred ? "DEBT" : "PAID",
+        paidCashAgorot: deferred ? 0 : amountAgorot,
+        ...(fresh.agreedListPriceAgorot != null && totalDiscount > 0
+          ? { agreedDiscountAgorot: totalDiscount, agreedPriceAgorot: Math.max(0, fresh.agreedListPriceAgorot - totalDiscount) }
+          : {}),
+      },
+    });
+    if (discountAgorot > 0) await markTrialDiscountUsedTx(tx, fresh.userId);
+
+    let paymentId: string | undefined;
+    let debtId: string | undefined;
+    if (deferred) {
+      debtId = (await tx.debt.create({ data: { userId: fresh.userId, appointmentId: appt.id, amountAgorot, reason: "הזמנה בתשלום דחוי", createdById: adminId } })).id;
+    } else {
+      const attempts = await tx.payment.count({ where: { appointmentId, purpose: "BOOKING" } });
+      paymentId = (
+        await tx.payment.create({
+          data: {
+            userId: fresh.userId,
+            appointmentId,
+            purpose: "BOOKING",
+            amountAgorot,
+            discountAgorot,
+            environment: environmentOf(provider),
+            idempotencyKey: `booking:${appointmentId}:${attempts + 1}`,
+            ...manualPaymentFields(receipt!, adminId, now),
+            ...(priced
+              ? { adminPricingMode: priced.mode, adminListPriceAgorot: priced.listAgorot, adminDiscountAgorot: priced.discountAgorot, adminDiscountBp: priced.discountBp, adminPricedById: adminId }
+              : {}),
+          },
+        })
+      ).id;
+    }
+    await writeAudit(tx, {
+      action: deferred ? "BOOKING_APPROVED_WITH_DEBT" : "BOOKING_MANUAL_PAYMENT",
+      adminId,
+      userId: fresh.userId,
+      entityType: "Appointment",
+      entityId: appt.id,
+      paymentId,
+      outcome: "ok",
+      after: { amountAgorot, listPriceAgorot: list, method: deferred ? "DEFERRED" : receipt!.method, debtId: debtId ?? null },
+    });
+    return { outcome: "CONFIRMED" as const, appointmentId, amountAgorot };
+  });
 }
 
 // ───────────────────────────── הזמנת מנהל עם חוב ─────────────────────────────

@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { debtRemaining } from "@/lib/payments/debts";
 import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError, requireAgorot, requireClientKey, requireReason } from "@/lib/finance/errors";
+import { manualPaymentFields, parseManualReceipt } from "@/lib/finance/manual-payment";
 
 /**
  * ניהול חובות (שלב H) מעל מודל Debt הקיים. חוב לעולם לא נמחק ולעולם לא נסגר ללא תיעוד:
@@ -14,7 +15,7 @@ import { FinanceError, requireAgorot, requireClientKey, requireReason } from "@/
 
 type Tx = Prisma.TransactionClient;
 
-async function lockDebt(tx: Tx, id: string) {
+export async function lockDebt(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT id FROM "Debt" WHERE id = ${id} FOR UPDATE`;
   const debt = await tx.debt.findUnique({ where: { id } });
   if (!debt) throw new FinanceError("החוב לא נמצא", "NOT_FOUND");
@@ -38,19 +39,26 @@ export interface SettleExternalInput {
   debtId: string;
   adminId: string;
   amountAgorot: unknown;
-  /** תשלום חיצוני: חובה אסמכתה (קבלה/העברה) ואישור מפורש שהתשלום התקבל */
-  reference: unknown;
+  /** אמצעי התשלום בפועל: CASH או BANK_TRANSFER */
+  method: unknown;
+  /** בהעברה בנקאית חובה; במזומן רשות (מספר קבלה) */
+  reference?: unknown;
+  paidOn?: unknown;
   confirmedExternalPayment: unknown;
   note?: unknown;
   clientKey: unknown;
+  environment?: "SANDBOX" | "LIVE";
 }
 
+/**
+ * רישום תשלום שהתקבל בפועל על חוב (תשלום דחוי). נוצר Payment רגיל (purpose = DEBT, ספק manual) וממנו שורת הסדרה: כך
+ * התשלום נספר בדוחות פעם אחת, מופיע בהיסטוריה עם האמצעי בפועל, וניתן להחזר בתור הידני. אינו יוצר הזמנה או רכישה נוספת.
+ */
 export async function settleDebtExternal(input: SettleExternalInput) {
+  const now = new Date();
   const amount = requireAgorot(input.amountAgorot);
   const key = requireClientKey(input.clientKey);
-  const reference = typeof input.reference === "string" ? input.reference.trim() : "";
-  if (reference.length < 3) throw new FinanceError("יש להזין אסמכתה לתשלום (מספר קבלה, העברה וכד')", "INVALID");
-  if (input.confirmedExternalPayment !== true) throw new FinanceError("יש לאשר במפורש שהתשלום התקבל מחוץ למערכת", "INVALID");
+  const receipt = parseManualReceipt({ method: input.method, paidOn: input.paidOn, reference: input.reference, confirmReceived: input.confirmedExternalPayment }, now);
   const note = typeof input.note === "string" ? input.note.trim().slice(0, 500) : null;
   const idempotencyKey = `debt-settle:${input.debtId}:${key}`;
 
@@ -58,32 +66,70 @@ export async function settleDebtExternal(input: SettleExternalInput) {
     const debt = await lockDebt(tx, input.debtId);
     const replay = await tx.debtSettlement.findUnique({ where: { idempotencyKey } });
     if (replay) return { debt, settlement: replay, replayed: true };
-    if (debt.status !== "OPEN") throw new FinanceError(debt.status === "IN_REVIEW" ? "החוב בבירור; יש להכריע בבירור לפני הסדרה" : "החוב כבר סגור", "CONFLICT");
-    const remaining = debtRemaining(debt);
-    if (amount > remaining) throw new FinanceError("הסכום גדול מיתרת החוב", "INVALID", { remainingAgorot: remaining });
-
-    const settlement = await tx.debtSettlement.create({
-      data: { debtId: debt.id, kind: "PAYMENT", amountAgorot: amount, method: "EXTERNAL", reference: reference.slice(0, 120), reason: note, createdById: input.adminId, idempotencyKey },
+    assertPayable(debt, amount);
+    // קישור אשראי פתוח על אותו חוב: תשלום נוסף עלול לגבות פעמיים. מבטלים אותו קודם (או ממתינים לאימות שלו)
+    if ((await tx.payment.count({ where: { debtId: debt.id, purpose: "DEBT", status: "PENDING" } })) > 0) {
+      throw new FinanceError("קיים קישור תשלום באשראי פתוח לחוב זה. יש לבטל אותו לפני רישום תשלום אחר", "CONFLICT");
+    }
+    const payment = await tx.payment.create({
+      data: {
+        userId: debt.userId,
+        purpose: "DEBT",
+        debtId: debt.id,
+        appointmentId: debtAppointmentId(debt),
+        amountAgorot: amount,
+        environment: input.environment ?? "LIVE",
+        idempotencyKey,
+        ...manualPaymentFields(receipt, input.adminId, now),
+      },
     });
-    const paidAgorot = debt.paidAgorot + amount;
-    const closes = paidAgorot + debt.waivedAgorot === debt.amountAgorot;
-    const updated = await tx.debt.update({
-      where: { id: debt.id },
-      data: { paidAgorot, ...(closes ? { status: closedStatus({ paidAgorot, waivedAgorot: debt.waivedAgorot }), resolvedAt: new Date(), resolvedById: input.adminId } : {}) },
-    });
-    await writeAudit(tx, {
-      action: "DEBT_SETTLED",
-      adminId: input.adminId,
-      userId: debt.userId,
-      entityType: "Debt",
-      entityId: debt.id,
-      outcome: "ok",
-      reason: note ?? `external:${reference.slice(0, 60)}`,
-      before: snapshot(debt),
-      after: { ...snapshot(updated), settledAgorot: amount, method: "EXTERNAL" },
-    });
-    return { debt: updated, settlement, replayed: false };
+    const applied = await applyDebtPayment(tx, debt, { amountAgorot: amount, method: receipt.method, paymentId: payment.id, reference: receipt.reference, note, adminId: input.adminId, idempotencyKey, now });
+    return { ...applied, replayed: false };
   });
+}
+
+/** רק חוב פתוח, ורק עד היתרה */
+export function assertPayable(debt: { status: string; amountAgorot: number; paidAgorot: number; waivedAgorot: number }, amount: number) {
+  if (debt.status !== "OPEN") throw new FinanceError(debt.status === "IN_REVIEW" ? "החוב בבירור; יש להכריע בבירור לפני הסדרה" : "החוב כבר סגור", "CONFLICT");
+  const remaining = debtRemaining(debt);
+  if (amount > remaining) throw new FinanceError("הסכום גדול מיתרת החוב", "INVALID", { remainingAgorot: remaining });
+}
+
+/** תשלום על חוב הזמנה נרשם גם על ההזמנה (לביטול/החזר). חובות מדיניות (ביטול מאוחר וכד') אינם מוחזרים בביטול */
+export const debtAppointmentId = (debt: { kind: string; appointmentId: string | null }) => (debt.kind === "BOOKING" ? debt.appointmentId : null);
+
+/** מחיל תשלום על חוב נעול: שורת הסדרה אחת לכל תשלום, ועדכון החוב. משותף לתשלום ידני ולתשלום באשראי שאומת */
+export async function applyDebtPayment(
+  tx: Tx,
+  debt: Prisma.DebtGetPayload<object>,
+  p: { amountAgorot: number; method: string; paymentId: string; reference: string | null; note: string | null; adminId: string; idempotencyKey: string; now: Date }
+) {
+  const settlement = await tx.debtSettlement.create({
+    data: { debtId: debt.id, kind: "PAYMENT", amountAgorot: p.amountAgorot, method: p.method, paymentId: p.paymentId, reference: p.reference, reason: p.note, createdById: p.adminId, idempotencyKey: p.idempotencyKey },
+  });
+  const paidAgorot = debt.paidAgorot + p.amountAgorot;
+  const closes = paidAgorot + debt.waivedAgorot === debt.amountAgorot;
+  const updated = await tx.debt.update({
+    where: { id: debt.id },
+    data: { paidAgorot, ...(closes ? { status: closedStatus({ paidAgorot, waivedAgorot: debt.waivedAgorot }), resolvedAt: p.now, resolvedById: p.adminId } : {}) },
+  });
+  // ססיה בתשלום דחוי שהחוב שלה נסגר: שורות הפריסה מסומנות כשולמות
+  if (closes && debt.shiftId) {
+    await tx.shiftCharge.updateMany({ where: { shiftId: debt.shiftId, status: "PENDING" }, data: { status: "PAID", paidAt: p.now, note: `debt_paid:${debt.id}` } });
+  }
+  await writeAudit(tx, {
+    action: "DEBT_SETTLED",
+    adminId: p.adminId,
+    userId: debt.userId,
+    entityType: "Debt",
+    entityId: debt.id,
+    paymentId: p.paymentId,
+    outcome: "ok",
+    reason: p.note ?? `${p.method}:${(p.reference ?? "").slice(0, 60)}`,
+    before: snapshot(debt),
+    after: { ...snapshot(updated), settledAgorot: p.amountAgorot, method: p.method },
+  });
+  return { debt: updated, settlement };
 }
 
 export async function waiveDebt(input: { debtId: string; adminId: string; amountAgorot?: unknown; reason: unknown; clientKey: unknown }) {
@@ -163,9 +209,14 @@ const include = {
   user: { select: { id: true, name: true, email: true, phone: true, status: true } },
   appointment: { include: { room: { select: { name: true } } } },
   settlements: { orderBy: { createdAt: "asc" as const } },
+  package: { select: { id: true, hours: true, workshop: true } },
+  shift: { select: { id: true, startDate: true, endDate: true, room: { select: { name: true } } } },
+  payments: { where: { status: "PENDING" as const }, select: { id: true } },
 } satisfies Prisma.DebtInclude;
 
-type DebtRow = Prisma.DebtGetPayload<{ include: typeof include }>;
+/** הקשרים לכרטיסייה/ססיה/קישור פתוח אינם חובה: מסכים שאינם צריכים אותם לא טוענים אותם */
+type FullDebtRow = Prisma.DebtGetPayload<{ include: typeof include }>;
+type DebtRow = Omit<FullDebtRow, "package" | "shift" | "payments"> & Partial<Pick<FullDebtRow, "package" | "shift" | "payments">>;
 
 export function toDebtView(d: DebtRow) {
   const remaining = debtRemaining(d);
@@ -193,7 +244,12 @@ export function toDebtView(d: DebtRow) {
           endTime: d.appointment.endTime.toISOString(),
           appointmentStatus: d.appointment.status,
         }
-      : { kind: "MANUAL" as const },
+      : d.package
+        ? { kind: "PACKAGE" as const, packageId: d.package.id, hours: d.package.hours, workshop: d.package.workshop }
+        : d.shift
+          ? { kind: "SHIFT" as const, shiftId: d.shift.id, roomName: d.shift.room.name, startDate: d.shift.startDate, endDate: d.shift.endDate }
+          : { kind: "MANUAL" as const },
+    pendingCardPaymentId: d.payments?.[0]?.id ?? null,
     settlements: d.settlements.map((s) => ({
       id: s.id,
       kind: s.kind,

@@ -21,13 +21,12 @@ import type { HoldDetails } from "@/lib/payments/views";
 import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import type { RoomKey } from "@/generated/prisma/client";
+import { CommonMethods, ManualReceiptFields, MethodOption, emptyReceipt, isManualPay, receiptReady, type PayMethod, type Receipt } from "@/components/admin/payment-options";
 import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
 
 /** פרטי ההחזקה מנתיב המנהל: cardPaymentAvailable = האם תשלום באשראי על הזמנה מותר בסביבה (דגל שרת) */
-type AdminHoldDetails = HoldDetails & { cardPaymentAvailable?: boolean; customerName?: string };
+type AdminHoldDetails = HoldDetails & { cardPaymentAvailable?: boolean; manualPaymentAvailable?: boolean; customerName?: string };
 type PendingPayment = NonNullable<HoldDetails["payment"]>;
-type Method = "balance" | "card";
-
 const isHttps = (url: unknown): url is string => typeof url === "string" && url.startsWith("https://");
 
 /** גוף הבקשה לפתיחה/חידוש תשלום ממתין, כך שהשרת יחשב בדיוק את אותו תשלום (ולא יחליף אותו במחיר אחר) */
@@ -41,35 +40,32 @@ function resumeBody(p: PendingPayment) {
   return { useBalance: p.packageMinutes > 0, pricing };
 }
 
-function MethodOption({
-  selected,
-  disabled,
-  title,
-  description,
-  onSelect,
-  testId,
-}: {
-  selected: boolean;
-  disabled?: boolean;
-  title: string;
-  description: string;
-  onSelect: () => void;
-  testId: string;
-}) {
+/** מזומן / העברה / תשלום דחוי: ההזמנה מושלמת בשרת בלי סליקה, באותו מחיר שהוצג */
+function SettleButton({ appointmentId, method, pricing, amountAgorot, receipt, disabled, onSettled }: { appointmentId: string; method: "CASH" | "BANK_TRANSFER" | "DEFERRED"; pricing: object; amountAgorot: number; receipt: Receipt; disabled: boolean; onSettled: (notice: Notice) => Promise<void> }) {
+  const { busy, run } = useSingleFlight();
+  const deferred = method === "DEFERRED";
+
+  async function settle() {
+    await run(async () => {
+      const res = await api(`/api/admin/payments/holds/${appointmentId}/settle`, {
+        body: {
+          method,
+          pricing,
+          expectedFinalAgorot: amountAgorot,
+          ...(deferred ? {} : { paidOn: receipt.paidOn, reference: receipt.reference, confirmReceived: receipt.confirm }),
+        },
+      });
+      await onSettled(
+        res.ok
+          ? { tone: "success", text: deferred ? "ההזמנה הופעלה. טרם שולם: נרשם חוב ללקוח." : "התשלום תועד וההזמנה אושרה." }
+          : { tone: "error", text: res.data.error ?? renderMessage("GENERIC_ERROR") },
+      );
+    });
+  }
+
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      disabled={disabled}
-      onClick={onSelect}
-      data-testid={testId}
-      className={`text-start rounded-2xl px-4 py-3 ring-1 transition disabled:opacity-50 disabled:cursor-not-allowed ${
-        selected ? "bg-brand-50 ring-2 ring-brand-500 text-brand-800" : "bg-white ring-cream-200 hover:bg-cream-50 text-stone-700"
-      }`}
-    >
-      <span className="block font-semibold">{title}</span>
-      <span className="block text-xs text-stone-500 mt-0.5">{description}</span>
+    <button type="button" className="btn btn-primary w-full" data-testid="admin-settle" disabled={disabled || busy} onClick={settle}>
+      {busy ? "שומר..." : deferred ? `הפעלה בתשלום דחוי · ${shekel(amountAgorot)}` : `אישור קבלה והפעלה · ${shekel(amountAgorot)}`}
     </button>
   );
 }
@@ -162,7 +158,8 @@ export function AdminCheckout({
   const action = useSingleFlight();
   const checking = useRef(false);
   const confirmedRef = useRef(false);
-  const [method, setMethod] = useState<Method | null>(null);
+  const [method, setMethod] = useState<PayMethod | null>(null);
+  const [receipt, setReceipt] = useState(emptyReceipt);
   const [pricing, setPricing] = useState<PricingState>(REGULAR_PRICING);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const resumedFor = useRef<string | null>(null);
@@ -287,6 +284,12 @@ export function AdminCheckout({
       }
       await load();
     });
+  }
+
+  /** אחרי הסדרה ידנית: הודעה וטעינה מחדש של מצב ההחזקה */
+  async function afterSettle(result: Notice) {
+    setNotice(result);
+    await load();
   }
 
   async function confirmFromBalance() {
@@ -551,7 +554,8 @@ export function AdminCheckout({
         (() => {
           const hasBalance = !!plan && plan.packageMinutes > 0;
           const cardAvailable = details.cardPaymentAvailable !== false;
-          const active: Method = method ?? (hasBalance ? "balance" : "card");
+          const manualAvailable = details.manualPaymentAvailable === true;
+          const active: PayMethod | null = method ?? (hasBalance ? "balance" : cardAvailable ? "card" : null);
           // מחיר התשלום המלא באשראי לפני תמחור מנהל (כולל הנחת הזמנה ראשונה אם חלה), כפי שחושב בשרת
           const cardRegular = hasBalance ? details.cashOnlyPlan : plan ? { cashAgorot: plan.cashAgorot, discountAgorot: plan.discountAgorot } : null;
           const resolved = resolvePricing(details.fullPriceAgorot, pricing);
@@ -561,6 +565,11 @@ export function AdminCheckout({
               <SectionTitle hint="הסכום והדקות מחושבים בשרת">
                 אופן התשלום
               </SectionTitle>
+              <p className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="font-semibold text-stone-700">מחיר סופי</span>
+                <span className="font-display text-2xl font-bold text-brand-800" data-testid="admin-final-price-shown">{shekel(active === "balance" && plan ? plan.cashAgorot : cardFinal)}</span>
+              </p>
+              <AdminPricingPanel listAgorot={details.fullPriceAgorot} state={pricing} onChange={setPricing} disabled={action.busy || active === "balance"} />
               <div role="radiogroup" aria-label="אמצעי תשלום" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <MethodOption
                   testId="admin-method-balance"
@@ -570,14 +579,7 @@ export function AdminCheckout({
                   description={hasBalance ? `יתרה זמינה ללקוח: ${durationText(details.availableBalanceMinutes)}` : "אין ללקוח יתרת שעות זמינה"}
                   onSelect={() => setMethod("balance")}
                 />
-                <MethodOption
-                  testId="admin-method-card"
-                  selected={active === "card"}
-                  disabled={!cardAvailable}
-                  title="תשלום באשראי"
-                  description={cardAvailable ? "בדף התשלום המאובטח של Grow" : "תשלום באשראי על הזמנה אינו פעיל בסביבה זו"}
-                  onSelect={() => setMethod("card")}
-                />
+                <CommonMethods active={active} onSelect={setMethod} cardAvailable={cardAvailable} manualAvailable={manualAvailable} />
               </div>
 
               {active === "balance" && plan?.fullyCoveredByBalance && (
@@ -646,12 +648,6 @@ export function AdminCheckout({
                       />
                     </div>
                   )}
-                  <AdminPricingPanel
-                    listAgorot={details.fullPriceAgorot}
-                    state={pricing}
-                    onChange={setPricing}
-                    disabled={action.busy}
-                  />
                   <button
                     type="button"
                     className="btn btn-primary w-full"
@@ -663,6 +659,26 @@ export function AdminCheckout({
                   >
                     {action.busy ? "פותח תשלום..." : `המשך לתשלום באשראי · ${shekel(cardFinal)}`}
                   </button>
+                </>
+              )}
+
+              {(isManualPay(active) || active === "DEFERRED") && (
+                <>
+                  <p className="text-sm text-stone-600">
+                    {active === "DEFERRED"
+                      ? "ההזמנה תופעל מיד ללא תשלום, תסומן 'טרם שולם' והסכום יירשם כחוב של הלקוח. יתרת השעות לא תנוצל."
+                      : "תשלום מלא, ללא ניצול יתרת השעות של הלקוח."}
+                  </p>
+                  {isManualPay(active) && <ManualReceiptFields method={active} value={receipt} onChange={setReceipt} />}
+                  <SettleButton
+                    appointmentId={appointmentId}
+                    method={active}
+                    pricing={resolved.result ? resolved.input : { mode: "REGULAR" }}
+                    amountAgorot={cardFinal}
+                    receipt={receipt}
+                    disabled={action.busy || !resolved.valid || (isManualPay(active) && !receiptReady(active, receipt))}
+                    onSettled={afterSettle}
+                  />
                 </>
               )}
             </section>

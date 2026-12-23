@@ -44,7 +44,7 @@ MAKE_PAYMENT_CHECKOUT_HOSTS=sandbox.meshulam.co.il,sandbox.grow.link
 ## החוזה (מה האתר שולח ומה הוא מצפה לקבל)
 
 **תרחיש 1 מקבל `purpose` אחד משניים: `PACKAGE` (רכישת כרטיסייה) או `BOOKING` (הזמנת חדר).** הפילטר של המסלול הראשי מקבל את purpose בתנאי אחד: אופרטור `Matches pattern` עם הביטוי `^(PACKAGE|BOOKING)$` (כך הוגדר בפועל ב-Sandbox), עם אותם תנאי אימות אחרים. `BOOKING` מופעל באתר רק עם `ONLINE_BOOKING_PAYMENT_ENABLED=true`. תרחישים 2 ו-3 אינם
-מסננים לפי purpose.
+מסננים לפי purpose. תשלום אשראי על חוב של תשלום דחוי נשלח כ-`PACKAGE` (כרטיסייה או ססיה, עם פריסה) או `BOOKING` (הזמנה), ולכן אינו דורש שינוי בתרחיש.
 
 **תרחיש 1** מקבל: `reference, idempotencyKey, amount (שקלים, "500.00"), currency, description, purpose, fullName, phone, email, returnUrl, notifyUrl`
 ומחזיר: `{"url", "processId", "processToken"}`. כשל ב-Grow ← HTTP 502.

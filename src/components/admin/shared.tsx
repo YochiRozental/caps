@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Dialog } from "@/components/shifts/bits";
 import { activeFilters, type Filter } from "@/lib/table-filters";
 
 /** הלקוח שמסך הניהול מוגבל אליו (כרטיס לקוח). ללא לקוח = המסך המרכזי */
@@ -29,8 +28,8 @@ export function QuickViews({ views, filters, onSelect }: { views: { label: strin
 
 type Person = { id: string; name: string; email: string | null; phone: string | null; status: string };
 
-/** בחירת לקוח לפעולה ידנית מהמסך המרכזי. רק לקוחות מאושרים ניתנים לבחירה (השרת אוכף זאת בכל פעולה) */
-export function CustomerPickDialog({ title, onPick, onClose }: { title: string; onPick: (c: CustomerRef) => void; onClose: () => void }) {
+/** בחירת לקוח בתוך חלון היצירה הידנית. רק לקוחות מאושרים ניתנים לבחירה (השרת אוכף זאת בכל פעולה) */
+export function CustomerPicker({ onPick }: { onPick: (c: CustomerRef) => void }) {
   const [q, setQ] = useState("");
   const [people, setPeople] = useState<Person[] | null>(null);
   useEffect(() => {
@@ -48,11 +47,10 @@ export function CustomerPickDialog({ title, onPick, onClose }: { title: string; 
   }, [q]);
 
   return (
-    <Dialog title={title} labelId="pick-customer" onClose={onClose}>
       <div className="space-y-3 text-sm">
         <div>
           <label className="field-label" htmlFor="pick-q">חיפוש לקוח (שם, אימייל או טלפון)</label>
-          <input id="pick-q" className="field" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input autoFocus id="pick-q" className="field" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {people && people.length === 0 && <p className="text-stone-500" role="status">לא נמצאו לקוחות.</p>}
         {people && people.length > 0 && (
@@ -68,10 +66,6 @@ export function CustomerPickDialog({ title, onPick, onClose }: { title: string; 
             ))}
           </ul>
         )}
-        <div className="flex justify-end">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>חזרה</button>
-        </div>
       </div>
-    </Dialog>
   );
 }
