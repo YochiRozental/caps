@@ -233,7 +233,8 @@ test("בקבצי ההזמנה והרכישה אין הודעות חסימה בע
   }
   // bookingBlockBody בקובץ הפרופיל נבנה מהקטלוג
   assert.match(read("lib/profile.ts"), /messageBody\("PROFILE_INCOMPLETE"\)/);
-  assert.match(read("lib/profile.ts"), /messageBody\("ACCOUNT_SETUP_PENDING"\)/);
+  // בלי מגדר החסימה תלוית מועד (חלונות משפחות), ולכן היא נבנית בבדיקת השעות
+  assert.match(read("lib/opening-hours.ts"), /"ACCOUNT_SETUP_PENDING"/);
 });
 
 test("מסך ההזמנה: אין ניסוח חסימה ידני, וכפתור מושבת מקבל הסבר צמוד", () => {

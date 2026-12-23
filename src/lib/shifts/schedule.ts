@@ -132,6 +132,8 @@ export async function planOccurrences(
       return occ;
     }
     const rejection = hoursRejection(windows, startTime, endTime, "SHIFT", track);
+    // לקוח בלי מגדר יכול לקבוע ססיה רק כשכל המפגשים בחלונות משפחות
+    if (rejection && track === "FAMILIES") throw new ShiftError(rejection, "INVALID");
     if (rejection) conflicts.push({ date, reason: renderMessage(rejection) });
     return occ;
   });

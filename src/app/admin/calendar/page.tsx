@@ -30,6 +30,7 @@ const PX_PER_MINUTE = 0.9;
 const OPEN_BAND: Record<ActivityType, string> = {
   BOYS: "bg-sky-50 border-sky-200",
   GIRLS: "bg-rose-50 border-rose-200",
+  FAMILIES: "bg-emerald-50 border-emerald-200",
 };
 const CLOSED_BG =
   "bg-stone-100 [background-image:repeating-linear-gradient(135deg,transparent_0_6px,rgb(0_0_0/0.04)_6px_12px)]";
@@ -292,6 +293,9 @@ export default function AdminCalendarPage() {
               </li>
               <li className="flex items-center gap-2">
                 <ActivityBadge activity="BOYS" /> שעות פתוחות למסלול בנים
+              </li>
+              <li className="flex items-center gap-2">
+                <ActivityBadge activity="FAMILIES" /> שעות פתוחות לכל הלקוחות
               </li>
               <li className="flex items-center gap-2">
                 <span

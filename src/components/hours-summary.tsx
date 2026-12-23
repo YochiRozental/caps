@@ -4,6 +4,7 @@ import { ACTIVITY_LABELS, formatWindow, type ActivityType, type ResolvedDay } fr
 const ACTIVITY_BADGE: Record<ActivityType, { badge: string; dot: string }> = {
   BOYS: { badge: "bg-sky-50 text-sky-900 ring-1 ring-sky-300", dot: "bg-sky-600" },
   GIRLS: { badge: "bg-rose-50 text-rose-900 ring-1 ring-rose-300", dot: "bg-rose-600" },
+  FAMILIES: { badge: "bg-emerald-50 text-emerald-900 ring-1 ring-emerald-300", dot: "bg-emerald-600" },
 };
 
 export function ActivityBadge({ activity }: { activity: ActivityType }) {
