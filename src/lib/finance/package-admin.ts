@@ -6,6 +6,8 @@ import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db"
 import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError, requireAgorot, requireClientKey, requireReason } from "@/lib/finance/errors";
 import { refundableAgorot } from "@/lib/finance/refunds";
+import { MANUAL_METHODS, MANUAL_PROVIDER } from "@/lib/finance/manual-payment";
+import type { AdminPriceResult } from "@/lib/payments/admin-pricing";
 
 /**
  * פעולות מנהל על כרטיסיות (שעות): הארכת תוקף, העברת יתרה בין לקוחות, הפעלה ידנית אחרי תשלום במזומן/העברה,
@@ -16,8 +18,7 @@ import { refundableAgorot } from "@/lib/finance/refunds";
 
 type Tx = Prisma.TransactionClient;
 
-export const MANUAL_PROVIDER = "manual";
-export const MANUAL_METHODS = ["CASH", "BANK_TRANSFER"] as const;
+export { MANUAL_PROVIDER, MANUAL_METHODS };
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 async function lockPackage(tx: Tx, packageId: string) {
@@ -136,6 +137,7 @@ export async function activateManualPurchase(input: {
   clientKey: unknown;
   environment?: "SANDBOX" | "LIVE";
   now?: Date;
+  priced?: AdminPriceResult | null;
 }) {
   if (input.confirmReceived !== true) throw new FinanceError("יש לאשר במפורש שהתשלום התקבל", "INVALID");
   const clientKey = requireClientKey(input.clientKey);
@@ -155,6 +157,10 @@ export async function activateManualPurchase(input: {
   if (!option) throw new FinanceError("כרטיסייה לא קיימת במחירון", "INVALID");
 
   const idempotencyKey = `manual-package:${input.userId}:${clientKey}`;
+  // תמחור מנהל (מחיר ידני / הנחה): נשמר על התשלום כמו בהזמנה
+  const priced = input.priced
+    ? { adminPricingMode: input.priced.mode, adminListPriceAgorot: input.priced.listAgorot, adminDiscountAgorot: input.priced.discountAgorot, adminDiscountBp: input.priced.discountBp, adminPricedById: input.adminId }
+    : {};
   const existing = await prisma.payment.findUnique({ where: { idempotencyKey }, include: { hoursPackage: true } });
   if (existing?.hoursPackage) return { paymentId: existing.id, packageId: existing.hoursPackage.id, replayed: true, listPriceAgorot: option.priceAgorot };
 
@@ -177,6 +183,7 @@ export async function activateManualPurchase(input: {
           manualPaidOn: paidOn,
           manualReference: reference || null,
           manualRecordedById: input.adminId,
+          ...priced,
         },
       });
       const pkg = await tx.hoursPackage.create({
@@ -205,6 +212,94 @@ export async function activateManualPurchase(input: {
   }
 }
 
+// ───────────────────────────── תשלום דחוי: כסף וחוב של כרטיסייה ─────────────────────────────
+
+/** מה שולם בפועל על כרטיסייה ומאילו תשלומים: התשלום הישיר, או הסדרות החוב של תשלום דחוי */
+async function packageMoney(db: Pick<Tx, "payment" | "debt">, pkg: { id: string; paymentId: string | null }) {
+  if (pkg.paymentId) {
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: pkg.paymentId }, include: { refunds: true } });
+    if (payment.status !== "SUCCEEDED") throw new FinanceError("התשלום על הכרטיסייה לא הושלם", "INVALID");
+    return { paidAgorot: payment.amountAgorot, payments: [payment] };
+  }
+  const debt = await db.debt.findUnique({ where: { packageId: pkg.id }, include: { payments: { where: { status: "SUCCEEDED" }, include: { refunds: true }, orderBy: { createdAt: "asc" } } } });
+  if (!debt) throw new FinanceError("לכרטיסייה זו אין תשלום משויך (למשל התקבלה בהעברה). ההחזר מחושב על כרטיסיית המקור", "INVALID");
+  return { paidAgorot: debt.paidAgorot, payments: debt.payments };
+}
+
+/** בקשות החזר ממתינות, מחולקות בין התשלומים (תשלום דחוי יכול להיות מוסדר בחלקים). מחזיר את מזהה הראשונה */
+export async function createPackageRefunds(tx: Tx, pkg: { id: string; paymentId: string | null }, p: { amountAgorot: number; reason: string; idempotencyKey: string; adminId: string }): Promise<string> {
+  const money = await packageMoney(tx, pkg);
+  let left = p.amountAgorot;
+  let first: string | null = null;
+  for (const payment of money.payments) {
+    const amountAgorot = Math.min(left, refundableAgorot(payment));
+    if (amountAgorot <= 0) continue;
+    const refund: { id: string } = await tx.refund.create({ data: { paymentId: payment.id, amountAgorot, status: "PENDING", reason: p.reason, idempotencyKey: first ? `${p.idempotencyKey}:${payment.id}` : p.idempotencyKey, createdById: p.adminId } });
+    first ??= refund.id;
+    left -= amountAgorot;
+  }
+  if (left > 0 || !first) throw new FinanceError("סכום ההחזר גדול מהסכום הניתן להחזר", "INVALID", { refundableAgorot: p.amountAgorot - left });
+  return first;
+}
+
+/**
+ * ביטול כרטיסייה בתשלום דחוי: הלקוח נשאר חייב על השעות שניצל בלבד (לא יותר ממחיר הכרטיסייה), והיתרה נמחלת בתיעוד.
+ * קישור אשראי פתוח על החוב מבוטל (תשלום מאוחר בו יוחזר).
+ */
+export async function settleDeferredPackageDebt(tx: Tx, packageId: string, p: { usedValueAgorot: number; adminId: string; now: Date }) {
+  const found = await tx.debt.findUnique({ where: { packageId }, select: { id: true } });
+  if (!found) return;
+  await tx.$queryRaw`SELECT id FROM "Debt" WHERE id = ${found.id} FOR UPDATE`;
+  const debt = await tx.debt.findUniqueOrThrow({ where: { id: found.id } });
+  if (debt.status !== "OPEN" && debt.status !== "IN_REVIEW") return;
+  await tx.payment.updateMany({ where: { debtId: debt.id, status: "PENDING" }, data: { status: "CANCELLED" } });
+  const owed = Math.min(debt.amountAgorot, p.usedValueAgorot);
+  const waive = debt.amountAgorot - debt.waivedAgorot - Math.max(owed, debt.paidAgorot);
+  if (waive <= 0) return;
+  const waivedAgorot = debt.waivedAgorot + waive;
+  const closes = debt.paidAgorot + waivedAgorot === debt.amountAgorot;
+  await tx.debtSettlement.create({ data: { debtId: debt.id, kind: "WAIVER", amountAgorot: waive, reason: "package_cancelled", createdById: p.adminId, idempotencyKey: `debt-package-cancel:${debt.id}` } });
+  await tx.debt.update({ where: { id: debt.id }, data: { waivedAgorot, ...(closes ? { status: "WAIVED", resolvedAt: p.now, resolvedById: p.adminId } : {}) } });
+}
+
+/** הפעלת כרטיסייה בתשלום דחוי: פעילה מיד, בלי תשלום, עם חוב פתוח. אידמפוטנטי לפי clientKey */
+export async function activateDeferredPackage(input: { userId: string; adminId: string; hours: unknown; workshop?: unknown; amountAgorot: number; clientKey: unknown; now?: Date }) {
+  const clientKey = requireClientKey(input.clientKey);
+  const amountAgorot = requireAgorot(input.amountAgorot);
+  const now = input.now ?? new Date();
+  const workshop = input.workshop === true;
+  const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { role: true, status: true } });
+  if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
+  if (user.status !== "APPROVED") throw new FinanceError("תשלום דחוי אפשרי רק ללקוח מאושר", "INVALID");
+  const pricing = await getRegularPricing();
+  const option = typeof input.hours === "number" ? findHoursPackage(input.hours, packageOptionsFor(pricing, workshop)) : undefined;
+  if (!option) throw new FinanceError("כרטיסייה לא קיימת במחירון", "INVALID");
+
+  const marker = `deferred-package:${input.userId}:${clientKey}`;
+  return prisma.$transaction(async (tx) => {
+    await lockUserBalances(tx, input.userId);
+    const replay = await tx.auditLog.findFirst({ where: { action: "PACKAGE_DEFERRED_PURCHASE", userId: input.userId, reason: marker } });
+    if (replay?.entityId) return { packageId: replay.entityId, replayed: true };
+    const pkg = await tx.hoursPackage.create({
+      data: {
+        userId: input.userId,
+        hours: option.hours,
+        workshop,
+        pricePaidAgorot: amountAgorot,
+        minutesTotal: packageMinutes(option.hours),
+        minutesRemaining: packageMinutes(option.hours),
+        purchasedAt: now,
+        expiresAt: packageExpiry(now),
+        regularHourlyAgorotAtPurchase: workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot,
+      },
+    });
+    await tx.debt.create({ data: { userId: input.userId, packageId: pkg.id, kind: "PACKAGE_PURCHASE", amountAgorot, reason: "כרטיסייה בתשלום דחוי", createdById: input.adminId } });
+    await tx.packageAdjustment.create({ data: { packageId: pkg.id, kind: "MANUAL_ACTIVATION", adminId: input.adminId, reason: "תשלום דחוי: טרם שולם" } });
+    await writeAudit(tx, { action: "PACKAGE_DEFERRED_PURCHASE", adminId: input.adminId, userId: input.userId, entityType: "HoursPackage", entityId: pkg.id, outcome: "ok", reason: marker, after: { hours: option.hours, workshop, amountAgorot, listPriceAgorot: option.priceAgorot } });
+    return { packageId: pkg.id, replayed: false };
+  });
+}
+
 // ───────────────────────────── מחשבון החזר ─────────────────────────────
 
 export interface PackageRefundQuote {
@@ -229,12 +324,10 @@ export interface PackageRefundQuote {
  * בין 0 לבין הסכום שעוד ניתן להחזיר. כרטיסייה ישנה ללא snapshot מחייבת מחיר שעה מאומת מהמנהל.
  * כרטיסייה שהתקבלה בהעברה אינה מקור כספי (אין לה תשלום): ההחזר, אם בכלל, מחושב על כרטיסיית המקור.
  */
-export async function quotePackageRefund(input: { packageId: string; verifiedHourlyAgorot?: unknown }, db: Pick<Tx, "hoursPackage" | "packageAdjustment" | "payment"> = prisma): Promise<PackageRefundQuote> {
+export async function quotePackageRefund(input: { packageId: string; verifiedHourlyAgorot?: unknown }, db: Pick<Tx, "hoursPackage" | "packageAdjustment" | "payment" | "debt"> = prisma): Promise<PackageRefundQuote> {
   const pkg = await db.hoursPackage.findUnique({ where: { id: input.packageId } });
   if (!pkg) throw new FinanceError("הכרטיסייה לא נמצאה", "NOT_FOUND");
-  if (!pkg.paymentId) throw new FinanceError("לכרטיסייה זו אין תשלום משויך (למשל התקבלה בהעברה). ההחזר מחושב על כרטיסיית המקור", "INVALID");
-  const payment = await db.payment.findUniqueOrThrow({ where: { id: pkg.paymentId }, include: { refunds: true } });
-  if (payment.status !== "SUCCEEDED") throw new FinanceError("התשלום על הכרטיסייה לא הושלם", "INVALID");
+  const money = await packageMoney(db, pkg);
 
   let hourlyAgorot: number;
   let hourlySource: PackageRefundQuote["hourlySource"];
@@ -251,12 +344,12 @@ export async function quotePackageRefund(input: { packageId: string; verifiedHou
   const transferred = await transferredOutMinutes(db, pkg.id);
   const usedMinutes = Math.max(0, pkg.minutesTotal - pkg.minutesRemaining);
   const usedValueAgorot = Math.round((usedMinutes * hourlyAgorot) / 60);
-  const previousRefundsAgorot = payment.refunds.filter((r) => r.status !== "FAILED").reduce((n, r) => n + r.amountAgorot, 0);
-  const refundable = refundableAgorot(payment);
-  const suggested = Math.min(refundable, Math.max(0, payment.amountAgorot - usedValueAgorot - previousRefundsAgorot));
+  const previousRefundsAgorot = money.payments.flatMap((p) => p.refunds).filter((r) => r.status !== "FAILED").reduce((n, r) => n + r.amountAgorot, 0);
+  const refundable = money.payments.reduce((n, p) => n + refundableAgorot(p), 0);
+  const suggested = Math.min(refundable, Math.max(0, money.paidAgorot - usedValueAgorot - previousRefundsAgorot));
   return {
     packageId: pkg.id,
-    paidAgorot: payment.amountAgorot,
+    paidAgorot: money.paidAgorot,
     hourlyAgorot,
     hourlySource,
     usedMinutes,
@@ -293,9 +386,9 @@ export async function cancelPackageWithRefund(input: { packageId: string; adminI
     if (forfeited > 0) await tx.packageUsage.create({ data: { packageId: pkg.id, kind: "CONSUME", minutes: forfeited } });
     let refundId: string | null = null;
     if (refundAgorot > 0) {
-      const refund = await tx.refund.create({ data: { paymentId: pkg.paymentId!, amountAgorot: refundAgorot, status: "PENDING", reason: `package_cancel_admin:${pkg.id}`, idempotencyKey: `pkg-cancel-admin:${pkg.id}:${clientKey}`, createdById: input.adminId } });
-      refundId = refund.id;
+      refundId = await createPackageRefunds(tx, pkg, { amountAgorot: refundAgorot, reason: `package_cancel_admin:${pkg.id}`, idempotencyKey: `pkg-cancel-admin:${pkg.id}:${clientKey}`, adminId: input.adminId });
     }
+    await settleDeferredPackageDebt(tx, pkg.id, { usedValueAgorot: quote.usedValueAgorot, adminId: input.adminId, now });
     const fullReason = override ? `${reason} | חריגה: ${override.slice(0, 300)}` : reason;
     await tx.packageAdjustment.create({ data: { packageId: pkg.id, kind: "CANCEL_REFUND", adminId: input.adminId, reason: fullReason, minutes: forfeited } });
     await writeAudit(tx, { action: "PACKAGE_CANCELLED_WITH_REFUND", adminId: input.adminId, userId: pkg.userId, entityType: "HoursPackage", entityId: pkg.id, paymentId: pkg.paymentId, outcome: "ok", reason: fullReason, before: { minutesRemaining: forfeited }, after: { refundAgorot, suggestedRefundAgorot: quote.suggestedRefundAgorot, hourlyAgorot: quote.hourlyAgorot, hourlySource: quote.hourlySource, override: !!override } });

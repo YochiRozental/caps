@@ -2,19 +2,21 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
+import { Icon, Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { ToneBadge } from "@/components/shifts/bits";
 import { fmtDate } from "@/components/finance/bits";
 import { Pager, SortableTh, TableFilterBar, useTableFilters } from "@/components/table-filter";
 import { buildListParams, clampPage, type FilterField } from "@/lib/table-filters";
 import { api, shekel } from "@/lib/payments/client";
-import { ManualPurchaseDialog, PackagePolicyDialog, type PolicyPackage } from "@/components/finance/policy-actions";
+import { PackagePolicyDialog, type PolicyPackage } from "@/components/finance/policy-actions";
 import { PackageDecisionDialog, type PkgRequest } from "@/components/finance/finance-actions";
-import { CustomerPickDialog, QuickViews, type CustomerRef, type Tell } from "@/components/admin/shared";
+import { QuickViews, type CustomerRef, type Tell } from "@/components/admin/shared";
+import { DebtByIdDialog } from "@/components/finance/finance-actions";
+import { ManualOrderDialog } from "@/components/admin/manual-order-dialog";
 import { packagePaymentState } from "@/lib/admin/payment-state";
 
 type Person = { id: string; name: string; email: string | null; phone: string | null };
-type Card = PolicyPackage & { purchasedAt: string; user: Person; refundPending: boolean; cancellationRequest: PkgRequest | null };
+type Card = PolicyPackage & { purchasedAt: string; user: Person; refundPending: boolean; cancellationRequest: PkgRequest | null; debt: { id: string; status: string; remainingAgorot: number } | null };
 type OpenPurchase = { id: string; packageHours: number | null; packageWorkshop: boolean; amountAgorot: number; createdAt: string; user: { id: string; name: string } };
 
 const STATE_OPTIONS = [
@@ -26,7 +28,7 @@ const STATE_OPTIONS = [
 
 const FILTER_FIELDS: FilterField[] = [
   { key: "state", label: "מצב", type: "select", options: STATE_OPTIONS },
-  { key: "source", label: "אופן הרכישה", type: "select", options: [{ value: "ONLINE", label: "באתר" }, { value: "MANUAL", label: "ידנית (מזומן / העברה)" }, { value: "TRANSFER", label: "התקבלה בהעברה" }] },
+  { key: "source", label: "אופן הרכישה", type: "select", options: [{ value: "ONLINE", label: "באתר" }, { value: "MANUAL", label: "ידנית (מזומן / העברה)" }, { value: "DEFERRED", label: "תשלום דחוי" }, { value: "TRANSFER", label: "התקבלה בהעברה" }] },
   { key: "workshop", label: "חדר סדנאות", type: "boolean" },
   { key: "hours", label: "מספר שעות", type: "number" },
   { key: "purchasedAt", label: "תאריך רכישה", type: "date" },
@@ -61,8 +63,8 @@ export function CardsManager({ customer, financeEnabled, version = 0, onChanged 
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [open, setOpen] = useState<Card | null>(null);
   const [request, setRequest] = useState<PkgRequest | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [buyer, setBuyer] = useState<CustomerRef | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [debtId, setDebtId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const params = buildListParams({ search: applied.search, filters: applied.filters, sort, page, pageSize: PAGE_SIZE });
@@ -81,10 +83,13 @@ export function CardsManager({ customer, financeEnabled, version = 0, onChanged 
   }, [load, version]);
 
   const tell: Tell = (tone, text) => setNotice({ tone, text });
-  const done = (text: string) => {
-    tell("success", text);
+  const changed = () => {
     if (onChanged) onChanged();
     else void load();
+  };
+  const done = (text: string) => {
+    tell("success", text);
+    changed();
   };
   const notApproved = !!customer && customer.status !== "APPROVED";
 
@@ -93,8 +98,9 @@ export function CardsManager({ customer, financeEnabled, version = 0, onChanged 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {!financeEnabled && <p className="text-sm text-stone-500 me-auto">הניהול הכספי אינו פעיל בסביבה זו, ולכן הרשומות לצפייה בלבד.</p>}
         {financeEnabled && notApproved && <p className="text-sm text-stone-500 me-auto">רכישה ידנית אפשרית רק ללקוח מאושר.</p>}
-        <button type="button" className="btn btn-primary btn-sm" disabled={!financeEnabled || notApproved} onClick={() => (customer ? setBuyer(customer) : setPicking(true))}>
-          רכישת כרטיסייה ידנית
+        <button type="button" className="btn btn-primary btn-sm" disabled={!financeEnabled || notApproved} onClick={() => setCreating(true)} data-testid="new-order">
+          <Icon name="plus" className="w-4 h-4" />
+          רכישת כרטיסייה
         </button>
       </div>
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
@@ -145,7 +151,7 @@ export function CardsManager({ customer, financeEnabled, version = 0, onChanged 
             <tbody>
               {data.packages.map((p) => {
                 const st = cardState(p);
-                const pay = packagePaymentState(p.source, p.refundPending);
+                const pay = packagePaymentState(p.source, p.refundPending, p.debt);
                 return (
                   <tr key={p.id}>
                     {!customer && (
@@ -169,6 +175,7 @@ export function CardsManager({ customer, financeEnabled, version = 0, onChanged 
                     <td>
                       {financeEnabled && (
                         <span className="flex flex-wrap gap-1">
+                          {p.debt && (p.debt.status === "OPEN" || p.debt.status === "IN_REVIEW") && <button type="button" className="btn btn-primary btn-sm" onClick={() => setDebtId(p.debt!.id)}>הסדרת תשלום</button>}
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(p)}>פעולות והיסטוריה</button>
                           {p.cancellationRequest && <button type="button" className="btn btn-primary btn-sm" onClick={() => setRequest(p.cancellationRequest)}>טיפול בבקשה</button>}
                         </span>
@@ -185,8 +192,8 @@ export function CardsManager({ customer, financeEnabled, version = 0, onChanged 
 
       {open && <PackagePolicyDialog pkg={open} onClose={() => setOpen(null)} onDone={(t) => { setOpen(null); done(t); }} onError={(t) => tell("error", t)} />}
       {request && <PackageDecisionDialog row={request} onClose={() => setRequest(null)} onDone={(t) => { setRequest(null); done(t); }} onError={(t) => tell("error", t)} />}
-      {picking && <CustomerPickDialog title="רכישת כרטיסייה ידנית: בחירת לקוח" onClose={() => setPicking(false)} onPick={(c) => { setPicking(false); setBuyer(c); }} />}
-      {buyer && <ManualPurchaseDialog userId={buyer.id} onClose={() => setBuyer(null)} onDone={(t) => { setBuyer(null); done(`${buyer.name}: ${t}`); }} onError={(t) => tell("error", t)} />}
+      {debtId && <DebtByIdDialog debtId={debtId} onClose={() => setDebtId(null)} onDone={(t) => { setDebtId(null); done(t); }} onError={(t) => tell("error", t)} />}
+      {creating && <ManualOrderDialog kind="PACKAGE" customer={customer} onClose={() => { setCreating(false); changed(); }} onDone={(t) => { setCreating(false); done(t); }} onChanged={changed} />}
     </div>
   );
 }

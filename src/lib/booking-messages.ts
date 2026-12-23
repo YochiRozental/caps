@@ -53,7 +53,6 @@ export const BOOKING_MESSAGES = {
   FORBIDDEN: def("account", "אין הרשאה לבצע פעולה זו."),
   CUSTOMER_NOT_FOUND: def("account", "הלקוח לא נמצא."),
   CUSTOMER_NOT_APPROVED: def("account", "לא ניתן לאשר הזמנה ללקוח שאינו מאושר או שנחסם."),
-  SELECT_CUSTOMER: def("account", "יש לבחור לקוח קיים (חיפוש לפי אימייל או שם)."),
 
   // ───────────── זמינות ושעות פעילות ─────────────
   INVALID_DATETIME: def("availability", "התאריך או השעה אינם תקינים. יש לבחור מחדש."),

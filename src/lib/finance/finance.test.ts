@@ -56,6 +56,7 @@ describe(
 
     async function wipe() {
       await prisma.debtSettlement.deleteMany({});
+      await prisma.payment.updateMany({ data: { debtId: null } });
       await prisma.debt.deleteMany({});
       await prisma.refundReview.deleteMany({});
       await prisma.packageCancellationRequest.deleteMany({});
@@ -433,15 +434,15 @@ describe(
         adminId: ids.admin,
         amountAgorot: 7500,
         reference: "REC-1001",
-        confirmedExternalPayment: true,
+        confirmedExternalPayment: true, method: "CASH",
         clientKey: key(),
       };
       await rejects(
-        debts.settleDebtExternal({ ...base, reference: "" }),
+        debts.settleDebtExternal({ ...base, method: "BANK_TRANSFER", reference: "" }),
         "INVALID",
       );
       await rejects(
-        debts.settleDebtExternal({ ...base, confirmedExternalPayment: false }),
+        debts.settleDebtExternal({ ...base, confirmedExternalPayment: false, method: "CASH" }),
         "INVALID",
       );
       await rejects(
@@ -507,7 +508,7 @@ describe(
         adminId: ids.admin,
         amountAgorot: 2000,
         reference: "TRF-77",
-        confirmedExternalPayment: true,
+        confirmedExternalPayment: true, method: "CASH",
         clientKey: key(),
       });
       let d = (await debts.getDebt(debtId))!;
@@ -519,7 +520,7 @@ describe(
           adminId: ids.admin,
           amountAgorot: 5501,
           reference: "TRF-78",
-          confirmedExternalPayment: true,
+          confirmedExternalPayment: true, method: "CASH",
           clientKey: key(),
         }),
         "INVALID",
@@ -540,7 +541,7 @@ describe(
           adminId: ids.admin,
           amountAgorot: -5,
           reference: "TRF-79",
-          confirmedExternalPayment: true,
+          confirmedExternalPayment: true, method: "CASH",
           clientKey: key(),
         }),
         "INVALID",
@@ -592,7 +593,7 @@ describe(
           adminId: ids.admin,
           amountAgorot: 100,
           reference: "REC-5",
-          confirmedExternalPayment: true,
+          confirmedExternalPayment: true, method: "CASH",
           clientKey: key(),
         }),
         "CONFLICT",
@@ -622,7 +623,7 @@ describe(
             adminId: ids.admin,
             amountAgorot: 2000,
             reference: "PAR-1",
-            confirmedExternalPayment: true,
+            confirmedExternalPayment: true, method: "CASH",
             clientKey: key(),
           }),
         ),

@@ -447,7 +447,7 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
         amount: agorotToShekels(input.amountAgorot),
         currency: input.currency,
         description: input.description,
-        purpose: input.metadata?.packageHours ? "PACKAGE" : input.metadata?.appointmentId ? "BOOKING" : input.metadata?.shiftId ? "SHIFT" : "OTHER",
+        purpose: input.metadata?.debtPurpose ? input.metadata.debtPurpose : input.metadata?.packageHours ? "PACKAGE" : input.metadata?.appointmentId ? "BOOKING" : input.metadata?.shiftId ? "SHIFT" : "OTHER",
         fullName: customer.fullName,
         phone: customer.phone,
         email: customer.email,
@@ -457,7 +457,7 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
       };
       // כרטיסיות וססיות בלבד: מספר התשלומים המרבי שהלקוח רשאי לפרוס ב-Grow (עסקה אחת, עד N תשלומים; 1 = בלי פריסה), לפי
       // maxPaymentsForAmount על הסכום הסופי. הזמנות חדר אינן שולחות את השדה, וגוף הבקשה שלהן נשאר זהה בייט-לבייט (ראו make/README)
-      if (input.metadata?.shiftId || input.metadata?.packageHours) {
+      if (input.metadata?.shiftId || input.metadata?.packageHours || input.metadata?.debtPurpose === "PACKAGE") {
         const n = Number(input.metadata.maxPayments);
         if (Number.isInteger(n) && n >= 1 && n <= 12) payload.maxPayments = String(n);
       }
@@ -528,6 +528,8 @@ export class MakeGrowPaymentProvider implements PaymentProvider {
     if (base && input.metadata?.packageHours) return `${base}${packageReturnPath(input.metadata.paymentId)}`;
     // רכישת ססיה: דף חזרה ייעודי שמחזיר לעמוד הססיות (באותה לשונית או בתוך חלונית התשלום)
     if (base && input.metadata?.shiftId) return `${base}${shiftReturnPath(input.metadata.paymentId)}`;
+    // תשלום חוב: הלקוח חוזר לדף הבית. החוב מתעדכן מאימות השרת (התראה / בדיקה תקופתית), לא מהחזרה
+    if (base && input.metadata?.debtId) return `${base}/`;
     return input.returnUrl;
   }
 

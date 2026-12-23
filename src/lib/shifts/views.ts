@@ -1,3 +1,4 @@
+import { debtRemaining } from "@/lib/payments/debts";
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
@@ -114,6 +115,10 @@ export interface ShiftView {
   openRequest: ShiftRequestView | null;
   /** נרכשה באתר בעסקה אחת (עד 3 תשלומים בכרטיס אשראי אצל Grow): false = ססיה מהסדר התשלומים הקודם */
   onlinePurchase: boolean;
+  /** אמצעי התשלום הידני (מזומן/העברה), אם לא שולמה באשראי */
+  manualMethod: string | null;
+  /** ססיה בתשלום דחוי: החוב שנרשם עליה */
+  debt: { id: string; status: string; remainingAgorot: number } | null;
   /** ססיה ממתינה לתשלום מקוון: עד מתי המפגשים שמורים */
   holdExpiresAt: string | null;
   /** מודל הססיה. SESSIONS_12 = המודל המאושר (12 מפגשים, 3 קבוצות תשלום) */
@@ -122,7 +127,10 @@ export interface ShiftView {
   sessions: Sessions12View | null;
 }
 
-type ShiftWithAll = Prisma.ShiftGetPayload<{ include: { room: true; occurrences: true; charges: true; requests: true } }>;
+type ShiftWithAll = Prisma.ShiftGetPayload<{ include: { room: true; occurrences: true; charges: true; requests: true } }> & {
+  purchasePayment?: { manualMethod: string | null } | null;
+  debt?: Parameters<typeof debtRemaining>[0] & { id: string; status: string } | null;
+};
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -196,13 +204,15 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
     requests,
     openRequest: requests.find((r) => r.status === "PENDING") ?? null,
     onlinePurchase: !!shift.purchasePaymentId,
+    manualMethod: shift.purchasePayment?.manualMethod ?? null,
+    debt: shift.debt ? { id: shift.debt.id, status: shift.debt.status, remainingAgorot: debtRemaining(shift.debt) } : null,
     holdExpiresAt: iso(shift.holdExpiresAt),
     sessionModel: shift.sessionModel,
     sessions: shift.sessionModel === "SESSIONS_12" ? sessions12ViewOf(shift, shift.occurrences, shift.charges, now) : null,
   };
 }
 
-const include = { room: true, occurrences: true, charges: true, requests: true } satisfies Prisma.ShiftInclude;
+const include = { room: true, occurrences: true, charges: true, requests: true, purchasePayment: { select: { manualMethod: true } }, debt: true } satisfies Prisma.ShiftInclude;
 
 export interface MyShiftsView {
   serverNow: string;
@@ -242,8 +252,12 @@ export interface AdminShiftRow {
   unknownCharges: number;
   makeupOwed: number;
   hasOpenRequest: boolean;
-  /** true = רכישה בעסקה אחת באתר; false = הסדר התשלומים הקודם */
+  /** true = רכישה בעסקה אחת (באשראי או ידנית); false = הסדר התשלומים הקודם או תשלום דחוי */
   onlinePurchase: boolean;
+  /** אמצעי התשלום הידני של העסקה, אם לא שולמה באשראי */
+  manualMethod: string | null;
+  /** ססיה בתשלום דחוי: החוב שנרשם עליה */
+  debt: { id: string; status: string; remainingAgorot: number } | null;
 }
 
 export interface AdminShiftFilters {
@@ -268,7 +282,7 @@ export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: Prism
     orderBy: [{ createdAt: "desc" }],
     // כל הססיות, כולל היסטוריות ומבוטלות (התקרה היא הגנה בלבד)
     take: 2000,
-    include: { user: { select: { id: true, name: true, email: true, phone: true } }, room: true, charges: true, requests: { where: { status: "PENDING" } }, occurrences: { select: { id: true, date: true, startTime: true, endTime: true, status: true, makeupStatus: true, makeupNote: true, makeupCreditId: true } } },
+    include: { user: { select: { id: true, name: true, email: true, phone: true } }, room: true, charges: true, purchasePayment: { select: { manualMethod: true } }, debt: true, requests: { where: { status: "PENDING" } }, occurrences: { select: { id: true, date: true, startTime: true, endTime: true, status: true, makeupStatus: true, makeupNote: true, makeupCreditId: true } } },
   });
   const credits = await loadMakeupCredits(db, rows);
   return rows.map((s) => ({
@@ -282,9 +296,11 @@ export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: Prism
     status: s.status,
     suspensionReason: s.suspensionReason,
     onlinePurchase: s.purchasePaymentId !== null,
+    manualMethod: s.purchasePayment?.manualMethod ?? null,
+    debt: s.debt ? { id: s.debt.id, status: s.debt.status, remainingAgorot: debtRemaining(s.debt) } : null,
     scheduled: s.occurrences.filter((o) => o.status === "SCHEDULED").length,
     // יתרה פתוחה מהסדר התשלומים הקודם בלבד (מועדה הגיע ולא שולמה). ססיה בעסקת Grow אחת אינה יוצרת חוב
-    unpaidCharges: s.purchasePaymentId ? 0 : s.charges.filter((c) => (c.status === "FAILED" || c.status === "PENDING") && (c.dueDate === null || c.dueDate <= jerusalemTodayIso(now))).length,
+    unpaidCharges: s.purchasePaymentId || s.debt ? 0 : s.charges.filter((c) => (c.status === "FAILED" || c.status === "PENDING") && (c.dueDate === null || c.dueDate <= jerusalemTodayIso(now))).length,
     // שעות חלופיות עם יתרה פתוחה (או שטרם ניתן להן זיכוי)
     makeupOwed: s.occurrences.filter((o) => o.makeupStatus !== null).map((o) => makeupViewOf(o, credits, now)).filter((m) => m.state === "OPEN" || m.state === "PENDING_GRANT").length,
     unknownCharges: s.charges.filter((c) => c.status === "UNKNOWN").length,

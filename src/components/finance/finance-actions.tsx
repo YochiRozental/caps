@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge } from "@/components/shifts/bits";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
-import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
+import { PaymentLink } from "@/components/shifts/payment-link";
+import { ManualOrderDialog } from "@/components/admin/manual-order-dialog";
 import { DEBT_STATUS, Money, PURPOSE_LABEL, REFUND_STATE, fmtDate, fmtDateTime, toAgorot, useIntentKey } from "@/components/finance/bits";
 
 const APPOINTMENT_STATUS: Record<string, string> = { CONFIRMED: "מאושרת", CANCELLED: "מבוטלת", PENDING_PAYMENT: "ממתינה לתשלום" };
@@ -32,7 +33,12 @@ export interface DebtView {
   reviewNote: string | null;
   createdAt: string;
   resolvedAt: string | null;
-  source: { kind: "BOOKING"; appointmentId: string; roomName: string; startTime: string; endTime: string; appointmentStatus: string } | { kind: "MANUAL" };
+  source:
+    | { kind: "BOOKING"; appointmentId: string; roomName: string; startTime: string; endTime: string; appointmentStatus: string }
+    | { kind: "PACKAGE"; packageId: string; hours: number; workshop: boolean }
+    | { kind: "SHIFT"; shiftId: string; roomName: string; startDate: string; endDate: string }
+    | { kind: "MANUAL" };
+  pendingCardPaymentId?: string | null;
   settlements: { id: string; kind: string; amountAgorot: number; method: string | null; reference: string | null; reason: string | null; paymentId: string | null; createdAt: string }[];
 }
 
@@ -73,7 +79,7 @@ export function DebtsTab({ version, onChanged, tell }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SectionTitle hint="חוב פתוח אינו חוסם הזמנות. רק חסימה מפורשת של לקוח חוסמת">חובות</SectionTitle>
         <button type="button" className="btn btn-primary btn-sm" onClick={() => setBooking(true)}>
-          אישור הזמנה עם חוב
+          הזמנה חדשה
         </button>
       </div>
       <div className="card p-4 grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
@@ -131,8 +137,32 @@ export function DebtsTab({ version, onChanged, tell }: Props) {
         </div>
       )}
       {open && <DebtDialog debt={open} onClose={() => setOpen(null)} onDone={(t) => { setOpen(null); tell("success", t); onChanged(); }} onError={(t) => tell("error", t)} />}
-      {booking && <DebtBookingDialog onClose={() => setBooking(false)} onDone={(t) => { setBooking(false); tell("success", t); onChanged(); }} />}
+      {booking && <ManualOrderDialog kind="BOOKING" onClose={() => { setBooking(false); onChanged(); }} onDone={(t) => { setBooking(false); tell("success", t); onChanged(); }} onChanged={onChanged} />}
     </section>
+  );
+}
+
+const SETTLE_METHOD: Record<string, string> = { CASH: "מזומן", BANK_TRANSFER: "העברה בנקאית", CARD: "אשראי", EXTERNAL: "חיצוני", SAVED_CARD: "כרטיס שמור" };
+
+function debtSourceText(source: DebtView["source"]): string {
+  if (source.kind === "BOOKING") return `הזמנה (${source.roomName}, ${fmtDateTime(source.startTime)}, ${APPOINTMENT_STATUS[source.appointmentStatus] ?? source.appointmentStatus})`;
+  if (source.kind === "PACKAGE") return `${source.workshop ? "כרטיסיית סדנאות" : "כרטיסיית"} ${source.hours} שעות`;
+  if (source.kind === "SHIFT") return `ססיה (${source.roomName}, ${source.startDate} – ${source.endDate})`;
+  return "ידני";
+}
+
+/** אותו חלון חוב, מתוך רשימה שמחזיקה רק את מזהה החוב (כרטיסיות, ססיות) */
+export function DebtByIdDialog({ debtId, onClose, onDone, onError }: { debtId: string; onClose: () => void; onDone: (t: string) => void; onError: (t: string) => void }) {
+  const [debt, setDebt] = useState<DebtView | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    api<DebtView>(`/api/admin/finance/debts/${debtId}`).then((r) => (r.ok ? setDebt(r.data as DebtView) : setFailed(r.data.error ?? "לא ניתן לטעון את החוב")));
+  }, [debtId]);
+  if (debt) return <DebtDialog debt={debt} onClose={onClose} onDone={onDone} onError={onError} />;
+  return (
+    <Dialog title="פרטי חוב" labelId="debt-loading" onClose={onClose}>
+      {failed ? <Alert tone="error">{failed}</Alert> : <Loading />}
+    </Dialog>
   );
 }
 
@@ -142,10 +172,32 @@ export function DebtDialog({ debt, onClose, onDone, onError }: { debt: DebtView;
   const [reference, setReference] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
+  const [method, setMethod] = useState<"card" | "CASH" | "BANK_TRANSFER">("CASH");
+  const [link, setLink] = useState<string | null>(null);
+  const [pendingCard, setPendingCard] = useState(!!debt.pendingCardPaymentId);
+  const [cardStatus, setCardStatus] = useState<string | null>(null);
   const key = useIntentKey();
   const { busy, run } = useSingleFlight();
   const open = debt.status === "OPEN";
   const inReview = debt.status === "IN_REVIEW";
+
+  async function cardAction(action: "start" | "verify" | "cancel") {
+    await run(async () => {
+      setCardStatus(null);
+      const r = await api<{ checkoutUrl?: string; outcome?: string; cancelled?: boolean }>(`/api/admin/finance/debts/${debt.id}/card`, { body: { action } });
+      if (!r.ok) return onError(r.data.error ?? "הפעולה נכשלה");
+      const data = r.data as { checkoutUrl?: string; outcome?: string; cancelled?: boolean };
+      if (action === "start") {
+        setLink(data.checkoutUrl ?? null);
+        setPendingCard(true);
+      } else if (data.outcome === "DEBT_SETTLED" || data.outcome === "ALREADY_SETTLED") onDone("התשלום אומת והחוב עודכן");
+      else if (data.cancelled) {
+        setPendingCard(false);
+        setLink(null);
+        setCardStatus("הקישור בוטל");
+      } else setCardStatus("התשלום טרם אושר על ידי הסליקה");
+    });
+  }
 
   async function submit() {
     await run(async () => {
@@ -154,7 +206,7 @@ export function DebtDialog({ debt, onClose, onDone, onError }: { debt: DebtView;
       const url = `/api/admin/finance/debts/${debt.id}/${mode}`;
       const body =
         mode === "settle"
-          ? { amountAgorot: agorot, reference, confirmedExternalPayment: confirm, note: reason || undefined, clientKey: key.get() }
+          ? { amountAgorot: agorot, method, reference, confirmedExternalPayment: confirm, note: reason || undefined, clientKey: key.get() }
           : mode === "waive"
             ? { amountAgorot: agorot, reason, clientKey: key.get() }
             : { inReview: open, note: reason };
@@ -177,7 +229,7 @@ export function DebtDialog({ debt, onClose, onDone, onError }: { debt: DebtView;
           סכום חוב: <Money agorot={debt.amountAgorot} /> · שולם בפועל: <Money agorot={debt.paidAgorot} /> · נמחל: <Money agorot={debt.waivedAgorot} /> · <strong>יתרה: <Money agorot={debt.remainingAgorot} /></strong>
         </p>
         <p className="text-stone-500">
-          מקור: {debt.source.kind === "BOOKING" ? `הזמנה (${debt.source.roomName}, ${fmtDateTime(debt.source.startTime)}, ${APPOINTMENT_STATUS[debt.source.appointmentStatus] ?? debt.source.appointmentStatus})` : "ידני"} · נוצר {fmtDate(debt.createdAt)}
+          מקור: {debtSourceText(debt.source)} · נוצר {fmtDate(debt.createdAt)}
           {debt.reason ? ` · ${debt.reason}` : ""}
         </p>
         {debt.reviewNote && <Alert tone="error">בבירור: {debt.reviewNote}</Alert>}
@@ -190,7 +242,7 @@ export function DebtDialog({ debt, onClose, onDone, onError }: { debt: DebtView;
               {debt.settlements.map((s) => (
                 <li key={s.id} className="py-1.5 flex flex-wrap justify-between gap-2">
                   <span>
-                    {s.kind === "PAYMENT" ? `תשלום (${s.method === "EXTERNAL" ? "חיצוני" : s.method}) אסמכתה: ${s.reference ?? "—"}` : `ויתור: ${s.reason ?? ""}`}
+                    {s.kind === "PAYMENT" ? `תשלום (${SETTLE_METHOD[s.method ?? ""] ?? s.method}) אסמכתה: ${s.reference ?? "—"}` : `ויתור: ${s.reason ?? ""}`}
                     <span className="text-xs text-stone-400 mr-2">{fmtDateTime(s.createdAt)}</span>
                   </span>
                   <Money agorot={s.amountAgorot} />
@@ -202,7 +254,7 @@ export function DebtDialog({ debt, onClose, onDone, onError }: { debt: DebtView;
 
         {!mode && (open || inReview) && (
           <div className="flex flex-wrap gap-2 border-t border-cream-200 pt-3">
-            {open && <button type="button" className="btn btn-primary btn-sm" onClick={() => setMode("settle")}>רישום תשלום חיצוני (הסדרה)</button>}
+            {open && <button type="button" className="btn btn-primary btn-sm" onClick={() => setMode("settle")}>הסדרת תשלום</button>}
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMode("waive")}>ויתור</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMode("review")}>{open ? "העברה לבירור" : "החזרה לפתוח"}</button>
           </div>
@@ -210,181 +262,60 @@ export function DebtDialog({ debt, onClose, onDone, onError }: { debt: DebtView;
 
         {mode && (
           <div className="space-y-2 border-t border-cream-200 pt-3">
-            {mode !== "review" && (
+            {mode === "settle" && (
+              <div>
+                <label className="field-label" htmlFor="dd-method">אמצעי התשלום בפועל</label>
+                <select id="dd-method" className="field" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
+                  <option value="CASH">מזומן</option>
+                  <option value="BANK_TRANSFER">העברה בנקאית</option>
+                  <option value="card">אשראי (Grow)</option>
+                </select>
+              </div>
+            )}
+            {mode === "settle" && method === "card" && (
+              <div className="space-y-2" data-testid="debt-card">
+                <p className="text-stone-600">תשלום מלא של היתרה ({shekel(debt.remainingAgorot)}) בדף התשלום של Grow. החוב ייסגר רק אחרי אישור תקין מהסליקה.</p>
+                {link && <PaymentLink url={link} />}
+                <div className="flex flex-wrap gap-2">
+                  {!link && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => cardAction("start")}>{pendingCard ? "הצגת קישור התשלום" : "יצירת קישור תשלום"}</button>}
+                  {pendingCard && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => cardAction("verify")}>בדיקת סטטוס</button>}
+                  {pendingCard && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => cardAction("cancel")}>ביטול הקישור</button>}
+                </div>
+                {cardStatus && <p role="status" className="text-stone-600">{cardStatus}</p>}
+              </div>
+            )}
+            {mode !== "review" && !(mode === "settle" && method === "card") && (
               <div>
                 <label className="field-label" htmlFor="dd-amount">סכום בשקלים (ריק = כל היתרה: {shekel(debt.remainingAgorot)})</label>
                 <input id="dd-amount" className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </div>
             )}
-            {mode === "settle" && (
+            {mode === "settle" && method !== "card" && (
               <>
                 <div>
-                  <label className="field-label" htmlFor="dd-ref">אסמכתה (מספר קבלה / העברה)</label>
+                  <label className="field-label" htmlFor="dd-ref">אסמכתה (מספר קבלה / העברה) {method === "BANK_TRANSFER" ? "(חובה)" : "(רשות)"}</label>
                   <input id="dd-ref" className="field" value={reference} onChange={(e) => setReference(e.target.value)} />
                 </div>
                 <label className="flex items-start gap-2">
                   <input type="checkbox" className="mt-1" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-                  <span>אני מאשר/ת במפורש שהתשלום התקבל בפועל מחוץ למערכת (המערכת לא מחייבת את הכרטיס השמור של הלקוח)</span>
+                  <span>אני מאשר/ת במפורש שהתשלום התקבל בפועל</span>
                 </label>
               </>
             )}
+            {!(mode === "settle" && method === "card") && (
             <div>
               <label className="field-label" htmlFor="dd-reason">{mode === "settle" ? "הערה (לא חובה)" : "סיבה (חובה)"}</label>
               <textarea id="dd-reason" className="field" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
             </div>
+            )}
             <div className="flex gap-2 justify-end">
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setMode(null)}>ביטול</button>
-              <button type="button" className="btn btn-primary btn-sm" disabled={busy || (mode === "settle" && (!confirm || reference.trim().length < 3)) || (mode !== "settle" && reason.trim().length < 3)} onClick={submit}>
+              {!(mode === "settle" && method === "card") && (
+              <button type="button" className="btn btn-primary btn-sm" disabled={busy || (mode === "settle" && (!confirm || (method === "BANK_TRANSFER" && reference.trim().length < 3))) || (mode !== "settle" && reason.trim().length < 3)} onClick={submit}>
                 {busy ? "שומר..." : "אישור הפעולה"}
               </button>
+              )}
             </div>
-          </div>
-        )}
-        <div className="flex justify-end">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>סגירה</button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-// ───────────────────────────── אישור הזמנה עם חוב ─────────────────────────────
-
-interface Quote {
-  customer: { id: string; name: string };
-  room: string;
-  startTime: string;
-  endTime: string;
-  bookingAmountAgorot: number;
-  debtAgorot: number;
-  available: boolean;
-  unavailableReason: string | null;
-  inPast: boolean;
-}
-
-export function DebtBookingDialog({ onClose, onDone, presetUser }: { onClose: () => void; onDone: (t: string) => void; presetUser?: { id: string; name: string } }) {
-  const [search, setSearch] = useState("");
-  const [people, setPeople] = useState<{ id: string; name: string; email: string | null; phone: string | null }[]>([]);
-  const [user, setUser] = useState<{ id: string; name: string } | null>(presetUser ?? null);
-  const [roomKey, setRoomKey] = useState<string>("ROOM1");
-  const [date, setDate] = useState("");
-  const [start, setStart] = useState("10:00");
-  const [duration, setDuration] = useState(60);
-  const [reason, setReason] = useState("");
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { busy, run } = useSingleFlight();
-
-  useEffect(() => {
-    if (search.trim().length < 2) return;
-    const t = setTimeout(async () => {
-      const r = await api<{ customers: typeof people }>(`/api/admin/finance/customers?q=${encodeURIComponent(search)}`);
-      if (r.ok) setPeople((r.data as { customers: typeof people }).customers);
-    }, 200);
-    return () => clearTimeout(t);
-  }, [search]);
-
-  const input = user ? { userId: user.id, roomKey, date, start, durationMinutes: duration } : null;
-
-  async function doQuote() {
-    await run(async () => {
-      setError(null);
-      setConfirm(false);
-      const r = await api<Quote>("/api/admin/finance/bookings/quote", { body: input });
-      if (r.ok) setQuote(r.data as Quote);
-      else {
-        setQuote(null);
-        setError(r.data.error ?? "לא ניתן לחשב");
-      }
-    });
-  }
-
-  async function doApprove() {
-    await run(async () => {
-      setError(null);
-      const r = await api<{ debtAgorot: number }>("/api/admin/finance/bookings", { body: { ...input, reason: reason || undefined, confirm: true, expectedDebtAgorot: quote!.debtAgorot } });
-      if (r.ok) onDone(`ההזמנה אושרה ונוצר חוב בסך ${shekel((r.data as { debtAgorot: number }).debtAgorot)}`);
-      else setError(r.data.error ?? "האישור נכשל");
-    });
-  }
-
-  const reset = () => {
-    setQuote(null);
-    setConfirm(false);
-  };
-
-  return (
-    <Dialog title="אישור הזמנה ללא תשלום מראש (עם חוב)" labelId="debt-booking" onClose={onClose}>
-      <div className="space-y-3 text-sm" data-testid="debt-booking">
-        {!user ? (
-          <div>
-            <label className="field-label" htmlFor="db-search">לקוח</label>
-            <input id="db-search" className="field" placeholder="שם, אימייל או טלפון" value={search} onChange={(e) => setSearch(e.target.value)} />
-            <ul className="mt-2 divide-y divide-cream-100">
-              {people.map((p) => (
-                <li key={p.id}>
-                  <button type="button" className="w-full text-start py-1.5 hover:bg-cream-50" onClick={() => setUser({ id: p.id, name: p.name })}>
-                    {p.name} <span className="text-xs text-stone-500">{p.email ?? p.phone}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p>
-            לקוח: <strong>{user.name}</strong>{" "}
-            {!presetUser && <button type="button" className="text-brand-700 underline" onClick={() => { setUser(null); reset(); }}>החלפה</button>}
-          </p>
-        )}
-        {user && (
-          <>
-            <div className="grid sm:grid-cols-2 gap-3" onChange={reset}>
-              <div>
-                <label className="field-label" htmlFor="db-room">חדר</label>
-                <select id="db-room" className="field" value={roomKey} onChange={(e) => setRoomKey(e.target.value)}>
-                  {ROOM_KEYS.map((k) => <option key={k} value={k}>{ROOM_LABELS[k]}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="field-label" htmlFor="db-date">תאריך</label>
-                <input id="db-date" type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} />
-              </div>
-              <div>
-                <label className="field-label" htmlFor="db-start">שעת התחלה</label>
-                <input id="db-start" type="time" step={900} className="field" value={start} onChange={(e) => setStart(e.target.value)} />
-              </div>
-              <div>
-                <label className="field-label" htmlFor="db-dur">משך (דקות)</label>
-                <input id="db-dur" type="number" min={15} step={15} className="field" value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
-              </div>
-            </div>
-            <div>
-              <label className="field-label" htmlFor="db-reason">סיבה / הערה</label>
-              <input id="db-reason" className="field" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
-            </div>
-            <button type="button" className="btn btn-secondary" disabled={busy || !date} onClick={doQuote}>הצגת סכומים</button>
-          </>
-        )}
-        {error && <Alert tone="error">{error}</Alert>}
-        {quote && (
-          <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 p-4 space-y-2" data-testid="debt-quote">
-            <p>
-              {quote.room} · {fmtDateTime(quote.startTime)}–{new Date(quote.endTime).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" })}
-            </p>
-            <p>סכום ההזמנה: <Money agorot={quote.bookingAmountAgorot} strong /></p>
-            <p>חוב שייווצר: <Money agorot={quote.debtAgorot} strong /> (הלקוח לא משלם עכשיו; אין שימוש ביתרות)</p>
-            {!quote.available && <Alert tone="error">{quote.unavailableReason ?? "החדר אינו זמין"}. לא ניתן לאשר.</Alert>}
-            {quote.inPast && <Alert tone="error">הזמן כבר עבר.</Alert>}
-            {quote.available && !quote.inPast && (
-              <>
-                <label className="flex items-start gap-2">
-                  <input type="checkbox" className="mt-1" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-                  <span>אני מאשר/ת ליצור הזמנה מאושרת ללקוח ללא תשלום, ולרשום חוב פתוח בסכום {shekel(quote.debtAgorot)}</span>
-                </label>
-                <button type="button" className="btn btn-primary" disabled={busy || !confirm} onClick={doApprove}>אישור ההזמנה ויצירת החוב</button>
-              </>
-            )}
           </div>
         )}
         <div className="flex justify-end">
@@ -568,7 +499,7 @@ export function RefundDialog({ paymentId, maxAgorot, onClose, onDone, onError }:
       if (r.ok || r.status === 202) {
         key.renew();
         const s = (r.data as { status?: string }).status;
-        onDone(s === "SUCCEEDED" ? "ההחזר בוצע" : s === "UNKNOWN" ? "ההחזר נשלח אך מצבו לא ידוע. הוא בתור הבירור" : "ההחזר לא הושלם");
+        onDone(s === "SUCCEEDED" ? "ההחזר בוצע" : s === "PENDING_MANUAL" ? "ההחזר נרשם. יש להחזיר את הכסף ידנית ולתעד בתור ההחזרים" : s === "UNKNOWN" ? "ההחזר נשלח אך מצבו לא ידוע. הוא בתור הבירור" : "ההחזר לא הושלם");
       } else onError(r.data.error ?? "ההחזר נכשל");
     });
   }
@@ -682,7 +613,7 @@ export function PackageDecisionDialog({ row, onClose, onDone, onError }: { row: 
       const r = await api<{ refundStatus: string | null; forfeitedMinutes: number | null }>(`/api/admin/finance/package-requests/${row.id}`, { body: { decision, reason, refundAgorot: agorot || undefined } });
       if (r.ok || r.status === 202) {
         const d = r.data as { refundStatus: string | null; forfeitedMinutes: number | null };
-        onDone(decision === "REJECT" ? "הבקשה נדחתה; החבילה נשארת פעילה" : `הבקשה אושרה. אופסו ${d.forfeitedMinutes ?? 0} דקות${d.refundStatus ? ` · החזר: ${d.refundStatus === "SUCCEEDED" ? "בוצע" : d.refundStatus === "UNKNOWN" ? "מצב לא ידוע (בתור הבירור)" : "נכשל"}` : ""}`);
+        onDone(decision === "REJECT" ? "הבקשה נדחתה; החבילה נשארת פעילה" : `הבקשה אושרה. אופסו ${d.forfeitedMinutes ?? 0} דקות${d.refundStatus ? ` · החזר: ${d.refundStatus === "SUCCEEDED" ? "בוצע" : d.refundStatus === "UNKNOWN" ? "מצב לא ידוע (בתור הבירור)" : d.refundStatus === "PENDING_MANUAL" ? "ממתין להחזר ידני" : "נכשל"}` : ""}`);
       } else onError(r.data.error ?? "הפעולה נכשלה");
     });
   }
