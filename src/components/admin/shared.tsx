@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { activeFilters, type Filter } from "@/lib/table-filters";
 
 /** הלקוח שמסך הניהול מוגבל אליו (כרטיס לקוח). ללא לקוח = המסך המרכזי */
@@ -23,49 +22,5 @@ export function QuickViews({ views, filters, onSelect }: { views: { label: strin
         );
       })}
     </div>
-  );
-}
-
-type Person = { id: string; name: string; email: string | null; phone: string | null; status: string };
-
-/** בחירת לקוח בתוך חלון היצירה הידנית. רק לקוחות מאושרים ניתנים לבחירה (השרת אוכף זאת בכל פעולה) */
-export function CustomerPicker({ onPick }: { onPick: (c: CustomerRef) => void }) {
-  const [q, setQ] = useState("");
-  const [people, setPeople] = useState<Person[] | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const t = setTimeout(async () => {
-      if (q.trim().length < 2) return setPeople(null);
-      const res = await fetch(`/api/admin/users?search=${encodeURIComponent(q.trim())}`);
-      const data = await res.json().catch(() => null);
-      if (!cancelled) setPeople(Array.isArray(data) ? data : []);
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [q]);
-
-  return (
-      <div className="space-y-3 text-sm">
-        <div>
-          <label className="field-label" htmlFor="pick-q">חיפוש לקוח (שם, אימייל או טלפון)</label>
-          <input autoFocus id="pick-q" className="field" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        {people && people.length === 0 && <p className="text-stone-500" role="status">לא נמצאו לקוחות.</p>}
-        {people && people.length > 0 && (
-          <ul className="card divide-y divide-cream-100 max-h-60 overflow-y-auto">
-            {people.map((p) => (
-              <li key={p.id}>
-                <button type="button" className="w-full text-right p-2.5 hover:bg-brand-50 disabled:opacity-50 disabled:cursor-not-allowed" disabled={p.status !== "APPROVED"} onClick={() => onPick({ id: p.id, name: p.name, status: p.status })}>
-                  <span className="font-semibold">{p.name}</span>
-                  <span className="text-stone-500"> · {p.email ?? p.phone ?? "—"}</span>
-                  {p.status !== "APPROVED" && <span className="text-stone-500"> · לא מאושר</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
   );
 }

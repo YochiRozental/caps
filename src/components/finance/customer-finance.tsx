@@ -265,7 +265,7 @@ export function CustomerFinance({ id }: { id: string }) {
       {refund && <RefundDialog paymentId={refund.paymentId} maxAgorot={refund.max} onClose={() => setRefund(null)} onDone={(t) => { setRefund(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
       {booking && <ManualOrderDialog kind="BOOKING" customer={{ id: card.user.id, name: card.user.name, status: card.user.status }} onClose={() => { setBooking(false); done(""); }} onDone={(t) => { setBooking(false); done(t); }} />}
       {bookingAction && <BookingPolicyDialog appt={bookingAction.appt} action={bookingAction.action} onClose={() => setBookingAction(null)} onDone={(t) => { setBookingAction(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
-      {pkgOpen && <PackagePolicyDialog pkg={pkgOpen} onClose={() => setPkgOpen(null)} onDone={(t) => { setPkgOpen(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
+      {pkgOpen && <PackagePolicyDialog pkg={pkgOpen} ownerId={card.user.id} onClose={() => setPkgOpen(null)} onDone={(t) => { setPkgOpen(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
       {manualBuy && <ManualOrderDialog kind="PACKAGE" customer={{ id: card.user.id, name: card.user.name, status: card.user.status }} onClose={() => { setManualBuy(false); done(""); }} onDone={(t) => { setManualBuy(false); done(t); }} />}
       {blockDlg && <BlockDialog blocked={card.blocked} userId={card.user.id} onClose={() => setBlockDlg(false)} onDone={(t) => { setBlockDlg(false); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
     </div>
