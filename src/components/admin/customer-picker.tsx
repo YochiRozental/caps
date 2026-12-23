@@ -24,7 +24,7 @@ export function CustomerPicker({ scope = "ORDER", label = "לקוח", selected, 
     let cancelled = false;
     // הקלדה: השהיה קצרה בין תווים. פתיחה ומחיקה (טקסט ריק): מיד
     const t = setTimeout(async () => {
-      const res = await api<{ customers: Person[] }>(`/api/admin/customers?scope=${scope}&q=${encodeURIComponent(q.trim())}`);
+      const res = await api<{ customers: Person[] }>("/api/admin/customers", { body: { scope, q: q.trim() } });
       if (cancelled) return;
       setResult(res.ok ? { q, people: (res.data as { customers: Person[] }).customers } : { q, people: [], error: res.data.error ?? "לא ניתן לטעון את רשימת הלקוחות" });
       setActive(0);
