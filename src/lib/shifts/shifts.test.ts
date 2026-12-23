@@ -503,6 +503,18 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal((await cron(MARCH_15)).outcome, "ALREADY_RUNNING");
   });
 
+  test("תחזוקה דרך Cron תכוף: פעם אחת ביום; אחרי כישלון ניסיון חוזר רק אחרי שעה", async () => {
+    const due = (now: Date) => bill.runShiftMaintenanceIfDue({ trigger: "cron", now });
+    assert.equal((await due(MARCH_15))?.outcome, "DONE");
+    assert.equal(await due(new Date(MARCH_15.getTime() + 15 * 60_000)), null, "כבר רצה היום");
+    assert.equal((await due(new Date(MARCH_15.getTime() + DAY)))?.outcome, "DONE");
+    assert.equal(await prisma.cronRun.count(), 2);
+    const failedAt = new Date(MARCH_15.getTime() + 2 * DAY);
+    await prisma.cronRun.create({ data: { job: "shift-billing", period: "2027-03", trigger: "cron", status: "FAILED", startedAt: failedAt } });
+    assert.equal(await due(new Date(failedAt.getTime() + 15 * 60_000)), null);
+    assert.equal((await due(new Date(failedAt.getTime() + HOUR + 1000)))?.outcome, "DONE");
+  });
+
   test("תשלום שלא התקבל במועד: התחזוקה אינה מסמנת איחור, אינה מוסיפה תקופת חסד ואינה משעה; הריצה מתועדת", async () => {
     const a = await createOk(ids.a);
     const run = await cron(new Date(APRIL_15.getTime() + 10 * DAY));

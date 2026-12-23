@@ -74,6 +74,22 @@ export async function runShiftMaintenance(params: { trigger: string; now?: Date;
   return { outcome: "DONE", runId: run.id, status, summary };
 }
 
+const RETRY_AFTER_MS = 60 * 60_000;
+
+/**
+ * לקריאה תכופה (ה-Cron של התאוששות התשלומים): מריץ תחזוקה פעם ביום (שעון ירושלים). אחרי ריצה שהצליחה היום אין ריצה
+ * נוספת; אחרי ריצה שנכשלה מנסים שוב רק אחרי שעה. מחזיר null כשאין מה להריץ.
+ */
+export async function runShiftMaintenanceIfDue(params: { trigger: string; now?: Date; db?: PrismaClient }): Promise<MaintenanceResult | null> {
+  const { now = new Date(), db = defaultDb } = params;
+  const last = await db.cronRun.findFirst({ where: { job: SHIFT_MAINTENANCE_JOB }, orderBy: { startedAt: "desc" } });
+  if (last) {
+    if (last.status === "SUCCEEDED" && jerusalemTodayIso(last.startedAt) === jerusalemTodayIso(now)) return null;
+    if (last.status !== "SUCCEEDED" && now.getTime() - last.startedAt.getTime() < RETRY_AFTER_MS) return null;
+  }
+  return runShiftMaintenance(params);
+}
+
 // ───────────────────────────── החזר על מופע ששולם ─────────────────────────────
 
 /**

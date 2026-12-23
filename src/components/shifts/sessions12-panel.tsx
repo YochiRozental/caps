@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PaymentLink } from "@/components/shifts/payment-link";
 import { ToneBadge } from "@/components/shifts/bits";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { CHARGE_STATUS_TEXT, dateLabel } from "@/lib/shifts/labels";
@@ -16,6 +17,7 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell, sho
   const [note, setNote] = useState("");
   const [replacement, setReplacement] = useState<{ occurrenceId: string; roomKey: string; date: string; from: string; to: string } | null>(null);
   const [renewConfirm, setRenewConfirm] = useState(false);
+  const [renewalUrl, setRenewalUrl] = useState<string | null>(null);
   const [renewKey] = useState(() => globalThis.crypto.randomUUID().replace(/-/g, ""));
 
   async function act(url: string, body: unknown, success: string) {
@@ -33,11 +35,9 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell, sho
     await run(async () => {
       const res = await api<{ checkoutUrl?: string }>(`/api/admin/shifts/${shiftId}/renew`, { body: { confirm: true, clientKey: renewKey } });
       if (!res.ok) return tell?.("error", res.data.error ?? "הפעולה נכשלה");
-      if (res.data.checkoutUrl) window.location.assign(res.data.checkoutUrl);
-      else {
-        tell?.("success", "נוצרה תקופה חדשה הממתינה לתשלום");
-        onChanged?.();
-      }
+      setRenewalUrl(res.data.checkoutUrl ?? null);
+      tell?.("success", "נוצרה תקופה חדשה הממתינה לתשלום");
+      onChanged?.();
     });
   }
 
@@ -148,8 +148,9 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell, sho
                 <span>חידוש לתקופה נוספת של 12 מפגשים, מהשבוע שאחרי הסיום, במחיר הנוכחי, בעסקה אחת ב-Grow (באישור הלקוח)</span>
               </label>
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !renewConfirm} onClick={renew}>
-                חידוש ומעבר לתשלום
+                חידוש ויצירת קישור תשלום
               </button>
+              {renewalUrl && <PaymentLink url={renewalUrl} />}
             </div>
           )}
         </div>

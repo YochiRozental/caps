@@ -12,6 +12,7 @@ import { maxStartDate, parseIso, weekdayOf } from "@/lib/shifts/calendar";
 import { windowLabelOf, windowPriceFor, type ShiftWindowDef } from "@/lib/shifts/windows";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
+import { PaymentLink } from "@/components/shifts/payment-link";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import {
   CHARGE_STATUS_TEXT,
@@ -161,12 +162,8 @@ function PendingPurchase({ shiftId, onChanged, tell }: { shiftId: string; onChan
         ממתינה לתשלום בעסקה אחת ב-Grow.
         {link && ` המשבצות שמורות עד ${jerusalemTime(link.holdExpiresAt)}.`}
       </p>
+      {link?.checkoutUrl && <PaymentLink url={link.checkoutUrl} />}
       <div className="flex flex-wrap gap-2">
-        {link?.checkoutUrl && (
-          <a className="btn btn-primary btn-sm" href={link.checkoutUrl}>
-            מעבר לתשלום ב-Grow
-          </a>
-        )}
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act("verify")}>
           בדיקת מצב התשלום
         </button>
@@ -329,16 +326,12 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
           <p>
             הססיה נשמרה וממתינה לתשלום של <strong>{shekel(started.totalAgorot)}</strong> בעסקה אחת. המשבצות שמורות עד {jerusalemTime(started.holdExpiresAt)}, והססיה תופעל רק אחרי אישור התשלום.
           </p>
+          {started.checkoutUrl && <PaymentLink url={started.checkoutUrl} />}
           <p className="text-stone-500">הלקוח יכול לשלם גם מהחשבון שלו, בעמוד הססיות.</p>
           <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               סגירה
             </button>
-            {started.checkoutUrl && (
-              <a className="btn btn-primary" href={started.checkoutUrl}>
-                מעבר לתשלום ב-Grow
-              </a>
-            )}
           </div>
         </div>
       ) : customers.length === 0 ? (
@@ -392,7 +385,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
               חזרה
             </button>
             <button type="button" className="btn btn-primary" disabled={busy || !userId || !windowId || !!dayError} onClick={submit}>
-              {busy ? "יוצר..." : "המשך לתשלום"}
+              {busy ? "יוצר..." : "יצירת קישור תשלום"}
             </button>
           </div>
         </div>
