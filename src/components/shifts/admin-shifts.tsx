@@ -13,6 +13,10 @@ import { windowLabelOf, windowPriceFor, type ShiftWindowDef } from "@/lib/shifts
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
 import { PaymentLink } from "@/components/shifts/payment-link";
+import { SortableTh } from "@/components/table-filter";
+import { nextSort, type Sort } from "@/lib/table-filters";
+import { shiftPaymentState } from "@/lib/admin/payment-state";
+import type { CustomerRef } from "@/components/admin/shared";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import {
   CHARGE_STATUS_TEXT,
@@ -49,7 +53,8 @@ interface Overview {
 
 type Tab = "shifts" | "requests" | "windows" | "maintenance";
 
-export function AdminShifts() {
+/** ניהול משמרות: המסך המרכזי (עם בקשות, משבצות ותחזוקה), ואותה רשימה בדיוק בכרטיס הלקוח (customer) */
+export function AdminShifts({ customer, version: outerVersion = 0, onChanged }: { customer?: CustomerRef; version?: number; onChanged?: () => void }) {
   const [tab, setTab] = useState<Tab>("shifts");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -64,9 +69,12 @@ export function AdminShifts() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת הנתונים מהשרת
     loadOverview();
-  }, [loadOverview, version]);
+  }, [loadOverview, version, outerVersion]);
 
-  const refresh = () => setVersion((v) => v + 1);
+  const refresh = () => {
+    setVersion((v) => v + 1);
+    onChanged?.();
+  };
   const tell = (tone: "success" | "error", text: string) => setNotice({ tone, text });
 
   // חזרה מדף התשלום של Grow (?purchase=<paymentId>): התוצאה מוצגת לפי אימות השרת בלבד
@@ -90,7 +98,7 @@ export function AdminShifts() {
 
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="ניהול משמרות" className="flex gap-1 overflow-x-auto" onKeyDown={(e) => onTablistKeyDown(e, "ashift", tabs.map((x) => x.id), tab, (id) => setTab(id as typeof tab))}>
+      {!customer && <div role="tablist" aria-label="ניהול משמרות" className="flex gap-1 overflow-x-auto" onKeyDown={(e) => onTablistKeyDown(e, "ashift", tabs.map((x) => x.id), tab, (id) => setTab(id as typeof tab))}>
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -102,14 +110,24 @@ export function AdminShifts() {
             {t.label}
           </button>
         ))}
-      </div>
+      </div>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
-      <div {...tabPanelProps("ashift", tab)}>
+      <div {...(customer ? {} : tabPanelProps("ashift", tab))}>
       {!overview ? (
         <Loading />
       ) : (
         <>
-          {tab === "shifts" && <ShiftsTab version={version} onChanged={refresh} tell={tell} eligible={overview.customers} purchaseAvailable={overview.purchaseAvailable} />}
+          {tab === "shifts" && (
+            <ShiftsTab
+              version={version + outerVersion}
+              onChanged={refresh}
+              tell={tell}
+              customer={customer}
+              eligible={customer ? (customer.status === "APPROVED" ? [{ id: customer.id, name: customer.name, email: null, phone: null }] : []) : overview.customers}
+              requests={overview.requests}
+              purchaseAvailable={overview.purchaseAvailable}
+            />
+          )}
           {tab === "requests" && <RequestsTab requests={overview.requests} onChanged={refresh} tell={tell} />}
           {tab === "windows" && <WindowsTab onChanged={refresh} tell={tell} />}
           {tab === "maintenance" && <MaintenanceTab runs={overview.runs} onChanged={refresh} tell={tell} />}
@@ -320,7 +338,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
   }
 
   return (
-    <Dialog title="ססיה חדשה ללקוח" labelId="create-shift" onClose={onClose}>
+    <Dialog title="שיבוץ משמרת ידני" labelId="create-shift" onClose={onClose}>
       {started ? (
         <div className="space-y-3 text-sm" data-testid="created-purchase">
           <p>
@@ -396,7 +414,26 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
 
 // ───────────────────────────── משמרות ─────────────────────────────
 
-function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { version: number; onChanged: () => void; tell: Tell; eligible: Person[]; purchaseAvailable: boolean }) {
+const PERIODS = [
+  { value: "", label: "הכול" },
+  { value: "CURRENT", label: "בתקופה הנוכחית" },
+  { value: "UPCOMING", label: "עתידיות" },
+  { value: "PAST", label: "היסטוריה" },
+];
+
+const SORT_VALUE: Record<string, (r: AdminShiftRow) => string> = {
+  userName: (r) => r.user.name,
+  room: (r) => r.room.name,
+  weekday: (r) => `${r.weekday} ${r.windowId}`,
+  startDate: (r) => r.startDate,
+  status: (r) => SHIFT_STATUS_TEXT[r.status]?.label ?? r.status,
+};
+
+function ShiftsTab({ version, onChanged, tell, customer, eligible, requests, purchaseAvailable }: { version: number; onChanged: () => void; tell: Tell; customer?: CustomerRef; eligible: Person[]; requests: PendingRequest[]; purchaseAvailable: boolean }) {
+  const [period, setPeriod] = useState("");
+  const [sort, setSort] = useState<Sort | null>(null);
+  const sortState = { sort, toggleSort: (key: string) => setSort((cur) => nextSort(cur, key)) };
+  const customerId = customer?.id;
   const [creating, setCreating] = useState(false);
   const searchParams = useSearchParams();
   const [q, setQ] = useState("");
@@ -413,6 +450,7 @@ function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { 
     if (status) params.set("status", status);
     if (roomKey) params.set("roomKey", roomKey);
     if (weekday) params.set("weekday", weekday);
+    if (customerId) params.set("userId", customerId);
     const t = setTimeout(async () => {
       const res = await api<{ shifts: AdminShiftRow[] }>(`/api/admin/shifts?${params}`);
       if (!cancelled && res.ok) setRows((res.data as { shifts: AdminShiftRow[] }).shifts);
@@ -421,18 +459,37 @@ function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { 
       cancelled = true;
       clearTimeout(t);
     };
-  }, [q, status, roomKey, weekday, version]);
+  }, [q, status, roomKey, weekday, version, customerId]);
+
+  const today = todayIsoDate();
+  const inPeriod = (r: AdminShiftRow) =>
+    period === "UPCOMING" ? r.startDate > today : period === "PAST" ? r.endDate < today : period === "CURRENT" ? r.startDate <= today && r.endDate >= today : true;
+  const shown = rows?.filter(inPeriod) ?? null;
+  if (shown && sort && SORT_VALUE[sort.key]) {
+    const value = SORT_VALUE[sort.key];
+    const sign = sort.dir === "asc" ? 1 : -1;
+    shown.sort((a, b) => value(a).localeCompare(value(b), "he") * sign);
+  }
 
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-end gap-3">
         {!purchaseAvailable && <p className="text-sm text-stone-500">תשלום ססיה ב-Grow אינו פעיל בסביבה זו, ולכן אין יצירה או חידוש.</p>}
-        <button type="button" className="btn btn-primary btn-sm" disabled={!purchaseAvailable} onClick={() => setCreating(true)}>
-          ססיה חדשה ללקוח
+        {customer && customer.status !== "APPROVED" && <p className="text-sm text-stone-500">שיבוץ ידני אפשרי רק ללקוח מאושר.</p>}
+        <button type="button" className="btn btn-primary btn-sm" disabled={!purchaseAvailable || (!!customer && customer.status !== "APPROVED")} onClick={() => setCreating(true)}>
+          שיבוץ משמרת ידני
         </button>
       </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="תצוגות מהירות">
+        {PERIODS.map((x) => (
+          <button key={x.label} type="button" aria-pressed={period === x.value} onClick={() => setPeriod(x.value)} className={`px-3.5 py-1.5 rounded-xl text-sm font-semibold ${period === x.value ? "bg-brand-600 text-white" : "bg-cream-100 text-stone-600"}`}>
+            {x.label}
+          </button>
+        ))}
+        {shown && <span className="text-xs text-stone-500 self-center" role="status">{shown.length} תוצאות</span>}
+      </div>
       <div className="card p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <input aria-label="חיפוש לקוח" className="field" placeholder="שם, אימייל או טלפון" value={q} onChange={(e) => setQ(e.target.value)} />
+        {!customer && <input aria-label="חיפוש לקוח" className="field" placeholder="שם, אימייל או טלפון" value={q} onChange={(e) => setQ(e.target.value)} />}
         <select aria-label="סטטוס" className="field" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">כל הסטטוסים</option>
           {Object.entries(SHIFT_STATUS_TEXT).map(([k, v]) => (
@@ -452,34 +509,39 @@ function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { 
           ))}
         </select>
       </div>
-      {!rows ? (
+      {!shown ? (
         <Loading />
-      ) : rows.length === 0 ? (
+      ) : shown.length === 0 ? (
         <EmptyState icon="calendar">אין משמרות תואמות.</EmptyState>
       ) : (
         <div className="card overflow-x-auto">
           <table className="table-base" data-testid="admin-shifts-table">
             <thead>
               <tr>
-                <th scope="col">לקוח</th>
-                <th scope="col">חדר</th>
-                <th scope="col">יום ומשבצת</th>
-                <th scope="col">תקופה</th>
-                <th scope="col">מצב</th>
+                {!customer && <SortableTh label="לקוח" sortKey="userName" state={sortState} />}
+                <SortableTh label="חדר" sortKey="room" state={sortState} />
+                <SortableTh label="יום ומשבצת" sortKey="weekday" state={sortState} />
+                <SortableTh label="תקופה" sortKey="startDate" state={sortState} />
+                <SortableTh label="מצב" sortKey="status" state={sortState} />
+                <th scope="col">תשלום</th>
                 <th scope="col">דורש טיפול</th>
+                <th scope="col">פעולות</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              {shown.map((r) => {
+                const pay = shiftPaymentState(r);
                 const st = SHIFT_STATUS_TEXT[r.status] ?? { label: r.status, tone: "neutral" as const };
                 return (
                   <tr key={r.id} className="cursor-pointer hover:bg-cream-50" onClick={() => setOpenId(r.id)}>
-                    <td>
-                      <button type="button" className="font-semibold text-brand-700 underline" onClick={() => setOpenId(r.id)}>
-                        {r.user.name}
-                      </button>
-                      <span className="block text-xs text-stone-500">{r.user.email ?? r.user.phone}</span>
-                    </td>
+                    {!customer && (
+                      <td>
+                        <button type="button" className="font-semibold text-brand-700 underline" onClick={() => setOpenId(r.id)}>
+                          {r.user.name}
+                        </button>
+                        <span className="block text-xs text-stone-500">{r.user.email ?? r.user.phone}</span>
+                      </td>
+                    )}
                     <td>{r.room.name}</td>
                     <td>
                       {WEEKDAY_NAMES[r.weekday]} · {windowLabel(r.windowId)}
@@ -490,11 +552,19 @@ function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { 
                     <td>
                       <ToneBadge tone={st.tone}>{st.label}</ToneBadge>
                     </td>
+                    <td>
+                      <ToneBadge tone={pay.tone}>{pay.label}</ToneBadge>
+                    </td>
                     <td className="text-xs space-x-1 space-x-reverse">
                       {r.unpaidCharges > 0 && <ToneBadge tone="bad">יתרה פתוחה מהסדר קודם</ToneBadge>}
                       {r.unknownCharges > 0 && <ToneBadge tone="pending">{r.unknownCharges} בבירור</ToneBadge>}
                       {r.hasOpenRequest && <ToneBadge tone="pending">בקשה פתוחה</ToneBadge>}
                       {r.makeupOwed > 0 && <ToneBadge tone="pending">{r.makeupOwed} שעות חלופיות</ToneBadge>}
+                    </td>
+                    <td>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpenId(r.id)}>
+                        פרטים ופעולות
+                      </button>
                     </td>
                   </tr>
                 );
@@ -514,12 +584,13 @@ function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { 
           }}
         />
       )}
-      {openId && <ShiftDetailDialog id={openId} version={version} onClose={() => setOpenId(null)} onChanged={onChanged} tell={tell} purchaseAvailable={purchaseAvailable} />}
+      {openId && <ShiftDetailDialog id={openId} version={version} requests={requests.filter((r) => r.shift.id === openId)} onClose={() => setOpenId(null)} onChanged={onChanged} tell={tell} purchaseAvailable={purchaseAvailable} />}
     </section>
   );
 }
 
-function ShiftDetailDialog({ id, version, onClose, onChanged, tell, purchaseAvailable }: { id: string; version: number; onClose: () => void; onChanged: () => void; tell: Tell; purchaseAvailable: boolean }) {
+function ShiftDetailDialog({ id, version, requests, onClose, onChanged, tell, purchaseAvailable }: { id: string; version: number; requests: PendingRequest[]; onClose: () => void; onChanged: () => void; tell: Tell; purchaseAvailable: boolean }) {
+  const [deciding, setDeciding] = useState<PendingRequest | null>(null);
   const [shift, setShift] = useState<AdminShiftDetail | null>(null);
   const [reason, setReason] = useState("");
   const { busy, run } = useSingleFlight();
@@ -545,6 +616,7 @@ function ShiftDetailDialog({ id, version, onClose, onChanged, tell, purchaseAvai
   }
 
   return (
+    <>
     <Dialog title="פרטי משמרת" labelId="shift-detail" onClose={onClose}>
       {!shift ? (
         <Loading />
@@ -556,6 +628,14 @@ function ShiftDetailDialog({ id, version, onClose, onChanged, tell, purchaseAvai
               {dateLabel(shift.startDate)} – {dateLabel(shift.endDate)} · {shift.sessions ? `${shekel(shift.monthlyPriceAgorot)} לכל 4 מפגשים (סה"כ ${shekel(shift.totalAgorot)} ל-12 מפגשים)` : shift.monthlyPriceAgorot > 0 ? `${shekel(shift.totalAgorot)} לתקופה כולה` : `${shekel(shift.occurrencePriceAgorot)} למופע`} · {SHIFT_STATUS_TEXT[shift.status]?.label ?? shift.status}
             </span>
           </p>
+          {requests.map((r) => (
+            <div key={r.id} className="rounded-xl bg-bronze-50 ring-1 ring-bronze-200 p-3 flex flex-wrap items-center justify-between gap-2">
+              <span>בקשה פתוחה: {REQUEST_KIND_TEXT[r.kind]}{r.reason ? ` · ${r.reason}` : ""}</span>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setDeciding(r)}>
+                טיפול בבקשה
+              </button>
+            </div>
+          ))}
           {shift.status === "SUSPENDED" && <Alert tone="error">מושעית: {suspensionText(shift.suspensionReason)}</Alert>}
           {shift.sessions ? (
             <Sessions12Panel sessions={shift.sessions} admin shiftId={shift.id} onChanged={onChanged} tell={tell} showPayments={!shift.onlinePurchase} canRenew={purchaseAvailable && shift.status !== "PENDING" && shift.status !== "CANCELLED"} />
@@ -671,6 +751,19 @@ function ShiftDetailDialog({ id, version, onClose, onChanged, tell, purchaseAvai
         </div>
       )}
     </Dialog>
+    {deciding && (
+      <DecideDialog
+        request={deciding}
+        onClose={() => setDeciding(null)}
+        onDone={(text) => {
+          setDeciding(null);
+          tell("success", text);
+          onChanged();
+        }}
+        onError={(text) => tell("error", text)}
+      />
+    )}
+    </>
   );
 }
 

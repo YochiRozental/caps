@@ -242,9 +242,12 @@ export interface AdminShiftRow {
   unknownCharges: number;
   makeupOwed: number;
   hasOpenRequest: boolean;
+  /** true = רכישה בעסקה אחת באתר; false = הסדר התשלומים הקודם */
+  onlinePurchase: boolean;
 }
 
 export interface AdminShiftFilters {
+  userId?: string;
   status?: string;
   roomKey?: string;
   weekday?: number;
@@ -253,6 +256,7 @@ export interface AdminShiftFilters {
 
 export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: PrismaClient = defaultDb, now: Date = new Date()): Promise<AdminShiftRow[]> {
   const where: Prisma.ShiftWhereInput = {};
+  if (filters.userId) where.userId = filters.userId;
   if (filters.status) where.status = filters.status as never;
   if (filters.roomKey) where.room = { key: filters.roomKey as never };
   if (filters.weekday !== undefined) where.weekday = filters.weekday;
@@ -262,7 +266,8 @@ export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: Prism
   const rows = await db.shift.findMany({
     where,
     orderBy: [{ createdAt: "desc" }],
-    take: 200,
+    // כל הססיות, כולל היסטוריות ומבוטלות (התקרה היא הגנה בלבד)
+    take: 2000,
     include: { user: { select: { id: true, name: true, email: true, phone: true } }, room: true, charges: true, requests: { where: { status: "PENDING" } }, occurrences: { select: { id: true, date: true, startTime: true, endTime: true, status: true, makeupStatus: true, makeupNote: true, makeupCreditId: true } } },
   });
   const credits = await loadMakeupCredits(db, rows);
@@ -276,6 +281,7 @@ export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: Prism
     endDate: s.endDate,
     status: s.status,
     suspensionReason: s.suspensionReason,
+    onlinePurchase: s.purchasePaymentId !== null,
     scheduled: s.occurrences.filter((o) => o.status === "SCHEDULED").length,
     // יתרה פתוחה מהסדר התשלומים הקודם בלבד (מועדה הגיע ולא שולמה). ססיה בעסקת Grow אחת אינה יוצרת חוב
     unpaidCharges: s.purchasePaymentId ? 0 : s.charges.filter((c) => (c.status === "FAILED" || c.status === "PENDING") && (c.dueDate === null || c.dueDate <= jerusalemTodayIso(now))).length,

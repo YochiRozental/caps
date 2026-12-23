@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/require-admin";
 import { PageHeader } from "@/components/ui";
@@ -9,6 +10,10 @@ import { UserDetails } from "./user-details";
 import { recordingsAvailable } from "@/lib/yemot-recording";
 import { getFinanceProvider } from "@/lib/finance/gate";
 import { NAME_PENDING } from "@/lib/name-pending";
+import { CustomerSections } from "@/components/admin/customer-sections";
+import { ShiftWindowsProvider } from "@/components/shifts/windows-provider";
+import { getShiftsProvider } from "@/lib/shifts/gate";
+import { listShiftWindows } from "@/lib/shifts/windows-db";
 
 export default async function AdminUserCardPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requireAdmin();
@@ -18,10 +23,6 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
   const user = await prisma.user.findUnique({
     where: { id },
     include: {
-      appointments: {
-        orderBy: { startTime: "desc" },
-        include: { room: { select: { key: true, name: true } } },
-      },
       lineInquiries: { where: { kind: "REGISTRATION_NAME" }, orderBy: [{ createdAt: "asc" }, { detail: "desc" }], select: { id: true, detail: true, recordingPath: true } },
     },
   });
@@ -32,15 +33,20 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
     return row?.recordingPath ? { id: row.id, path: row.recordingPath } : undefined;
   };
 
+  const financeEnabled = getFinanceProvider() !== null;
+  const shiftsEnabled = getShiftsProvider() !== null;
+  const windows = shiftsEnabled ? await listShiftWindows() : [];
+
   return (
-    <div>
+    <div className="space-y-10">
+      <div>
       <PageHeader
         eyebrow="כרטיס משתמש"
         title={user.name}
         actions={
           <>
             {/* כרטיס כספי: מופיע רק כשהשער FINANCE_ADMIN_ENABLED פתוח */}
-            {user.role === "CLIENT" && getFinanceProvider() && (
+            {user.role === "CLIENT" && financeEnabled && (
               <Link href={`/admin/finance/customers/${user.id}`} className="btn btn-primary btn-sm">
                 כרטיס כספי
               </Link>
@@ -53,7 +59,8 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
       />
       <UserCard
         showGender
-        user={user}
+        showHistory={false}
+        user={{ ...user, appointments: [] }}
         details={
           user.role === "CLIENT" ? (
             <UserDetails
@@ -76,6 +83,18 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
         now={Date.now()}
         actions={<UserActions id={user.id} name={user.name} status={user.status} gender={user.gender} isSelf={user.id === session.user.id} namePending={user.name === NAME_PENDING} role={user.role} />}
       />
+      </div>
+      <ShiftWindowsProvider windows={windows}>
+        {/* Suspense: רשימת הססיות קוראת פרמטרים מהכתובת */}
+        <Suspense>
+          <CustomerSections
+            key={`${user.id}:${user.status}`}
+            customer={{ id: user.id, name: user.name, status: user.status }}
+            financeEnabled={financeEnabled}
+            shiftsEnabled={shiftsEnabled}
+          />
+        </Suspense>
+      </ShiftWindowsProvider>
     </div>
   );
 }

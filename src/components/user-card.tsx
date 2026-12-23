@@ -72,6 +72,7 @@ export function UserCard({
   actions,
   showGender = false,
   details,
+  showHistory = true,
 }: {
   user: UserCardData;
   now: number;
@@ -80,6 +81,8 @@ export function UserCard({
   showGender?: boolean;
   /** במקום רשימת הפרטים הקבועה: אזור הפרטים הניתן לעריכה (ניהול) */
   details?: ReactNode;
+  /** כרטיס הלקוח של המנהל מציג את ההזמנות באזור הניהול המלא, ולכן אינו מציג כאן רשימה נוספת */
+  showHistory?: boolean;
 }) {
   const confirmed = user.appointments.filter((a) => a.status === "CONFIRMED");
   const upcoming = confirmed.filter((a) => a.endTime.getTime() >= now).length;
@@ -147,7 +150,7 @@ export function UserCard({
         )}
       </div>
 
-      <div className="card p-6 sm:p-8">
+      {showHistory && <div className="card p-6 sm:p-8">
         <SectionTitle
           index="2"
           aside={
@@ -195,7 +198,7 @@ export function UserCard({
             </table>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
