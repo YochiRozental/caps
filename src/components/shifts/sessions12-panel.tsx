@@ -7,11 +7,11 @@ import { CHARGE_STATUS_TEXT, dateLabel } from "@/lib/shifts/labels";
 import type { Sessions12View } from "@/lib/shifts/sessions12";
 
 /**
- * תצוגת מודל 12 המפגשים (ללקוח ולמנהל): סך/נוצלו/נותרו, מועדים קרובים, מועדים שנדחו עקב חג, מועד סיום מעודכן, סטטוס שלוש
- * קבוצות התשלום ותשלום הבא. במצב מנהל (admin) נוספות פעולות: נוכחות, ביטול ע"י הקפסולה, מפגש חלופי וחידוש. כל הפעולות
+ * תצוגת מודל 12 המפגשים (ללקוח ולמנהל): סך/נוצלו/נותרו, מועדים קרובים, מועדים שנדחו עקב חג, מועד סיום מעודכן, ובססיות מהסדר קודם גם
+ * מצב קבוצות התשלום. במצב מנהל (admin) נוספות פעולות: נוכחות, ביטול ע"י הקפסולה, מפגש חלופי וחידוש. כל הפעולות
  * נאכפות ומתועדות בשרת; כאן רק אישור מפורש ומניעת לחיצה כפולה.
  */
-export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell }: { sessions: Sessions12View; admin?: boolean; shiftId?: string; onChanged?: () => void; tell?: (tone: "success" | "error", text: string) => void }) {
+export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell, showPayments, canRenew }: { sessions: Sessions12View; admin?: boolean; shiftId?: string; onChanged?: () => void; tell?: (tone: "success" | "error", text: string) => void; showPayments?: boolean; canRenew?: boolean }) {
   const { busy, run } = useSingleFlight();
   const [note, setNote] = useState("");
   const [replacement, setReplacement] = useState<{ occurrenceId: string; roomKey: string; date: string; from: string; to: string } | null>(null);
@@ -29,6 +29,18 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell }: {
   }
   const session = (id: string) => `/api/admin/shifts/occurrences/${id}/session`;
 
+  async function renew() {
+    await run(async () => {
+      const res = await api<{ checkoutUrl?: string }>(`/api/admin/shifts/${shiftId}/renew`, { body: { confirm: true, clientKey: renewKey } });
+      if (!res.ok) return tell?.("error", res.data.error ?? "הפעולה נכשלה");
+      if (res.data.checkoutUrl) window.location.assign(res.data.checkoutUrl);
+      else {
+        tell?.("success", "נוצרה תקופה חדשה הממתינה לתשלום");
+        onChanged?.();
+      }
+    });
+  }
+
   return (
     <div className="space-y-3 text-sm" data-testid="sessions12-panel">
       <div className="grid grid-cols-3 gap-2 text-center">
@@ -37,20 +49,20 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell }: {
         <div className="card p-2"><p className="text-xs text-stone-500">נותרו</p><p className="font-display text-xl font-bold">{sessions.remaining}</p></div>
       </div>
       <p>מועד סיום: <strong>{dateLabel(sessions.endDate)}</strong>{sessions.replacementsOwed ? ` · ${sessions.replacementsOwed} מפגשים חלופיים לתיאום` : ""}</p>
-      {sessions.nextPayment && (
-        <p>תשלום הבא: <strong>{shekel(sessions.nextPayment.amountAgorot)}</strong>{sessions.nextPayment.dueDate ? ` עד ${dateLabel(sessions.nextPayment.dueDate)}` : ""} (תשלום ידני, ללא חיוב בכרטיס)</p>
+      {/* קבוצות תשלום קיימות רק בססיות מהסדר התשלומים הקודם */}
+      {showPayments && (
+        <ul className="divide-y divide-cream-100">
+          {sessions.groups.map((g) => {
+            const st = CHARGE_STATUS_TEXT[g.status] ?? { label: g.status, tone: "neutral" as const };
+            return (
+              <li key={g.key} className="py-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span>תשלום {g.index} · מפגשים {g.sessionDates.map((d) => dateLabel(d)).join(", ") || "—"}</span>
+                <span className="flex items-center gap-2">{shekel(g.amountAgorot)}<ToneBadge tone={st.tone}>{st.label}</ToneBadge></span>
+              </li>
+            );
+          })}
+        </ul>
       )}
-      <ul className="divide-y divide-cream-100">
-        {sessions.groups.map((g) => {
-          const st = CHARGE_STATUS_TEXT[g.status] ?? { label: g.status, tone: "neutral" as const };
-          return (
-            <li key={g.key} className="py-1.5 flex flex-wrap items-center justify-between gap-2">
-              <span>תשלום {g.index} · מפגשים {g.sessionDates.map((d) => dateLabel(d)).join(", ") || "—"}</span>
-              <span className="flex items-center gap-2">{shekel(g.amountAgorot)}{g.dueDate ? ` · עד ${dateLabel(g.dueDate)}` : ""}<ToneBadge tone={st.tone}>{st.label}</ToneBadge></span>
-            </li>
-          );
-        })}
-      </ul>
       {sessions.postponed.length > 0 && <p className="text-xs text-stone-600">נדחו עקב חג (לא נספרו, הססיה הוארכה): {sessions.postponed.map((p) => dateLabel(p.date)).join(", ")}</p>}
       {sessions.upcoming.length > 0 && (
         <details>
@@ -129,14 +141,14 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell }: {
               )}
             </div>
           )}
-          {shiftId && (
+          {shiftId && canRenew && (
             <div className="space-y-2">
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={renewConfirm} onChange={(e) => setRenewConfirm(e.target.checked)} />
-                <span>חידוש לתקופה נוספת של 12 מפגשים, מהשבוע שאחרי הסיום, במחיר הנוכחי של המשבצת (באישור הלקוח)</span>
+                <span>חידוש לתקופה נוספת של 12 מפגשים, מהשבוע שאחרי הסיום, במחיר הנוכחי, בעסקה אחת ב-Grow (באישור הלקוח)</span>
               </label>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !renewConfirm} onClick={() => act(`/api/admin/shifts/${shiftId}/renew`, { confirm: true, clientKey: renewKey }, "נוצרה תקופת ססיה חדשה")}>
-                חידוש ססיה
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !renewConfirm} onClick={renew}>
+                חידוש ומעבר לתשלום
               </button>
             </div>
           )}

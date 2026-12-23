@@ -27,7 +27,7 @@ export const MAKEUP_STATE_TEXT: Record<string, string> = {
 export const WEEKDAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי"];
 
 export const SHIFT_STATUS_TEXT: Record<string, { label: string; tone: "ok" | "pending" | "bad" | "neutral" }> = {
-  PENDING: { label: "ממתינה לאישור חיוב", tone: "pending" },
+  PENDING: { label: "ממתינה לתשלום", tone: "pending" },
   ACTIVE: { label: "פעילה", tone: "ok" },
   SUSPENDED: { label: "מושעית", tone: "bad" },
   CANCELLED: { label: "בוטלה", tone: "neutral" },
@@ -47,6 +47,29 @@ export const OCCURRENCE_STATUS_TEXT: Record<string, string> = {
   SKIPPED_CLOSED_DAY: "דולג (יום סגור)",
   CANCELLED: "בוטל",
 };
+
+/** סטטוס וסוג הפעלה של ריצת תחזוקה (CronRun) */
+export const RUN_STATUS_TEXT: Record<string, { label: string; tone: "ok" | "pending" | "bad" | "neutral" }> = {
+  RUNNING: { label: "רצה כעת", tone: "pending" },
+  SUCCEEDED: { label: "הושלמה", tone: "ok" },
+  PARTIAL: { label: "הושלמה חלקית", tone: "pending" },
+  FAILED: { label: "נכשלה", tone: "bad" },
+};
+export const RUN_TRIGGER_TEXT: Record<string, string> = { cron: "אוטומטית", "admin-manual": "ידנית", script: "סקריפט" };
+
+/** סיכום ריצת תחזוקה במשפט קצר. ריצות ישנות שמרו שדות נוספים: מוצגים רק השדות הרלוונטיים */
+export function maintenanceSummaryText(summary: unknown): string {
+  if (!summary || typeof summary !== "object") return "";
+  const s = summary as Record<string, unknown>;
+  if (s.reason === "stale_run_taken_over") return "הריצה נקטעה והוחלפה בריצה חדשה";
+  const count = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
+  const parts = [
+    count(s.ended) === 1 ? "ססיה אחת הסתיימה" : count(s.ended) ? `${count(s.ended)} ססיות הסתיימו` : "",
+    count(s.makeupGranted) === 1 ? "ניתן זיכוי שעות חלופיות אחד" : count(s.makeupGranted) ? `ניתנו ${count(s.makeupGranted)} זיכויי שעות חלופיות` : "",
+    count(s.errors) === 1 ? "שגיאה אחת" : count(s.errors) ? `${count(s.errors)} שגיאות` : "",
+  ].filter(Boolean);
+  return parts.join(" · ") || "לא נדרש עדכון";
+}
 
 export const REQUEST_STATUS_TEXT: Record<string, { label: string; tone: "ok" | "pending" | "bad" | "neutral" }> = {
   PENDING: { label: "ממתינה להחלטת מנהל", tone: "pending" },

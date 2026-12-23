@@ -46,7 +46,7 @@ const toInput = (r: Row): WindowInput => ({
 
 let newRowCounter = 0;
 
-/** עריכת משבצות המשמרת: שעות ומחיר חודשי. משפיע על הזמנות חדשות בלבד; משמרות קיימות ממשיכות במחיר ובשעות שנקבעו להן */
+/** עריכת משבצות המשמרת: שעות ומחיר לכל 4 מפגשים. משפיע על הזמנות חדשות בלבד; ססיות קיימות ממשיכות במחיר ובשעות שנקבעו להן */
 export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (tone: "success" | "error", text: string) => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +90,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
 
   return (
     <section className="space-y-4" data-testid="windows-tab">
-      <SectionTitle hint="מחיר חודשי קבוע לכל משבצת, כולל מע&quot;מ. חדר סדנאות במחיר נפרד (ברירת מחדל: כפול)">משבצות ומחירים</SectionTitle>
+      <SectionTitle hint="מחיר לכל 4 מפגשים (ססיה של 12 מפגשים משולמת במחיר כפול שלושה, בעסקה אחת), כולל מע&quot;מ. חדר סדנאות במחיר נפרד (ברירת מחדל: כפול)">משבצות ומחירים</SectionTitle>
       <p className="text-sm text-stone-600">
         שינוי שעות או מחיר חל על <strong>הזמנות חדשות ועל שינויים שיאושרו מכאן והלאה</strong>. משמרות קיימות, מופעים וחיובים שכבר נקבעו אינם משתנים.
         משבצת שאינה נחוצה אפשר להשבית (אין מחיקה, כי משמרות קיימות מצביעות עליה). המחיר הוא בשקלים שלמים.
@@ -102,7 +102,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
               <th scope="col">שם</th>
               <th scope="col">משעה</th>
               <th scope="col">עד שעה</th>
-              <th scope="col">מחיר לחודש (₪)</th>
+              <th scope="col">מחיר ל-4 מפגשים (₪)</th>
               <th scope="col">מחיר חדר סדנאות (₪)</th>
               <th scope="col">פעילה</th>
             </tr>
@@ -121,10 +121,10 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
                     <input aria-label="שעת סיום" type="time" step={900} dir="ltr" className="field" value={r.end} onChange={(e) => update(r.key, { end: e.target.value })} />
                   </td>
                   <td>
-                    <input aria-label="מחיר לחודש" type="number" min={1} step={1} inputMode="numeric" dir="ltr" className="field" value={r.price} onChange={(e) => update(r.key, { price: e.target.value })} />
+                    <input aria-label="מחיר ל-4 מפגשים" type="number" min={1} step={1} inputMode="numeric" dir="ltr" className="field" value={r.price} onChange={(e) => update(r.key, { price: e.target.value })} />
                   </td>
                   <td>
-                    <input aria-label="מחיר לחודש בחדר סדנאות" type="number" min={1} step={1} inputMode="numeric" dir="ltr" className="field" placeholder={r.price.trim() === "" ? "" : String(Number(r.price) * 2)} value={r.workshopPrice} onChange={(e) => update(r.key, { workshopPrice: e.target.value })} />
+                    <input aria-label="מחיר ל-4 מפגשים בחדר סדנאות" type="number" min={1} step={1} inputMode="numeric" dir="ltr" className="field" placeholder={r.price.trim() === "" ? "" : String(Number(r.price) * 2)} value={r.workshopPrice} onChange={(e) => update(r.key, { workshopPrice: e.target.value })} />
                   </td>
                   <td>
                     <input aria-label="משבצת פעילה" type="checkbox" className="w-5 h-5" checked={r.active} onChange={(e) => update(r.key, { active: e.target.checked })} />

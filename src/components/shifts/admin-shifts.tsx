@@ -11,11 +11,15 @@ import { todayIsoDate } from "@/lib/slots";
 import { maxStartDate, parseIso, weekdayOf } from "@/lib/shifts/calendar";
 import { windowLabelOf, windowPriceFor, type ShiftWindowDef } from "@/lib/shifts/windows";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
+import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import {
   CHARGE_STATUS_TEXT,
   OCCURRENCE_STATUS_TEXT,
   REQUEST_KIND_TEXT,
+  RUN_STATUS_TEXT,
+  RUN_TRIGGER_TEXT,
+  maintenanceSummaryText,
   SHIFT_STATUS_TEXT,
   WEEKDAY_NAMES,
   dateLabel,
@@ -33,14 +37,16 @@ type PendingRequest = ShiftRequestView & {
   user: Person;
   shift: { id: string; room: { key: string; name: string }; weekday: number; windowId: string; startDate: string; endDate: string; status: string };
 };
-type CronRunRow = { id: string; period: string; trigger: string; status: string; startedAt: string; finishedAt: string | null; summary: unknown };
+type CronRunRow = { id: string; trigger: string; status: string; startedAt: string; summary: unknown };
 interface Overview {
   requests: PendingRequest[];
   customers: Person[];
   runs: CronRunRow[];
+  /** תשלום ססיה ב-Grow פעיל בסביבה: בלעדיו אין יצירה או חידוש */
+  purchaseAvailable: boolean;
 }
 
-type Tab = "shifts" | "requests" | "windows" | "billing";
+type Tab = "shifts" | "requests" | "windows" | "maintenance";
 
 export function AdminShifts() {
   const [tab, setTab] = useState<Tab>("shifts");
@@ -62,11 +68,23 @@ export function AdminShifts() {
   const refresh = () => setVersion((v) => v + 1);
   const tell = (tone: "success" | "error", text: string) => setNotice({ tone, text });
 
+  // חזרה מדף התשלום של Grow (?purchase=<paymentId>): התוצאה מוצגת לפי אימות השרת בלבד
+  const returnId = parseReturnPaymentId(useSearchParams().get("purchase"));
+  useEffect(() => {
+    if (!returnId) return;
+    api<{ outcome?: string }>("/api/admin/shifts/purchase", { body: { action: "verify", paymentId: returnId } }).then((res) => {
+      if (!res.ok) return setNotice({ tone: "error", text: res.data.error ?? "לא ניתן לאמת את התשלום כרגע" });
+      setNotice(purchaseOutcomeNotice((res.data as { outcome?: string }).outcome));
+      window.history.replaceState(null, "", "/admin/shifts");
+      setVersion((v) => v + 1);
+    });
+  }, [returnId]);
+
   const tabs: { id: Tab; label: string }[] = [
     { id: "shifts", label: "משמרות" },
     { id: "requests", label: `בקשות${overview && overview.requests.length ? ` (${overview.requests.length})` : ""}` },
     { id: "windows", label: "משבצות ומחירים" },
-    { id: "billing", label: "חיוב חודשי" },
+    { id: "maintenance", label: "תחזוקת ססיות" },
   ];
 
   return (
@@ -90,10 +108,10 @@ export function AdminShifts() {
         <Loading />
       ) : (
         <>
-          {tab === "shifts" && <ShiftsTab version={version} onChanged={refresh} tell={tell} eligible={overview.customers} />}
+          {tab === "shifts" && <ShiftsTab version={version} onChanged={refresh} tell={tell} eligible={overview.customers} purchaseAvailable={overview.purchaseAvailable} />}
           {tab === "requests" && <RequestsTab requests={overview.requests} onChanged={refresh} tell={tell} />}
           {tab === "windows" && <WindowsTab onChanged={refresh} tell={tell} />}
-          {tab === "billing" && <BillingTab runs={overview.runs} onChanged={refresh} tell={tell} />}
+          {tab === "maintenance" && <MaintenanceTab runs={overview.runs} onChanged={refresh} tell={tell} />}
         </>
       )}
       </div>
@@ -103,7 +121,64 @@ export function AdminShifts() {
 
 type Tell = (tone: "success" | "error", text: string) => void;
 
-/** שעה חלופית של מפגש שבוטל: יתרה, תוקף, ושיבוץ/ויתור. השיבוץ גורע מהיתרה (אין ניצול כפול); אין השפעה על חיובי המשמרת */
+function purchaseOutcomeNotice(outcome: string | undefined): { tone: "success" | "error"; text: string } {
+  if (outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED") return { tone: "success", text: "התשלום אומת והססיה פעילה" };
+  if (outcome === "PENDING") return { tone: "error", text: "התשלום טרם אושר. הססיה ממתינה לתשלום" };
+  if (outcome === "PAYMENT_REVIEW") return { tone: "error", text: "התשלום התקבל אך הססיה לא הופעלה. יש לבדוק בתור הבירור ולהחזיר לפי הצורך" };
+  return { tone: "error", text: "התשלום לא הושלם והססיה לא הופעלה" };
+}
+
+/** ססיה שממתינה לתשלום: המשך לדף התשלום הקיים, אימות מול Grow או ביטול. אין סימון ידני כשולם */
+function PendingPurchase({ shiftId, onChanged, tell }: { shiftId: string; onChanged: () => void; tell: Tell }) {
+  const [link, setLink] = useState<{ checkoutUrl: string | null; holdExpiresAt: string } | null>(null);
+  const { busy, run } = useSingleFlight();
+  useEffect(() => {
+    let cancelled = false;
+    api<{ open: { checkoutUrl: string | null; holdExpiresAt: string } | null }>(`/api/admin/shifts/purchase?shiftId=${shiftId}`).then((res) => {
+      if (!cancelled && res.ok) setLink((res.data as { open: { checkoutUrl: string | null; holdExpiresAt: string } | null }).open);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [shiftId]);
+
+  async function act(action: "verify" | "cancel") {
+    await run(async () => {
+      const res = await api<{ outcome?: string; cancelled?: boolean }>("/api/admin/shifts/purchase", { body: { action, shiftId } });
+      if (!res.ok) return tell("error", res.data.error ?? "הפעולה נכשלה");
+      if (action === "cancel" && res.data.cancelled) tell("success", "הרכישה בוטלה והמשבצות שוחררו");
+      else {
+        const n = purchaseOutcomeNotice(res.data.outcome);
+        tell(n.tone, n.text);
+      }
+      onChanged();
+    });
+  }
+
+  return (
+    <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 p-3 space-y-2" data-testid="pending-purchase">
+      <p>
+        ממתינה לתשלום בעסקה אחת ב-Grow.
+        {link && ` המשבצות שמורות עד ${jerusalemTime(link.holdExpiresAt)}.`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {link?.checkoutUrl && (
+          <a className="btn btn-primary btn-sm" href={link.checkoutUrl}>
+            מעבר לתשלום ב-Grow
+          </a>
+        )}
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act("verify")}>
+          בדיקת מצב התשלום
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act("cancel")}>
+          ביטול הרכישה
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** שעה חלופית של מפגש שבוטל: יתרה, תוקף, ושיבוץ/ויתור. השיבוץ גורע מהיתרה (אין ניצול כפול); אין השפעה על התשלום */
 function MakeupRow({ makeup, busy, onWaive, onSchedule }: { makeup: MakeupView; busy: boolean; onWaive: () => void; onSchedule: (body: { roomKey: string; startTime: string; endTime: string }) => void }) {
   const [open, setOpen] = useState(false);
   const [roomKey, setRoomKey] = useState<string>("ROOM3");
@@ -155,7 +230,7 @@ function MakeupRow({ makeup, busy, onWaive, onSchedule }: { makeup: MakeupView; 
   );
 }
 
-/** תיעוד תשלום ידני שהתקבל: סכום, תאריך, אסמכתה ואישור מפורש. השרת בודק שוב הכול ולא מסמן שולם בלי אישור */
+/** יתרה מהסדר התשלומים הקודם: תיעוד תשלום שהתקבל: סכום, תאריך, אסמכתה ואישור מפורש. השרת בודק שוב הכול ולא מסמן שולם בלי אישור */
 function ManualPaymentForm({ amountAgorot, busy, onSubmit }: { amountAgorot: number; busy: boolean; onSubmit: (body: { amountAgorot: number; paidOn: string; reference?: string; confirm: boolean }) => void }) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(String(amountAgorot / 100));
@@ -206,8 +281,9 @@ function ManualPaymentForm({ amountAgorot, busy, onSubmit }: { amountAgorot: num
   );
 }
 
-/** הזמנת משמרת עבור לקוח זכאי ע"י מנהל, כולל תשלום ידני. אותן בדיקות התנגשות, שעות פעילות וזכאות כמו הזמנה רגילה (נאכף בשרת) */
-function CreateShiftDialog({ customers, onClose, onCreated, onError }: { customers: Person[]; onClose: () => void; onCreated: (t: string) => void; onError: (t: string) => void }) {
+/** פתיחת ססיה עבור לקוח ע"י מנהל, בעסקה אחת ב-Grow. אותן בדיקות התנגשות, שעות פעילות וזכאות כמו ברכישה באתר (נאכף בשרת) */
+function CreateShiftDialog({ customers, onClose, onCreated, onError }: { customers: Person[]; onClose: () => void; onCreated: () => void; onError: (t: string) => void }) {
+  const [started, setStarted] = useState<{ checkoutUrl?: string; totalAgorot: number; holdExpiresAt: string } | null>(null);
   const [windows, setWindows] = useState<ShiftWindowDef[] | null>(null);
   const [userId, setUserId] = useState(customers[0]?.id ?? "");
   const [roomKey, setRoomKey] = useState<string>("ROOM3");
@@ -233,10 +309,12 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
   async function submit() {
     await run(async () => {
       setError(null);
-      const res = await api<{ status?: string }>("/api/admin/shifts", { body: { userId, roomKey, windowId, startDate, clientKey: clientKey.current } });
-      if (res.ok && res.data.status === "ACTIVE") onCreated("המשמרת נוצרה. התשלומים יתועדו ידנית.");
-      else {
-        const message = res.data.error ?? "לא ניתן ליצור את המשמרת";
+      const res = await api<{ checkoutUrl?: string; totalAgorot: number; holdExpiresAt: string }>("/api/admin/shifts", { body: { userId, roomKey, windowId, startDate, clientKey: clientKey.current } });
+      if (res.ok) {
+        setStarted(res.data as { checkoutUrl?: string; totalAgorot: number; holdExpiresAt: string });
+        onCreated();
+      } else {
+        const message = res.data.error ?? "לא ניתן ליצור את הססיה";
         setError(message);
         onError(message);
         if (res.status !== 0) clientKey.current = globalThis.crypto.randomUUID().replace(/-/g, "");
@@ -245,15 +323,32 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
   }
 
   return (
-    <Dialog title="הזמנת משמרת ללקוח" labelId="create-shift" onClose={onClose}>
-      {customers.length === 0 ? (
-        <p className="text-sm text-stone-600">אין לקוחות זכאים. יש להעניק זכאות בלשונית &quot;זכאות&quot; לפני הזמנה.</p>
+    <Dialog title="ססיה חדשה ללקוח" labelId="create-shift" onClose={onClose}>
+      {started ? (
+        <div className="space-y-3 text-sm" data-testid="created-purchase">
+          <p>
+            הססיה נשמרה וממתינה לתשלום של <strong>{shekel(started.totalAgorot)}</strong> בעסקה אחת. המשבצות שמורות עד {jerusalemTime(started.holdExpiresAt)}, והססיה תופעל רק אחרי אישור התשלום.
+          </p>
+          <p className="text-stone-500">הלקוח יכול לשלם גם מהחשבון שלו, בעמוד הססיות.</p>
+          <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              סגירה
+            </button>
+            {started.checkoutUrl && (
+              <a className="btn btn-primary" href={started.checkoutUrl}>
+                מעבר לתשלום ב-Grow
+              </a>
+            )}
+          </div>
+        </div>
+      ) : customers.length === 0 ? (
+        <p className="text-sm text-stone-600">אין לקוחות מאושרים.</p>
       ) : !windows ? (
         <Loading />
       ) : (
         <div className="space-y-3 text-sm">
           <div>
-            <label className="field-label" htmlFor="cs-user">לקוח (זכאי)</label>
+            <label className="field-label" htmlFor="cs-user">לקוח</label>
             <select id="cs-user" className="field" value={userId} onChange={(e) => setUserId(e.target.value)}>
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -273,7 +368,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
               <label className="field-label" htmlFor="cs-window">משבצת</label>
               <select id="cs-window" className="field" value={windowId} onChange={(e) => setWindowId(e.target.value)}>
                 {windows.map((w) => (
-                  <option key={w.id} value={w.id}>{windowLabelOf(w)} · {shekel(windowPriceFor(w, roomKey))}</option>
+                  <option key={w.id} value={w.id}>{windowLabelOf(w)} · {shekel(windowPriceFor(w, roomKey) * 3)}</option>
                 ))}
               </select>
             </div>
@@ -289,7 +384,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
               <p className="text-xs text-stone-500 mt-1">נגזר מתאריך ההתחלה, שהוא המפגש הראשון</p>
             </div>
           </div>
-          <p className="text-xs text-stone-500">תשלום ידני בתיאום: אין חיוב אוטומטי, וכל תשלום שהתקבל מתועד ידנית בכרטיס המשמרת.</p>
+          <p className="text-xs text-stone-500">תשלום בעסקה אחת ב-Grow על מלוא הסכום ל-12 מפגשים (הפריסה לתשלומים נעשית בדף התשלום). אין חיובים עתידיים.</p>
           {dayError && startDate && <Alert tone="error">{dayError}</Alert>}
           {error && <Alert tone="error">{error}</Alert>}
           <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
@@ -297,7 +392,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
               חזרה
             </button>
             <button type="button" className="btn btn-primary" disabled={busy || !userId || !windowId || !!dayError} onClick={submit}>
-              {busy ? "יוצר..." : "יצירת משמרת"}
+              {busy ? "יוצר..." : "המשך לתשלום"}
             </button>
           </div>
         </div>
@@ -308,7 +403,7 @@ function CreateShiftDialog({ customers, onClose, onCreated, onError }: { custome
 
 // ───────────────────────────── משמרות ─────────────────────────────
 
-function ShiftsTab({ version, onChanged, tell, eligible }: { version: number; onChanged: () => void; tell: Tell; eligible: Person[] }) {
+function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { version: number; onChanged: () => void; tell: Tell; eligible: Person[]; purchaseAvailable: boolean }) {
   const [creating, setCreating] = useState(false);
   const searchParams = useSearchParams();
   const [q, setQ] = useState("");
@@ -337,9 +432,10 @@ function ShiftsTab({ version, onChanged, tell, eligible }: { version: number; on
 
   return (
     <section className="space-y-4">
-      <div className="flex justify-end">
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>
-          הזמנת משמרת ללקוח
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {!purchaseAvailable && <p className="text-sm text-stone-500">תשלום ססיה ב-Grow אינו פעיל בסביבה זו, ולכן אין יצירה או חידוש.</p>}
+        <button type="button" className="btn btn-primary btn-sm" disabled={!purchaseAvailable} onClick={() => setCreating(true)}>
+          ססיה חדשה ללקוח
         </button>
       </div>
       <div className="card p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -402,7 +498,7 @@ function ShiftsTab({ version, onChanged, tell, eligible }: { version: number; on
                       <ToneBadge tone={st.tone}>{st.label}</ToneBadge>
                     </td>
                     <td className="text-xs space-x-1 space-x-reverse">
-                      {r.unpaidCharges > 0 && <ToneBadge tone="bad">{r.unpaidCharges} חיובים לא שולמו</ToneBadge>}
+                      {r.unpaidCharges > 0 && <ToneBadge tone="bad">יתרה פתוחה מהסדר קודם</ToneBadge>}
                       {r.unknownCharges > 0 && <ToneBadge tone="pending">{r.unknownCharges} בבירור</ToneBadge>}
                       {r.hasOpenRequest && <ToneBadge tone="pending">בקשה פתוחה</ToneBadge>}
                       {r.makeupOwed > 0 && <ToneBadge tone="pending">{r.makeupOwed} שעות חלופיות</ToneBadge>}
@@ -418,20 +514,16 @@ function ShiftsTab({ version, onChanged, tell, eligible }: { version: number; on
         <CreateShiftDialog
           customers={eligible}
           onClose={() => setCreating(false)}
-          onCreated={(text) => {
-            setCreating(false);
-            tell("success", text);
-            onChanged();
-          }}
+          onCreated={onChanged}
           onError={(text) => tell("error", text)}
         />
       )}
-      {openId && <ShiftDetailDialog id={openId} version={version} onClose={() => setOpenId(null)} onChanged={onChanged} tell={tell} />}
+      {openId && <ShiftDetailDialog id={openId} version={version} onClose={() => setOpenId(null)} onChanged={onChanged} tell={tell} purchaseAvailable={purchaseAvailable} />}
     </section>
   );
 }
 
-function ShiftDetailDialog({ id, version, onClose, onChanged, tell }: { id: string; version: number; onClose: () => void; onChanged: () => void; tell: Tell }) {
+function ShiftDetailDialog({ id, version, onClose, onChanged, tell, purchaseAvailable }: { id: string; version: number; onClose: () => void; onChanged: () => void; tell: Tell; purchaseAvailable: boolean }) {
   const [shift, setShift] = useState<AdminShiftDetail | null>(null);
   const [reason, setReason] = useState("");
   const { busy, run } = useSingleFlight();
@@ -465,77 +557,70 @@ function ShiftDetailDialog({ id, version, onClose, onChanged, tell }: { id: stri
           <p>
             <strong>{shift.user.name}</strong> · {shift.room.name} · יום {WEEKDAY_NAMES[shift.weekday]} · {windowLabel(shift.windowId)}
             <span className="block text-stone-500">
-              {dateLabel(shift.startDate)} – {dateLabel(shift.endDate)} · {shift.sessions ? `${shekel(shift.monthlyPriceAgorot)} לכל 4 מפגשים (סה"כ ${shekel(shift.totalAgorot)} ל-12 מפגשים)` : shift.monthlyPriceAgorot > 0 ? `${shekel(shift.monthlyPriceAgorot)} לחודש (סה"כ ${shekel(shift.totalAgorot)})` : `${shekel(shift.occurrencePriceAgorot)} למופע`} · {SHIFT_STATUS_TEXT[shift.status]?.label ?? shift.status} · תשלום ידני
+              {dateLabel(shift.startDate)} – {dateLabel(shift.endDate)} · {shift.sessions ? `${shekel(shift.monthlyPriceAgorot)} לכל 4 מפגשים (סה"כ ${shekel(shift.totalAgorot)} ל-12 מפגשים)` : shift.monthlyPriceAgorot > 0 ? `${shekel(shift.totalAgorot)} לתקופה כולה` : `${shekel(shift.occurrencePriceAgorot)} למופע`} · {SHIFT_STATUS_TEXT[shift.status]?.label ?? shift.status}
             </span>
           </p>
           {shift.status === "SUSPENDED" && <Alert tone="error">מושעית: {suspensionText(shift.suspensionReason)}</Alert>}
           {shift.sessions ? (
-            <Sessions12Panel sessions={shift.sessions} admin shiftId={shift.id} onChanged={onChanged} tell={tell} />
+            <Sessions12Panel sessions={shift.sessions} admin shiftId={shift.id} onChanged={onChanged} tell={tell} showPayments={!shift.onlinePurchase} canRenew={purchaseAvailable && shift.status !== "PENDING" && shift.status !== "CANCELLED"} />
           ) : (
             <p className="text-xs text-stone-500">ססיה במודל הישן (שלושה חודשים) עד להמרה למודל 12 המפגשים.</p>
           )}
 
-          <div>
-            <h3 className="font-semibold mb-1">חיובים</h3>
-            {shift.charges.length === 0 ? (
-              <p className="text-stone-500">אין חיובים.</p>
+          {shift.onlinePurchase ? (
+            shift.status === "PENDING" ? (
+              <PendingPurchase shiftId={shift.id} onChanged={onChanged} tell={tell} />
             ) : (
-              <ul className="divide-y divide-cream-100">
-                {shift.charges.map((c) => {
-                  const cs = CHARGE_STATUS_TEXT[c.status] ?? { label: c.status, tone: "neutral" as const };
-                  return (
-                    <li key={c.id} className="py-2 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span>
-                          {c.dueDate ? dateLabel(c.dueDate) : monthLabel(c.month)} · <strong>{shekel(c.amountAgorot)}</strong>
-                        </span>
-                        <ToneBadge tone={cs.tone}>{cs.label}</ToneBadge>
-                      </div>
-                      {c.failureCode && <p className="text-xs text-red-600">סיבה: {failureText(c.failureCode)}</p>}
-                      {c.graceUntil && c.status === "FAILED" && <p className="text-xs text-stone-500">תקופת חסד עד {dateLabel(c.graceUntil.slice(0, 10))}</p>}
-                      {c.refundedAgorot > 0 && <p className="text-xs text-brand-700">הוחזרו {shekel(c.refundedAgorot)}</p>}
-                      {c.note && <p className="text-xs text-stone-500">{c.note}</p>}
-                      {shift.months.find((m) => m.chargeId === c.id)?.manual && (
-                        <p className="text-xs text-stone-500">
-                          תשלום ידני: התקבל ב-{dateLabel(shift.months.find((m) => m.chargeId === c.id)!.manual!.paidOn)}
-                          {shift.months.find((m) => m.chargeId === c.id)!.manual!.reference ? ` · אסמכתה: ${shift.months.find((m) => m.chargeId === c.id)!.manual!.reference}` : ""}
-                        </p>
-                      )}
-                      {(c.status === "PENDING" || c.status === "FAILED") && (
-                        <ManualPaymentForm
-                          amountAgorot={c.amountAgorot}
-                          busy={busy}
-                          onSubmit={(body) => act(`/api/admin/shifts/charges/${c.id}`, { action: "manual-payment", ...body }, "התשלום הידני תועד והחיוב סומן כשולם")}
-                        />
-                      )}
-                      <div className="flex flex-wrap gap-2">
+              <p className="text-xs text-stone-500">תשלום בעסקה אחת ב-Grow.</p>
+            )
+          ) : (
+            shift.charges.length > 0 && (
+              <div>
+                <h3 className="font-semibold mb-1">תשלומים מהסדר קודם</h3>
+                <ul className="divide-y divide-cream-100">
+                  {shift.charges.map((c) => {
+                    const cs = CHARGE_STATUS_TEXT[c.status] ?? { label: c.status, tone: "neutral" as const };
+                    return (
+                      <li key={c.id} className="py-2 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            {c.dueDate ? dateLabel(c.dueDate) : monthLabel(c.month)} · <strong>{shekel(c.amountAgorot)}</strong>
+                          </span>
+                          <ToneBadge tone={cs.tone}>{cs.label}</ToneBadge>
+                        </div>
+                        {c.failureCode && <p className="text-xs text-red-600">סיבה: {failureText(c.failureCode)}</p>}
+                        {c.refundedAgorot > 0 && <p className="text-xs text-brand-700">הוחזרו {shekel(c.refundedAgorot)}</p>}
+                        {c.note && <p className="text-xs text-stone-500">{c.note}</p>}
+                        {c.manual && (
+                          <p className="text-xs text-stone-500">
+                            תשלום ידני: התקבל ב-{dateLabel(c.manual.paidOn)}
+                            {c.manual.reference ? ` · אסמכתה: ${c.manual.reference}` : ""}
+                          </p>
+                        )}
+                        {(c.status === "PENDING" || c.status === "FAILED") && (
+                          <ManualPaymentForm
+                            amountAgorot={c.amountAgorot}
+                            busy={busy}
+                            onSubmit={(body) => act(`/api/admin/shifts/charges/${c.id}`, { action: "manual-payment", ...body }, "התשלום תועד וסומן כשולם")}
+                          />
+                        )}
                         {c.status === "UNKNOWN" && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              disabled={busy}
-                              onClick={() => act(`/api/admin/shifts/charges/${c.id}`, { action: "resolve-paid", note: reason || undefined }, "החיוב סומן כשולם")}
-                            >
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(`/api/admin/shifts/charges/${c.id}`, { action: "resolve-paid", note: reason || undefined }, "סומן כשולם")}>
                               אומת אצל הספק: חויב
                             </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              disabled={busy}
-                              onClick={() => act(`/api/admin/shifts/charges/${c.id}`, { action: "resolve-not-charged", note: reason || undefined }, "החיוב סומן כלא חויב")}
-                            >
+                            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(`/api/admin/shifts/charges/${c.id}`, { action: "resolve-not-charged", note: reason || undefined }, "סומן כלא חויב")}>
                               אומת אצל הספק: לא חויב
                             </button>
-                          </>
+                          </div>
                         )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )
+          )}
 
           <details>
             <summary className="cursor-pointer font-semibold">מופעים ({shift.occurrences.length})</summary>
@@ -574,11 +659,8 @@ function ShiftDetailDialog({ id, version, onClose, onChanged, tell }: { id: stri
                 )}
                 {shift.status === "SUSPENDED" && (
                   <>
-                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(`/api/admin/shifts/${id}/resume`, { note: reason }, "המשמרת חודשה")}>
-                      חידוש (חובות פתוחים נשארים)
-                    </button>
-                    <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(`/api/admin/shifts/${id}/resume`, { waiveUnpaid: true, note: reason }, "המשמרת חודשה והחובות נמחלו")}>
-                      חידוש עם מחילת חובות
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(`/api/admin/shifts/${id}/resume`, {}, "הססיה הופעלה מחדש")}>
+                      הפעלה מחדש
                     </button>
                   </>
                 )}
@@ -666,12 +748,12 @@ function DecideDialog({ request, onClose, onDone, onError }: { request: PendingR
     <Dialog title={`${REQUEST_KIND_TEXT[request.kind]} · ${request.user.name}`} labelId="decide" onClose={onClose}>
       <div className="space-y-3 text-sm">
         <div>
-          <label className="field-label" htmlFor="dc-from">תאריך כניסה לתוקף (ריק: ברירת מחדל מחודש שטרם חויב)</label>
+          <label className="field-label" htmlFor="dc-from">תאריך כניסה לתוקף (ריק: התאריך שביקש הלקוח, או מחר)</label>
           <input id="dc-from" type="date" className="field" value={from} onChange={(e) => setFrom(e.target.value)} />
         </div>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
-          להחזיר את מה שכבר חויב עבור מופעים שיוסרו
+          להחזיר את מה ששולם עבור מפגשים שיוסרו
         </label>
         <div>
           <label className="field-label" htmlFor="dc-note">הערה ללקוח</label>
@@ -693,28 +775,29 @@ function DecideDialog({ request, onClose, onDone, onError }: { request: PendingR
   );
 }
 
-// ───────────────────────────── חיוב חודשי וסגירת יום ─────────────────────────────
+// ───────────────────────────── תחזוקת ססיות וסגירת יום ─────────────────────────────
 
-function BillingTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChanged: () => void; tell: Tell }) {
+function MaintenanceTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChanged: () => void; tell: Tell }) {
   const { busy, run } = useSingleFlight();
   const [closeDate, setCloseDate] = useState("");
   const [closeNote, setCloseNote] = useState("");
 
-  async function runBilling() {
+  async function runMaintenance() {
     await run(async () => {
-      const res = await api<{ outcome?: string; status?: string }>("/api/admin/shifts/billing", { body: {} });
-      if (res.ok) {
-        tell("success", res.data.outcome === "ALREADY_RUNNING" ? "ריצה אחרת כבר פעילה" : "הריצה היומית הסתיימה");
-        onChanged();
-      } else tell("error", res.data.error ?? "הריצה נכשלה");
+      const res = await api<{ outcome?: string; status?: string; summary?: unknown }>("/api/admin/shifts/maintenance", { body: {} });
+      if (!res.ok) return tell("error", res.data.error ?? "התחזוקה נכשלה");
+      if (res.data.outcome === "ALREADY_RUNNING") tell("success", "ריצה אחרת כבר פעילה");
+      else tell(res.data.status === "SUCCEEDED" ? "success" : "error", `התחזוקה ${RUN_STATUS_TEXT[res.data.status ?? ""]?.label ?? "הסתיימה"}: ${maintenanceSummaryText(res.data.summary)}`);
+      onChanged();
     });
   }
 
   async function closeDay() {
     await run(async () => {
-      const res = await api<{ skipped?: number; makeupOwed?: number }>("/api/admin/shifts/close-day", { body: { date: closeDate, note: closeNote || undefined } });
+      const res = await api<{ skipped?: number; creditedMinutes?: number }>("/api/admin/shifts/close-day", { body: { date: closeDate, note: closeNote || undefined } });
       if (res.ok) {
-        tell("success", `היום נסגר. מפגשים שנדחו: ${res.data.skipped ?? 0}. הססיות הוארכו בשבוע לכל מועד שנדחה, ללא שינוי במחיר.`);
+        const credited = res.data.creditedMinutes ? ` ניתנו ${minutesLabel(res.data.creditedMinutes)} חלופיות.` : "";
+        tell("success", `היום נסגר. מפגשים שנדחו: ${res.data.skipped ?? 0}.${credited}`);
         onChanged();
       } else tell("error", res.data.error ?? "סגירת היום נכשלה");
     });
@@ -723,36 +806,37 @@ function BillingTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChanged: 
   return (
     <section className="space-y-6">
       <div className="card p-5 space-y-3">
-        <SectionTitle hint="אין חיוב אוטומטי. הריצה היומית מסמנת תשלומים שלא התקבלו במועד, משעה משמרות שתקופת החסד שלהן חלפה ומסיימת משמרות שהסתיימו. בטוחה להרצה חוזרת">ריצה יומית</SectionTitle>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={runBilling}>
-          {busy ? "רץ..." : "הרצת הריצה היומית עכשיו"}
+        <SectionTitle hint="התחזוקה רצה אוטומטית פעם ביום: מעדכנת ססיות שהסתיימו ומעניקה שעות חלופיות שטרם ניתנו. אינה גובה תשלום. אפשר להפעיל גם ידנית">תחזוקה אוטומטית</SectionTitle>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={runMaintenance}>
+          {busy ? "רץ..." : "הפעלת תחזוקה עכשיו"}
         </button>
         {runs.length === 0 ? (
           <p className="text-sm text-stone-500">עדיין לא בוצעו ריצות.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base">
+            <table className="table-base" data-testid="maintenance-runs">
               <thead>
                 <tr>
-                  <th scope="col">תקופה</th>
+                  <th scope="col">מועד</th>
                   <th scope="col">הפעלה</th>
                   <th scope="col">מצב</th>
-                  <th scope="col">התחלה</th>
                   <th scope="col">סיכום</th>
                 </tr>
               </thead>
               <tbody>
-                {runs.map((r) => (
-                  <tr key={r.id}>
-                    <td>{monthLabel(r.period)}</td>
-                    <td>{r.trigger}</td>
-                    <td>{r.status}</td>
-                    <td className="tabular-nums text-xs">{new Date(r.startedAt).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</td>
-                    <td className="text-xs">
-                      <code dir="ltr">{r.summary ? JSON.stringify(r.summary) : ""}</code>
-                    </td>
-                  </tr>
-                ))}
+                {runs.map((r) => {
+                  const st = RUN_STATUS_TEXT[r.status] ?? { label: r.status, tone: "neutral" as const };
+                  return (
+                    <tr key={r.id}>
+                      <td className="tabular-nums text-xs">{new Date(r.startedAt).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</td>
+                      <td>{RUN_TRIGGER_TEXT[r.trigger] ?? r.trigger}</td>
+                      <td>
+                        <ToneBadge tone={st.tone}>{st.label}</ToneBadge>
+                      </td>
+                      <td className="text-xs">{maintenanceSummaryText(r.summary)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -760,7 +844,7 @@ function BillingTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChanged: 
       </div>
 
       <div className="card p-5 space-y-3">
-        <SectionTitle hint="מפגשי משמרת באותו יום יידלגו והלקוחות יהיו זכאים לשעה חלופית. אין החזר ואין שינוי בחיוב">סגירת יום</SectionTitle>
+        <SectionTitle hint="ססיה של 12 מפגשים: המפגש נדחה והססיה מוארכת. ססיה מהמודל הקודם: ניתנת שעה חלופית. אין החזר ואין שינוי במחיר">סגירת יום</SectionTitle>
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
             <label className="field-label" htmlFor="cd-date">תאריך</label>

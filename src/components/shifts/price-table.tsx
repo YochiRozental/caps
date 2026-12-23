@@ -1,6 +1,6 @@
 import { hhmm, type ShiftWindowDef } from "@/lib/shifts/windows";
 
-/** מחירון משמרות קבועות: חלון שעות, תדירות, מחיר חודשי כולל מע"מ והתחייבות מינימלית. מוצג ללקוח לפי המשבצות הפעילות */
+/** מחירון משמרות קבועות: חלון שעות, תדירות, מחיר ל-4 מפגשים כולל מע"מ והתחייבות מינימלית. מוצג ללקוח לפי המשבצות הפעילות */
 export function ShiftPriceTable({ windows }: { windows: ShiftWindowDef[] }) {
   const active = windows.filter((w) => w.active);
   if (active.length === 0) return null;

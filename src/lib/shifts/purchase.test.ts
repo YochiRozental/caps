@@ -15,9 +15,9 @@ const MIN = 60_000;
 describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", { skip: !testUrl && "SHIFTPURCHASE_TEST_DATABASE_URL לא מוגדר" }, () => {
   let prisma: PrismaClient;
   let buy: typeof import("@/lib/shifts/purchase");
-  let svc: typeof import("@/lib/shifts/schedule");
+  let svc: typeof import("@/lib/shifts/testing/legacy-shift");
   let life: typeof import("@/lib/shifts/lifecycle");
-  let bill: typeof import("@/lib/shifts/billing");
+  let bill: typeof import("@/lib/shifts/maintenance");
   let views: typeof import("@/lib/shifts/views");
   let pay: typeof import("@/lib/payments/booking-payment");
   let MockPaymentProvider: typeof import("@/lib/payments/testing/mock-provider").MockPaymentProvider;
@@ -53,9 +53,9 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     process.env.DATABASE_URL = testUrl;
     ({ prisma } = (await import("@/lib/prisma")) as { prisma: PrismaClient });
     buy = await import("@/lib/shifts/purchase");
-    svc = await import("@/lib/shifts/schedule");
+    svc = await import("@/lib/shifts/testing/legacy-shift");
     life = await import("@/lib/shifts/lifecycle");
-    bill = await import("@/lib/shifts/billing");
+    bill = await import("@/lib/shifts/maintenance");
     views = await import("@/lib/shifts/views");
     pay = await import("@/lib/payments/booking-payment");
     recovery = await import("@/lib/payments/recovery");
@@ -157,15 +157,14 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(await prisma.payment.count({ where: { status: "SUCCEEDED" } }), 1);
     assert.equal(await prisma.appointment.count({ where: { source: "SHIFT", status: "CONFIRMED" } }), 12);
     assert.equal(await prisma.debt.count(), 0);
-    // הרצת החיוב היומית הרבה אחרי מועדי התשלום: אין איחור, חסד או השעיה
-    const run = await bill.runMonthlyShiftBilling({ trigger: "test", now: new Date("2027-04-30T09:00:00Z") });
+    // התחזוקה היומית הרבה אחרי הרכישה: אין איחור, חסד או השעיה
+    const run = await bill.runShiftMaintenance({ trigger: "test", now: new Date("2027-04-30T09:00:00Z") });
     assert.ok(run.outcome === "DONE");
-    if (run.outcome === "DONE") assert.deepEqual([run.summary.manualOverdue, run.summary.suspended], [0, 0]);
+    if (run.outcome === "DONE") assert.deepEqual(run.summary, { ended: 0, makeupGranted: 0, errors: 0 });
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId } })).status, "ACTIVE");
-    // לקוח: אין "חיוב הבא", וסימון רכישה מקוונת
+    // לקוח: סימון רכישה בעסקה אחת
     const view = (await views.getMyShifts({ userId: ids.a, now: minutes(10) })).shifts[0];
     assert.equal(view.onlinePurchase, true);
-    assert.equal(view.nextCharge, null);
   });
 
   test("webhook כפול ובדיקה חוזרת אינם מפעילים פעמיים ואינם יוצרים עסקה נוספת", async () => {
@@ -372,8 +371,8 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(await prisma.shift.count({ where: { status: "ACTIVE" } }), 2);
   });
 
-  test("תשלום ידני על ידי מנהל נשמר: ססיה ידנית ללא עסקה מקוונת, ותיעוד תשלום ידני ממשיך לעבוד", async () => {
-    const res = await svc.createShift({ userId: ids.a, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW });
+  test("ססיה קיימת מההסדר הקודם: ללא עסקה מקוונת, ותיעוד תשלום שהתקבל ממשיך לעבוד בלי איחור או חסד", async () => {
+    const res = await svc.createLegacyShift({ userId: ids.a, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW });
     assert.equal(res.status, "ACTIVE");
     const shift = await prisma.shift.findUniqueOrThrow({ where: { id: res.shiftId } });
     assert.equal(shift.purchasePaymentId, null);
@@ -381,12 +380,33 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     await life.recordManualPayment({ chargeId: first.id, adminId: ids.admin, amountAgorot: PRICE, paidOn: "2027-02-15", reference: "מזומן", confirm: true, now: NOW });
     const after = await prisma.shiftCharge.findUniqueOrThrow({ where: { id: first.id } });
     assert.deepEqual([after.status, after.manualAmountAgorot], ["PAID", PRICE]);
-    // ססיה ידנית ממשיכה במנגנון האיחור הקיים: חיוב ידני שלא שולם במועדו נכנס לתקופת חסד
-    const run = await bill.runMonthlyShiftBilling({ trigger: "test", now: new Date("2027-03-25T09:00:00Z") });
-    assert.ok(run.outcome === "DONE");
-    if (run.outcome === "DONE") assert.equal(run.summary.manualOverdue, 1);
-    // ומנהל יכול ליצור ססיה גם כשהקליניקה רוכשת מקוונת: הרכישה המקוונת אינה מבטלת את המסלול הידני
+    await bill.runShiftMaintenance({ trigger: "test", now: new Date("2027-03-25T09:00:00Z") });
+    assert.deepEqual((await charges(res.shiftId)).map((c) => [c.status, c.graceUntil]), [["PAID", null], ["PENDING", null], ["PENDING", null]]);
     const view = (await views.getMyShifts({ userId: ids.a, now: NOW })).shifts[0];
     assert.equal(view.onlinePurchase, false);
+  });
+
+  test("מנהל פותח ססיה עבור לקוח באותה עסקה אחת: ממתינה עד אימות, נרשם ביומן, ואין תשלום ידני", async () => {
+    await assert.rejects(start({ adminId: ids.b }), { code: "FORBIDDEN" }, "רק מנהל");
+    const s = await start({ adminId: ids.admin });
+    assert.equal(s.totalAgorot, TOTAL);
+    const shift = await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId } });
+    assert.deepEqual([shift.status, shift.userId, shift.createdById, shift.purchasePaymentId], ["PENDING", ids.a, ids.admin, s.paymentId]);
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: s.paymentId } });
+    assert.deepEqual([payment.userId, payment.purpose, payment.amountAgorot], [ids.a, "SHIFT_PURCHASE", TOTAL]);
+    assert.equal(await prisma.auditLog.count({ where: { action: "shift_purchase.opened_by_admin", entityId: s.paymentId, adminId: ids.admin } }), 1);
+    // שורות הפריסה אינן ניתנות לסימון ידני, לפני התשלום ואחריו
+    const first = (await charges(s.shiftId))[0];
+    await assert.rejects(life.recordManualPayment({ chargeId: first.id, adminId: ids.admin, amountAgorot: first.amountAgorot, paidOn: "2027-02-15", confirm: true, now: NOW }), { code: "CONFLICT" });
+    assert.equal((await charges(s.shiftId))[0].status, "PENDING");
+    await paid(s.paymentId);
+    assert.equal((await fin(s.paymentId, minutes(5))).outcome, "SHIFT_ACTIVATED");
+
+    const later = new Date("2027-04-01T05:00:00Z");
+    const renewal = await buy.startShiftRenewal({ adminId: ids.admin, shiftId: s.shiftId, confirm: true, clientKey: key(), provider, now: later });
+    const next = await prisma.shift.findUniqueOrThrow({ where: { id: renewal.shiftId } });
+    assert.deepEqual([next.status, next.userId, next.createdById, next.renewedFromShiftId], ["PENDING", ids.a, ids.admin, s.shiftId]);
+    assert.equal(await prisma.payment.count({ where: { purpose: "SHIFT_PURCHASE" } }), 2);
+    assert.equal(await prisma.debt.count(), 0);
   });
 });

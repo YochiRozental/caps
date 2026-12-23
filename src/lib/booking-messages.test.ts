@@ -82,7 +82,6 @@ test("ערכים כמו מכסת החזקות, זמן פקיעה ומכסת סס
   assert.match(booking, /DURATION_TOO_SHORT", \{ min: MIN_DURATION_MINUTES \}/);
   assert.match(booking, /DURATION_TOO_LONG", \{ max: MAX_DURATION_MINUTES \}/);
   assert.match(read("lib/shifts/purchase.ts"), /SESSION_LIMIT", \{ max: MAX_OPEN_SHIFTS_PER_USER \}/);
-  assert.match(read("lib/shifts/schedule.ts"), /SESSION_LIMIT", \{ max: MAX_OPEN_SHIFTS_PER_USER \}/);
 });
 
 test("ניסוח טלפוני נפרד קיים רק כשיש בו צורך, ואינו מפנה למסך או לכפתור", () => {

@@ -30,11 +30,11 @@ const MONTHLY = 48000;
 const OCC_FEB = 12000;
 const SESSIONS = 13;
 
-describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מקומי", { skip: !testUrl && "SHIFTS_TEST_DATABASE_URL לא מוגדר" }, () => {
+describe("ססיות (כולל ססיות מההסדר הקודם): מול PostgreSQL מקומי", { skip: !testUrl && "SHIFTS_TEST_DATABASE_URL לא מוגדר" }, () => {
   let prisma: PrismaClient;
-  let svc: typeof import("@/lib/shifts/schedule");
+  let svc: typeof import("@/lib/shifts/testing/legacy-shift");
   let life: typeof import("@/lib/shifts/lifecycle");
-  let bill: typeof import("@/lib/shifts/billing");
+  let bill: typeof import("@/lib/shifts/maintenance");
   let views: typeof import("@/lib/shifts/views");
   let gate: typeof import("@/lib/shifts/gate");
   let windowsDb: typeof import("@/lib/shifts/windows-db");
@@ -75,9 +75,9 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     assertLocalTestDatabase(testUrl!);
     process.env.DATABASE_URL = testUrl;
     ({ prisma } = (await import("@/lib/prisma")) as { prisma: PrismaClient });
-    svc = await import("@/lib/shifts/schedule");
+    svc = await import("@/lib/shifts/testing/legacy-shift");
     life = await import("@/lib/shifts/lifecycle");
-    bill = await import("@/lib/shifts/billing");
+    bill = await import("@/lib/shifts/maintenance");
     views = await import("@/lib/shifts/views");
     gate = await import("@/lib/shifts/gate");
     windowsDb = await import("@/lib/shifts/windows-db");
@@ -133,11 +133,11 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
   });
 
   // ───────────── עזרים ─────────────
-  type Over = Partial<Parameters<typeof svc.createShift>[0]>;
+  type Over = Partial<Parameters<typeof svc.createLegacyShift>[0]>;
   /** יצירה ע"י מנהל (הדרך היחידה ליצור משמרת): תשלום ידני, אין חיוב אוטומטי. היום נגזר מתאריך ההתחלה (ברירת מחדל: שני 15.2) */
   const create = (userId: string, over: Over = {}) =>
     // ססיות המודל הישן (שלושה חודשים): רגרסיה לססיות שקיימות עד ההמרה. המודל החדש נבדק ב-sessions12.test.ts
-    svc.createShift({ userId, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW, legacyModel: true, ...over });
+    svc.createLegacyShift({ userId, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW, legacyModel: true, ...over });
   /** מנהל מתעד שהתשלום של תקופה התקבל (בסכום המדויק, בתאריך המועד) */
   async function pay(shiftId: string, month: string) {
     const charge = await chargeOf(shiftId, month);
@@ -152,11 +152,13 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     await pay(res.shiftId, first.month);
     return res.shiftId;
   }
-  const cron = (now: Date, extra: Partial<Parameters<typeof bill.runMonthlyShiftBilling>[0]> = {}) =>
-    bill.runMonthlyShiftBilling({ trigger: "test", now, ...extra });
+  const cron = (now: Date, extra: Partial<Parameters<typeof bill.runShiftMaintenance>[0]> = {}) =>
+    bill.runShiftMaintenance({ trigger: "test", now, ...extra });
   /** מועדי החיוב השני והשלישי (07:00 בשעון ירושלים) */
   const MARCH_15 = new Date("2027-03-15T05:00:00Z");
   const APRIL_15 = new Date("2027-04-15T05:00:00Z");
+  /** מצב היסטורי: תשלום מההסדר הקודם שסומן בזמנו כאיחור. המערכת כבר אינה יוצרת מצב כזה, אך נתונים כאלה קיימים */
+  const legacyOverdue = (shiftId: string, month: string) => prisma.shiftCharge.update({ where: { shiftId_month: { shiftId, month } }, data: { status: "FAILED", failureCode: "manual_payment_overdue" } });
   const chargesOf = (shiftId: string) => prisma.shiftCharge.findMany({ where: { shiftId }, orderBy: { month: "asc" } });
   const chargeOf = (shiftId: string, month: string) => prisma.shiftCharge.findUniqueOrThrow({ where: { shiftId_month: { shiftId, month } } });
   /** תשלומים מול ספק עבור משמרות: תמיד 0 (אין חיוב אוטומטי) */
@@ -262,12 +264,10 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     const first = await chargeOf(future.shiftId, "2027-02");
     assert.deepEqual([first.isFirst, first.amountAgorot], [true, MONTHLY]);
 
-    // הריצה היומית לעולם אינה מחייבת: היא רק מסמנת תשלום שלא התקבל במועד. השני אינו "באיחור" לפני מועדו
+    // התחזוקה היומית אינה נוגעת בתשלומים, גם אחרי שהמועד עבר
     await pay(future.shiftId, "2027-02");
-    await cron(new Date("2027-03-25T05:00:00Z"));
-    assert.equal((await chargeOf(future.shiftId, "2027-03")).status, "PENDING");
     await cron(new Date("2027-03-27T05:00:00Z"));
-    assert.equal((await chargeOf(future.shiftId, "2027-03")).failureCode, "manual_payment_overdue", "יום אחרי המועד, בלי תשלום מתועד");
+    assert.deepEqual([(await chargeOf(future.shiftId, "2027-03")).status, (await chargeOf(future.shiftId, "2027-03")).failureCode], ["PENDING", null]);
     assert.equal(await shiftPayments(), 0, "אין שום חיוב מול ספק");
   });
 
@@ -408,8 +408,7 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
 
     // תשלום שלא התקבל במועד ואז יום נסגר: אין הפחתה ואין החזר
     const b = await createOk(ids.b, { roomKey: "ROOM4" });
-    await cron(new Date(MARCH_15.getTime() + DAY));
-    assert.equal((await chargeOf(b, "2027-03")).status, "FAILED");
+    await legacyOverdue(b, "2027-03");
     const closure = await life.applyDayClosure({ date: "2027-03-22", adminId: ids.admin });
     assert.equal(closure.skipped, 2, "שתי המשמרות מופיעות ב-22.3");
     const unchanged = await chargeOf(b, "2027-03");
@@ -465,7 +464,7 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
 
   // ───────────── כישלונות בחיוב הראשון ─────────────
 
-  // ───────────── חיוב חודשי ו-Cron ─────────────
+  // ───────────── תחזוקה ו-Cron ─────────────
 
   test("שלושה חיובים בדיוק, כל אחד במועדו ובסכום הקבוע; הריצה היומית אינה מחייבת; אין חיוב רביעי; המשמרת מסתיימת כשהכול שולם", async () => {
     const shiftId = await createOk();
@@ -490,122 +489,58 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     assert.equal(await prisma.shiftOccurrence.count({ where: { shiftId, date: { gt: "2027-05-14" } } }), 0);
   });
 
-  test("הרצות Cron מקבילות וריצה נטושה: סימון איחור יחיד לכל חיוב, ו-RUNNING ישנה נלקחת", async () => {
-    const shiftId = await createOk();
-    const MARCH_16 = new Date(MARCH_15.getTime() + DAY);
-    const results = await Promise.all([cron(MARCH_16), cron(MARCH_16), cron(MARCH_16)]);
+  test("הרצות תחזוקה מקבילות וריצה נטושה: ריצה אחת בלבד, ו-RUNNING ישנה נלקחת", async () => {
+    await createOk();
+    const results = await Promise.all([cron(MARCH_15), cron(MARCH_15), cron(MARCH_15)]);
     assert.ok(results.every((r) => r.outcome === "ALREADY_RUNNING" || r.outcome === "DONE"));
-    const march = await chargeOf(shiftId, "2027-03");
-    assert.equal(march.status, "FAILED");
-    assert.equal(await prisma.auditLog.count({ where: { action: "shift_charge.manual_overdue", entityId: march.id } }), 1, "סימון אחד בלבד");
 
     await prisma.cronRun.deleteMany({});
-    await prisma.cronRun.create({ data: { job: "shift-billing", period: "2027-03", trigger: "dead", status: "RUNNING", startedAt: new Date(MARCH_16.getTime() - 3 * HOUR) } });
-    const live = await cron(MARCH_16);
+    await prisma.cronRun.create({ data: { job: "shift-billing", period: "2027-03", trigger: "dead", status: "RUNNING", startedAt: new Date(MARCH_15.getTime() - 3 * HOUR) } });
+    const live = await cron(MARCH_15);
     assert.equal(live.outcome, "DONE");
     assert.equal((await prisma.cronRun.findFirstOrThrow({ where: { trigger: "dead" } })).status, "FAILED");
-    await prisma.cronRun.create({ data: { job: "shift-billing", period: "2027-03", trigger: "fresh", status: "RUNNING", startedAt: MARCH_16 } });
-    assert.equal((await cron(MARCH_16)).outcome, "ALREADY_RUNNING");
+    await prisma.cronRun.create({ data: { job: "shift-billing", period: "2027-03", trigger: "fresh", status: "RUNNING", startedAt: MARCH_15 } });
+    assert.equal((await cron(MARCH_15)).outcome, "ALREADY_RUNNING");
   });
 
-  test("הרצות מתועדות; רק חיוב שלא שולם במועד מסומן כאיחור, ושאר המשמרות לא מושפעות", async () => {
+  test("תשלום שלא התקבל במועד: התחזוקה אינה מסמנת איחור, אינה מוסיפה תקופת חסד ואינה משעה; הריצה מתועדת", async () => {
     const a = await createOk(ids.a);
-    const b = await createOk(ids.b, { roomKey: "ROOM4" });
-    await pay(a, "2027-03");
-    const run = await cron(new Date(MARCH_15.getTime() + DAY));
+    const run = await cron(new Date(APRIL_15.getTime() + 10 * DAY));
     assert.ok(run.outcome === "DONE");
-    if (run.outcome === "DONE") assert.deepEqual([run.summary.manualOverdue, run.summary.suspended, run.summary.errors], [1, 0, 0]);
-    assert.equal((await chargeOf(a, "2027-03")).status, "PAID");
-    assert.deepEqual([(await chargeOf(b, "2027-03")).status, (await chargeOf(b, "2027-03")).failureCode], ["FAILED", "manual_payment_overdue"]);
+    if (run.outcome === "DONE") assert.deepEqual(run.summary, { ended: 0, makeupGranted: 0, errors: 0 });
+    assert.deepEqual((await chargesOf(a)).map((c) => [c.status, c.graceUntil, c.failureCode]), [["PAID", null, null], ["PENDING", null, null], ["PENDING", null, null]]);
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: a } })).status, "ACTIVE");
+    assert.equal(await prisma.auditLog.count({ where: { action: { in: ["shift_charge.manual_overdue", "shift.suspended_nonpayment"] } } }), 0);
     const row = await prisma.cronRun.findFirstOrThrow({ orderBy: { startedAt: "desc" } });
-    assert.ok(row.finishedAt && row.status === "SUCCEEDED" && (row.summary as { manualOverdue: number }).manualOverdue === 1);
-    assert.equal((await views.recentCronRuns(5)).length >= 1, true);
+    assert.ok(row.finishedAt && row.status === "SUCCEEDED");
+    assert.equal((await views.recentCronRuns(5)).length, 1);
     assert.equal(await shiftPayments(), 0);
+    assert.equal(await prisma.debt.count(), 0);
   });
 
-  // ───────────── כישלון, חסד והשעיה ─────────────
-
-  test("תשלום שתועד בתקופת החסד מבטל אותה; השעיה אחרי החסד; חידוש מושעית מחייב הסדרה או ויתור מפורש של מנהל", async () => {
+  test("סיום: התחזוקה מעדכנת ססיה שתקופתה הסתיימה, בלי לשנות תשלומים ובלי לסמן אותם כשולמו", async () => {
     const shiftId = await createOk();
-    const MARCH_16 = new Date(MARCH_15.getTime() + DAY);
-    await cron(MARCH_16);
-    const overdue = await chargeOf(shiftId, "2027-03");
-    assert.equal(overdue.status, "FAILED");
-    assert.equal(overdue.graceUntil!.getTime() - MARCH_16.getTime(), 7 * DAY);
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE", "בתקופת החסד המשמרת פעילה");
-    await life.recordManualPayment({ chargeId: overdue.id, adminId: ids.admin, amountAgorot: MONTHLY, paidOn: "2027-03-17", confirm: true, now: new Date("2027-03-17T09:00:00Z") });
-    const paid = await chargeOf(shiftId, "2027-03");
-    assert.deepEqual([paid.status, paid.graceUntil, paid.failureCode], ["PAID", null, null]);
-    await cron(new Date(MARCH_16.getTime() + 8 * DAY));
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE", "החוב הוסדר: אין השעיה");
-    await pay(shiftId, "2027-04"); // המשמרת הראשונה משולמת במלואה ואינה חלק מתרחיש ההשעיה שלהלן
-
-    // השעיה (מרץ ואפריל לא שולמו), ואז חידוש. המשבצות נשמרות ואינן פנויות לאחרים
-    const b = await createOk(ids.b, { roomKey: "ROOM4" });
-    const APRIL_16 = new Date(APRIL_15.getTime() + DAY);
-    await cron(APRIL_16);
-    const r = await cron(new Date(APRIL_16.getTime() + 7 * DAY + HOUR));
-    assert.ok(r.outcome === "DONE" && r.summary.suspended === 1, JSON.stringify(r));
-    const suspended = await prisma.shift.findUniqueOrThrow({ where: { id: b } });
-    assert.equal(suspended.status, "SUSPENDED");
-    assert.match(suspended.suspensionReason ?? "", /^payment_failed:2027-0[34]$/);
-    assert.equal(await prisma.shiftOccurrence.count({ where: { shiftId: b, status: "SCHEDULED" } }), SESSIONS, "המשבצות נשמרות");
-    await assert.rejects(() => create(ids.c, { roomKey: "ROOM4" }), { code: "CONFLICT" }, "המשבצת מושעית אך חסומה לאחרים");
-    const view = (await views.getMyShifts({ userId: ids.b, now: new Date(APRIL_16.getTime() + 8 * DAY) })).shifts[0];
-    assert.deepEqual([view.status, view.usable], ["SUSPENDED", false]);
-    await assert.rejects(() => life.resumeShift({ shiftId: b, adminId: ids.a }), { code: "FORBIDDEN" });
-    await assert.rejects(() => life.resumeShift({ shiftId: b, adminId: ids.admin }), { code: "CONFLICT" }, "חוב לא מוסדר");
-
-    // תיעוד התשלומים מסדיר את החוב אך אינו מחדש את המשמרת בעצמו: חידוש הוא החלטה נפרדת
-    const unpaid = await prisma.shiftCharge.findMany({ where: { shiftId: b, status: "FAILED" } });
-    assert.equal(unpaid.length, 2, "מרץ ואפריל");
-    for (const charge of unpaid) {
-      await life.recordManualPayment({ chargeId: charge.id, adminId: ids.admin, amountAgorot: MONTHLY, paidOn: "2027-04-25", confirm: true, now: new Date("2027-04-25T09:00:00Z") });
-      assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: b } })).status, "SUSPENDED");
-    }
-    await life.resumeShift({ shiftId: b, adminId: ids.admin, now: new Date("2027-04-25T10:00:00Z") });
-    const resumed = await prisma.shift.findUniqueOrThrow({ where: { id: b } });
-    assert.deepEqual([resumed.status, resumed.suspendedAt, resumed.resumedById], ["ACTIVE", null, ids.admin]);
-
-    // ויתור מפורש: מסמן את החיוב כמוותר ומחדש
-    const c = await createOk(ids.a, { roomKey: "WORKSHOP" });
-    await cron(MARCH_16);
-    await cron(new Date(MARCH_16.getTime() + 8 * DAY));
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: c } })).status, "SUSPENDED");
-    const res = await life.resumeShift({ shiftId: c, adminId: ids.admin, waiveUnpaid: true, note: "הסכמה" });
-    assert.ok(res.waived >= 1);
-    assert.equal((await prisma.shiftCharge.findFirstOrThrow({ where: { shiftId: c, status: "WAIVED" } })).resolvedById, ids.admin);
-    assert.equal(await shiftPayments(), 0);
+    await cron(new Date("2027-05-14T05:00:00Z"));
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE", "ב-14.5 התקופה עוד לא הסתיימה");
+    const run = await cron(new Date("2027-05-15T05:00:00Z"));
+    assert.ok(run.outcome === "DONE" && run.summary.ended === 1, JSON.stringify(run));
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ENDED");
+    assert.deepEqual((await chargesOf(shiftId)).map((c) => c.status), ["PAID", "PENDING", "PENDING"], "יתרות פתוחות נשארות פתוחות");
+    assert.equal((await views.listShiftsAdmin({}, undefined, new Date("2027-05-15T05:00:00Z")))[0].unpaidCharges, 2);
   });
 
-  test("רגרסיה: חידוש מושעית אינו נחסם בחיוב עתידי שמועדו טרם הגיע, ואינו מוותר עליו; חיוב שמועדו הגיע עדיין חוסם", async () => {
+  test("ססיה שהושעתה בהסדר הקודם: נשארת מושעית עד הפעלה מחדש ע\"י מנהל; ההפעלה אינה מוחלת ואינה מסמנת תשלום", async () => {
     const shiftId = await createOk();
-    const MARCH_16 = new Date(MARCH_15.getTime() + DAY);
-    await cron(MARCH_16);
-    await cron(new Date(MARCH_16.getTime() + 7 * DAY + HOUR));
+    await legacyOverdue(shiftId, "2027-03");
+    await prisma.shift.update({ where: { id: shiftId }, data: { status: "SUSPENDED", suspendedAt: MARCH_15, suspensionReason: "payment_failed:2027-03" } });
+    await cron(MARCH_15);
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "SUSPENDED");
-    assert.equal((await chargeOf(shiftId, "2027-04")).status, "PENDING", "אפריל (15.4) עתידי");
-
-    // מרץ (שמועדו הגיע) עדיין לא שולם: חוסם
-    const RESUME_AT = new Date("2027-03-25T10:00:00Z");
-    await assert.rejects(() => life.resumeShift({ shiftId, adminId: ids.admin, now: RESUME_AT }), { code: "CONFLICT" });
-
-    // מרץ שולם: החידוש מצליח למרות שאפריל עדיין ממתין, ואפריל נשאר לגבייה במועדו (לא נמחל)
-    await life.recordManualPayment({ chargeId: (await chargeOf(shiftId, "2027-03")).id, adminId: ids.admin, amountAgorot: MONTHLY, paidOn: "2027-03-25", confirm: true, now: RESUME_AT });
-    const res = await life.resumeShift({ shiftId, adminId: ids.admin, now: RESUME_AT });
-    assert.equal(res.waived, 0);
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE");
-    const april = await chargeOf(shiftId, "2027-04");
-    assert.deepEqual([april.status, april.resolvedById], ["PENDING", null]);
-
-    // ויתור בחידוש: רק על מה שמועדו הגיע; החיוב העתידי לא נמחל
-    const b = await createOk(ids.b, { roomKey: "ROOM4" });
-    await cron(MARCH_16);
-    await cron(new Date(MARCH_16.getTime() + 7 * DAY + HOUR));
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: b } })).status, "SUSPENDED");
-    const waived = await life.resumeShift({ shiftId: b, adminId: ids.admin, waiveUnpaid: true, note: "הסכמה", now: RESUME_AT });
-    assert.equal(waived.waived, 1, "רק מרץ");
-    assert.deepEqual((await chargesOf(b)).map((c) => [c.month, c.status]), [["2027-02", "PAID"], ["2027-03", "WAIVED"], ["2027-04", "PENDING"]]);
+    await assert.rejects(() => create(ids.c), { code: "CONFLICT" }, "המשבצת חסומה לאחרים");
+    await assert.rejects(() => life.resumeShift({ shiftId, adminId: ids.a }), { code: "FORBIDDEN" });
+    await life.resumeShift({ shiftId, adminId: ids.admin, now: MARCH_15 });
+    const resumed = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } });
+    assert.deepEqual([resumed.status, resumed.suspendedAt, resumed.resumedById], ["ACTIVE", null, ids.admin]);
+    assert.deepEqual((await chargesOf(shiftId)).map((c) => [c.status, c.resolvedById === null]), [["PAID", false], ["FAILED", true], ["PENDING", true]]);
   });
 
   // ───────────── בקשות שינוי וביטול ─────────────
@@ -1075,51 +1010,6 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     assert.equal(await prisma.credit.count({ where: { userId: ids.a, reason: "restored_from_expired_balance" } }), 1);
   });
 
-  // ───────────── תשלום ידני שלא התקבל במועד ─────────────
-
-  test("תשלום ידני שלא התקבל במועד נכנס למנגנון החובות: תקופת חסד של 7 ימים, השעיה, וניקוי באישור מנהל; הכול ביומן הביקורת", async () => {
-    const res = await create(ids.c);
-    const shiftId = res.shiftId;
-    assert.equal(await prisma.auditLog.count({ where: { action: "shift.create_manual", entityId: shiftId } }), 1);
-
-    // ביום המועד (15.2) עוד אין איחור; ביום שאחריו החיוב עובר לכישלון ומתחילה תקופת חסד
-    await cron(new Date("2027-02-15T20:00:00Z"));
-    assert.equal((await chargeOf(shiftId, "2027-02")).status, "PENDING");
-    const overdueAt = new Date("2027-02-16T05:00:00Z");
-    const r = await cron(overdueAt);
-    assert.ok(r.outcome === "DONE" && r.summary.manualOverdue === 1, JSON.stringify(r));
-    const overdue = await chargeOf(shiftId, "2027-02");
-    assert.deepEqual([overdue.status, overdue.failureCode], ["FAILED", "manual_payment_overdue"]);
-    assert.equal(overdue.graceUntil!.getTime() - overdueAt.getTime(), 7 * DAY);
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE", "בתקופת החסד המשמרת פעילה");
-    assert.equal(await prisma.auditLog.count({ where: { action: "shift_charge.manual_overdue", entityId: overdue.id } }), 1);
-    await cron(new Date("2027-02-16T15:00:00Z"));
-    assert.equal(await prisma.auditLog.count({ where: { action: "shift_charge.manual_overdue", entityId: overdue.id } }), 1, "אי-איחור כפול");
-    assert.equal(await prisma.payment.count({ where: { userId: ids.c } }), 0, "אין שום חיוב אוטומטי");
-
-    // הכספים: החוב מופיע כחוב שטרם נגבה
-    const sf = await views.listShiftsAdmin({ status: "ACTIVE" }, undefined, overdueAt);
-    assert.deepEqual(sf.map((x) => [x.id, x.unpaidCharges]), [[shiftId, 1]]);
-
-    // אחרי 7 ימים בלי תשלום: השעיה (נרשמת ביומן), והמשבצות נשמרות
-    const r2 = await cron(new Date("2027-02-23T06:00:00Z"));
-    assert.ok(r2.outcome === "DONE" && r2.summary.suspended === 1, JSON.stringify(r2));
-    assert.deepEqual([(await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, (await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).suspensionReason], ["SUSPENDED", "payment_failed:2027-02"]);
-    assert.equal(await prisma.auditLog.count({ where: { action: "shift.suspended_nonpayment", entityId: shiftId } }), 1);
-    assert.equal(await prisma.appointment.count({ where: { source: "SHIFT", status: "CONFIRMED" } }), SESSIONS);
-
-    // תיעוד התשלום באישור מפורש מסדיר את החוב; חידוש המשמרת הוא החלטה נפרדת
-    await assert.rejects(() => life.recordManualPayment({ chargeId: overdue.id, adminId: ids.admin, amountAgorot: MONTHLY, paidOn: "2027-02-24", confirm: false, now: new Date("2027-02-24T09:00:00Z") }), { code: "INVALID" });
-    assert.equal((await chargeOf(shiftId, "2027-02")).status, "FAILED", "בלי אישור מפורש לא מסומן כשולם");
-    await life.recordManualPayment({ chargeId: overdue.id, adminId: ids.admin, amountAgorot: MONTHLY, paidOn: "2027-02-24", reference: "העברה בנקאית", confirm: true, now: new Date("2027-02-24T09:00:00Z") });
-    const settled = await chargeOf(shiftId, "2027-02");
-    assert.deepEqual([settled.status, settled.graceUntil, settled.failureCode, settled.manualPaidOn], ["PAID", null, null, "2027-02-24"]);
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "SUSPENDED");
-    await life.resumeShift({ shiftId, adminId: ids.admin, waiveUnpaid: true, now: new Date("2027-02-24T10:00:00Z") });
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE");
-    assert.equal(await prisma.auditLog.count({ where: { action: "shift_charge.manual_payment", entityId: overdue.id } }), 1);
-  });
-
   // ───────────── שער ורגרסיה ─────────────
 
   test("שער סגור כברירת מחדל: בלי SHIFTS_ENABLED או בלי ספק תקף אין ספק משמרות; mock אינו ספק באתר", () => {
@@ -1160,11 +1050,9 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     assert.deepEqual([s.status, s.usable, s.occurrencePriceAgorot, s.counts.scheduled], ["ACTIVE", true, OCC_FEB, SESSIONS]);
     assert.deepEqual([s.monthlyPriceAgorot, s.totalAgorot, s.makeupOwed], [MONTHLY, 3 * MONTHLY, 0]);
     assert.deepEqual(
-      s.months.map((m) => [m.month, m.dueDate, m.count, m.amountAgorot, m.chargeStatus]),
+      s.charges.map((c) => [c.month, c.dueDate, c.occurrenceCount, c.amountAgorot, c.status]),
       [["2027-02", "2027-02-15", 4, MONTHLY, "PAID"], ["2027-03", "2027-03-15", 5, MONTHLY, "PENDING"], ["2027-04", "2027-04-15", 4, MONTHLY, "PENDING"]]
     );
-    assert.deepEqual(s.nextCharge, { month: "2027-03", dueDate: "2027-03-15", amountAgorot: MONTHLY });
-    assert.equal(s.charges.length, 3);
     assert.ok(s.upcoming.length > 0 && s.upcoming.length <= 6);
     assert.ok(!JSON.stringify(mine).includes(ids.b));
     const pendingView = await views.getMyShifts({ userId: ids.pending, now: NOW });
@@ -1191,12 +1079,11 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
       ["2027-04", "2027-04-15", MONTHLY, "PENDING"],
     ]);
 
-    // הריצה היומית לעולם אינה מחייבת, גם אחרי שמועד החיוב עבר
+    // התחזוקה היומית אינה מחייבת ואינה נוגעת בתשלומים
     await cron(new Date("2027-02-16T05:00:00Z"));
     assert.equal(await prisma.payment.count({ where: { userId: ids.c } }), 0);
-    const late = await chargeOf(shiftId, "2027-02");
-    assert.deepEqual([late.status, late.failureCode], ["FAILED", "manual_payment_overdue"], "תשלום ידני שלא התקבל במועד הוא חוב (אין חיוב אוטומטי)");
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE", "בתקופת החסד המשמרת פעילה");
+    assert.equal((await chargeOf(shiftId, "2027-02")).status, "PENDING");
+    await legacyOverdue(shiftId, "2027-02");
 
     // תיעוד תשלום: הרשאות, אישור מפורש, סכום מדויק, תאריך תקין
     const c1 = await chargeOf(shiftId, "2027-02");
@@ -1218,7 +1105,7 @@ describe("משמרות קבועות וחיוב חודשי: מול PostgreSQL מ�
     assert.deepEqual([audit[0].adminId, audit[0].userId, audit[0].outcome], [ids.admin, ids.c, "ok"]);
 
     const view = (await views.getMyShifts({ userId: ids.c, now: new Date("2027-02-17T09:00:00Z") })).shifts[0];
-    assert.deepEqual(view.months[0].manual, { amountAgorot: MONTHLY, paidOn: "2027-02-16", reference: "קבלה 17" });
+    assert.deepEqual(view.charges[0].manual, { amountAgorot: MONTHLY, paidOn: "2027-02-16", reference: "קבלה 17" });
 
     // תיעוד שני החיובים האחרים; בסוף התקופה המשמרת מסתיימת, בלי חיוב רביעי
     for (const month of ["2027-03", "2027-04"]) {

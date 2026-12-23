@@ -26,7 +26,7 @@ import { SESSIONS_TOTAL } from "@/lib/shifts/sessions-model";
  * מודל הנתונים (בלי טבלה חדשה): Payment אחד (purpose = SHIFT_PURCHASE) על המחיר הכולל, שמקושר לססיה ב-Shift.purchasePaymentId.
  * שלוש שורות ה-ShiftCharge (S1..S3) נשארות כשורות פריסה פנימיות במחיר קבוע לכל קבוצה (סכומן = המחיר הכולל) וללא Payment
  * משלהן: כשהעסקה המלאה מאומתת הן מסומנות כשולמות יחד ובאותה טרנזקציה שמפעילה את הססיה. לכן כל עסקה נספרת פעם אחת בדוחות
- * (הדוחות סופרים Payment שהצליח), ואין חוב, תקופת חסד או השעיה על חיוב חודשי בססיה ששולמה מראש.
+ * (הדוחות סופרים Payment שהצליח), ואין חוב או חיוב עתידי. גם ססיה שמנהל פותח או מחדש עבור לקוח עוברת באותו מסלול.
  *
  * מחזור חיים: startShiftPurchase יוצר ססיה PENDING עם מפגשים שמורים (Appointment בסטטוס PENDING_PAYMENT עם holdExpiresAt, כמו החזקת
  * הזמנה: אחרי הפקיעה הם אינם חוסמים גם לפני שהניקוי רץ) ובקשת תשלום אחת. finalizeShiftPayment מאמת מול הספק בצד השרת בלבד
@@ -95,6 +95,11 @@ export async function quoteShiftPurchase(params: { userId: string; roomKey: Room
   };
 }
 
+async function assertAdminActor(adminId: string) {
+  const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { role: true } });
+  if (admin?.role !== "ADMIN") throw new ShiftError(msg("SESSION_ADMIN_ONLY"), "FORBIDDEN");
+}
+
 // ───────────────────────────── התחלת רכישה ─────────────────────────────
 
 export async function startShiftPurchase(params: {
@@ -106,10 +111,13 @@ export async function startShiftPurchase(params: {
   provider: PaymentProvider;
   /** חידוש: הססיה הקודמת (באישור הלקוח, רק על ססיה שלו) */
   renewedFromShiftId?: string;
+  /** מנהל שפותח את הרכישה עבור הלקוח. אותה עסקה ואותן בדיקות; בלעדיו הלקוח עצמו */
+  adminId?: string;
   now?: Date;
 }): Promise<StartedShiftPurchase> {
   const { userId, roomKey, windowId, startDate, clientKey, provider, now = new Date() } = params;
   assertOnlineShiftPaymentAllowed(provider);
+  if (params.adminId !== undefined) await assertAdminActor(params.adminId);
   if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
 
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true, adultDeclaredAt: true } });
@@ -184,12 +192,12 @@ export async function startShiftPurchase(params: {
             sessionsTotal: SESSIONS_TOTAL,
             renewedFromShiftId: params.renewedFromShiftId ?? null,
             idempotencyKey: `shift:${userId}:${clientKey}`,
-            createdById: userId,
+            createdById: params.adminId ?? userId,
             purchasePaymentId: created.id,
             holdExpiresAt,
           },
         });
-        for (const m of plan.months) {
+        for (const m of plan.groups) {
           await tx.shiftCharge.create({ data: { shiftId: shift.id, month: m.month, dueDate: m.dueDate, amountAgorot: m.amountAgorot, occurrenceCount: m.count, isFirst: m.isFirst, status: "PENDING" } });
         }
         for (const occ of plan.occurrences) {
@@ -208,6 +216,9 @@ export async function startShiftPurchase(params: {
         }
         return tx.payment.findUniqueOrThrow({ where: { id: created.id }, include: { shiftPurchase: true } });
       });
+      if (params.adminId && !resumed) {
+        await writeAudit(prisma, { action: "shift_purchase.opened_by_admin", adminId: params.adminId, userId, entityType: "Payment", entityId: payment.id, outcome: "ok", after: { amountAgorot: payment.amountAgorot, roomKey, startDate, windowId } });
+      }
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
       // בקשה מקבילה עם אותו מפתח הקדימה אותנו
@@ -256,13 +267,15 @@ export async function startShiftPurchase(params: {
 }
 
 /**
- * חידוש עצמאי של ססיה: אותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה (או מהיום הפנוי הקרוב), במחיר הנוכחי. רק על ססיה של הלקוח
- * עצמו שאינה מבוטלת, ובאישור מפורש. אותה רכישה מקוונת בדיוק (עסקה אחת, החזקה, תשלום), ללא חידוש אוטומטי.
+ * חידוש ססיה: אותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה (או מהיום הפנוי הקרוב), במחיר הנוכחי, באישור מפורש. אותה רכישה
+ * בדיוק (עסקה אחת, החזקה, תשלום), ללא חידוש אוטומטי. לקוח מחדש רק ססיה שלו; מנהל (adminId) מחדש עבור בעל הססיה.
  */
-export async function startShiftRenewal(params: { userId: string; shiftId: string; confirm: unknown; clientKey: string; provider: PaymentProvider; now?: Date }) {
-  const { userId, shiftId, clientKey, provider, now = new Date() } = params;
+export async function startShiftRenewal(params: { userId?: string; adminId?: string; shiftId: string; confirm: unknown; clientKey: string; provider: PaymentProvider; now?: Date }) {
+  const { userId, adminId, shiftId, clientKey, provider, now = new Date() } = params;
   if (params.confirm !== true) throw new ShiftError(msg("RENEW_CONFIRM_REQUIRED"), "INVALID");
-  const shift = await prisma.shift.findFirst({ where: { id: shiftId, userId }, include: { room: true } });
+  if (adminId !== undefined) await assertAdminActor(adminId);
+  else if (!userId) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
+  const shift = await prisma.shift.findFirst({ where: { id: shiftId, ...(adminId === undefined ? { userId } : {}) }, include: { room: true } });
   if (!shift) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
   if (shift.status === "CANCELLED" || shift.status === "PENDING") throw new ShiftError(msg("SESSION_NOT_RENEWABLE"), "CONFLICT");
   const today = jerusalemTodayIso(now);
@@ -270,7 +283,7 @@ export async function startShiftRenewal(params: { userId: string; shiftId: strin
   while (weekdayOf(startDate) !== shift.weekday) startDate = addDays(startDate, 1);
   // ססיה שהסתיימה מזמן: המפגש הראשון של התקופה החדשה הוא היום בשבוע הקרוב (לא בעבר)
   while (startDate < today) startDate = addDays(startDate, 7);
-  return startShiftPurchase({ userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, clientKey, provider, renewedFromShiftId: shift.id, now });
+  return startShiftPurchase({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, clientKey, provider, renewedFromShiftId: shift.id, adminId, now });
 }
 
 // ───────────────────────────── אימות והפעלה ─────────────────────────────
@@ -328,7 +341,7 @@ async function activateInTx(paymentId: string, now: Date): Promise<ActivateResul
     }
     await tx.payment.updateMany({ where: { id: paymentId, status: { not: "SUCCEEDED" } }, data: { status: "SUCCEEDED", paidAt: now, failureCode: null } });
     await tx.shift.update({ where: { id: shift.id }, data: { status: "ACTIVE", holdExpiresAt: null, cancelledAt: null, cancelReason: null } });
-    // שלוש שורות הפריסה נסגרות יחד: העסקה אחת, ולכן אין להן Payment משלהן ואין חוב, תקופת חסד או השעיה על חיוב חודשי
+    // שלוש שורות הפריסה נסגרות יחד: העסקה אחת, ולכן אין להן Payment משלהן ואין חוב
     await tx.shiftCharge.updateMany({
       where: { shiftId: shift.id, status: { in: ["PENDING", "WAIVED", "FAILED"] } },
       data: { status: "PAID", paidAt: now, claimedAt: null, failureCode: null, graceUntil: null, note: `online_single_payment:${paymentId}` },

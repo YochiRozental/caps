@@ -3,53 +3,37 @@ import { prisma as defaultDb } from "@/lib/prisma";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import { audit, isUniqueViolation } from "@/lib/payments/shared";
-import { billingMonths, monthKeyOf } from "@/lib/shifts/calendar";
+import { monthKeyOf } from "@/lib/shifts/calendar";
 import { writeAudit } from "@/lib/finance/audit";
-import { CRON_STALE_RUN_MS, MAKEUP_CREDIT_VALIDITY_DAYS, SHIFT_BILLING_JOB, SHIFT_GRACE_DAYS } from "@/lib/shifts/policy";
+import { CRON_STALE_RUN_MS, MAKEUP_CREDIT_VALIDITY_DAYS, SHIFT_MAINTENANCE_JOB } from "@/lib/shifts/policy";
 
 /**
- * מעקב חודשי אחרי חיובי משמרות: בדיוק שלושה חיובים, במועדים שמחושבים מתאריך ההתחלה (calendar.ts). שורה אחת ב-ShiftCharge
- * לכל (משמרת, מפתח חודש), שנוצרת מראש ביצירת המשמרת. הסכום הוא תמיד המחיר החודשי הקבוע של המשמרת (בלי חישוב יחסי).
- *
- * אין כרטיס שמור ואין חיוב אוטומטי: כל משמרת מנוהלת בתשלום ידני, והמנהל מתעד כל תשלום שהתקבל (recordManualPayment).
- * הריצה היומית רק מסמנת תשלום ידני שלא התקבל במועד (תקופת חסד ואז השעיה), נותנת שעות חלופיות ומסיימת משמרות שהסתיימו.
+ * תחזוקת ססיות: ריצה יומית (ואפשרות להפעלה ידנית) שנותנת שעות חלופיות שטרם ניתנו ומעדכנת את הסטטוס של ססיות שהסתיימו.
+ * אינה גובה, אינה יוצרת חיובים, אינה קובעת חוב ואינה משעה: ססיה משולמת בעסקה אחת מול Grow (purchase.ts).
  */
-
-const DAY_MS = 24 * 3600_000;
-
-export function graceDeadline(from: Date): Date {
-  return new Date(from.getTime() + SHIFT_GRACE_DAYS * DAY_MS);
-}
-
-export function currentMonthKey(now: Date): string {
-  return monthKeyOf(jerusalemTodayIso(now));
-}
 
 // ───────────────────────────── הרצה יומית ─────────────────────────────
 
-export interface BillingRunSummary {
-  period: string;
-  /** חיובים ידניים שלא התקבלו במועד ונכנסו לתקופת חסד */
-  manualOverdue: number;
-  suspended: number;
+export interface MaintenanceSummary {
+  /** ססיות שתקופתן הסתיימה והסטטוס שלהן עודכן */
   ended: number;
   /** זיכויי שעות חלופיות שניתנו בריצה זו (רשת ביטחון להשלמה) */
   makeupGranted: number;
   errors: number;
 }
 
-export type BillingRunResult =
+export type MaintenanceResult =
   | { outcome: "ALREADY_RUNNING" }
-  | { outcome: "DONE"; runId: string; status: "SUCCEEDED" | "PARTIAL" | "FAILED"; summary: BillingRunSummary };
+  | { outcome: "DONE"; runId: string; status: "SUCCEEDED" | "PARTIAL" | "FAILED"; summary: MaintenanceSummary };
 
 /** תפיסת הריצה: שורת CronRun בסטטוס RUNNING אחת לכל עבודה (אינדקס ייחודי חלקי). ריצה נטושה (stale) נלקחת */
 async function acquireRun(db: PrismaClient, params: { period: string; trigger: string; now: Date }) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await db.cronRun.create({ data: { job: SHIFT_BILLING_JOB, period: params.period, trigger: params.trigger, startedAt: params.now } });
+      return await db.cronRun.create({ data: { job: SHIFT_MAINTENANCE_JOB, period: params.period, trigger: params.trigger, startedAt: params.now } });
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
-      const running = await db.cronRun.findFirst({ where: { job: SHIFT_BILLING_JOB, status: "RUNNING" } });
+      const running = await db.cronRun.findFirst({ where: { job: SHIFT_MAINTENANCE_JOB, status: "RUNNING" } });
       if (running && params.now.getTime() - running.startedAt.getTime() < CRON_STALE_RUN_MS) return null;
       if (running) {
         await db.cronRun.updateMany({
@@ -63,70 +47,23 @@ async function acquireRun(db: PrismaClient, params: { period: string; trigger: s
 }
 
 /**
- * הרצה יומית (מיועדת ל-Render Cron, מדי יום; אידמפוטנטית לחלוטין, כך שהרצה חוזרת/כפולה בטוחה). אינה מחייבת דבר:
- *  1) תשלום ידני שלא התקבל במועדו נכנס לתקופת חסד  2) השעיית משמרות שתקופת החסד שלהן חלפה
- *  3) זיכוי שעות חלופיות שטרם ניתן  4) סיום משמרות שתקופתן חלפה וכל חודשיהן שולמו/אופסו.
+ * אידמפוטנטית לחלוטין (Render Cron, מדי יום; הרצה חוזרת/כפולה בטוחה):
+ *  1) זיכוי שעות חלופיות שטרם ניתן  2) ססיה פעילה שתאריך הסיום שלה עבר מסומנת ENDED.
+ * שורות התשלום אינן משתנות: יתרה שנשארה מהסדר תשלומים קודם נשארת כפי שהיא וממשיכה להופיע בדוחות.
  * ריצה אחת בכל רגע (CronRun). כל ריצה ותוצאותיה מתועדות.
  */
-export async function runMonthlyShiftBilling(params: { trigger: string; now?: Date; db?: PrismaClient }): Promise<BillingRunResult> {
+export async function runShiftMaintenance(params: { trigger: string; now?: Date; db?: PrismaClient }): Promise<MaintenanceResult> {
   const { trigger, now = new Date(), db = defaultDb } = params;
-  const period = currentMonthKey(now);
-  const run = await acquireRun(db, { period, trigger, now });
+  const todayIso = jerusalemTodayIso(now);
+  const run = await acquireRun(db, { period: monthKeyOf(todayIso), trigger, now });
   if (!run) return { outcome: "ALREADY_RUNNING" };
 
-  const summary: BillingRunSummary = { period, manualOverdue: 0, suspended: 0, ended: 0, makeupGranted: 0, errors: 0 };
+  const summary: MaintenanceSummary = { ended: 0, makeupGranted: 0, errors: 0 };
   let fatal = false;
   try {
-    // 1) תשלום ידני שלא התקבל במועדו: נכנס למנגנון החובות (תקופת חסד של 7 ימים ואז השעיה)
-    const todayIso = jerusalemTodayIso(now);
-    const overdue = await db.shiftCharge.findMany({
-      where: { status: "PENDING", dueDate: { lt: todayIso }, shift: { status: "ACTIVE" } },
-      include: { shift: { select: { userId: true } } },
-    });
-    for (const c of overdue) {
-      try {
-        const { count } = await db.shiftCharge.updateMany({
-          where: { id: c.id, status: "PENDING" },
-          data: { status: "FAILED", failureCode: "manual_payment_overdue", graceUntil: graceDeadline(now), lastAttemptAt: now, claimedAt: null },
-        });
-        if (count === 1) {
-          summary.manualOverdue++;
-          await writeAudit(db, { action: "shift_charge.manual_overdue", userId: c.shift.userId, entityType: "ShiftCharge", entityId: c.id, outcome: "ok", reason: `due:${c.dueDate}`, before: { status: "PENDING" }, after: { status: "FAILED", failureCode: "manual_payment_overdue" } });
-        }
-      } catch {
-        summary.errors++;
-      }
-    }
-
-    // 2) השעיה: חיוב שלא שולם ותקופת החסד שלו חלפה
-    const expired = await db.shiftCharge.findMany({ where: { status: "FAILED", graceUntil: { lte: now }, shift: { status: "ACTIVE" } }, select: { shiftId: true, month: true } });
-    const suspendShifts = [...new Map(expired.map((e) => [e.shiftId, e])).values()];
-    for (const e of suspendShifts) {
-      const { count } = await db.shift.updateMany({
-        where: { id: e.shiftId, status: "ACTIVE" },
-        data: { status: "SUSPENDED", suspendedAt: now, suspensionReason: `payment_failed:${e.month}` },
-      });
-      summary.suspended += count;
-      if (count === 1) await writeAudit(db, { action: "shift.suspended_nonpayment", entityType: "Shift", entityId: e.shiftId, outcome: "ok", reason: `payment_failed:${e.month}` });
-    }
-
-    // 3) רשת ביטחון: זיכוי שעות חלופיות שטרם ניתן למפגשים שדולגו במשמרות פעילות
-    summary.makeupGranted += (await grantMakeupCredits(db, now)).granted;
-
-    // 4) סיום: משמרת שתקופתה חלפה וכל חודשיה שולמו/אופסו
-    const finished = await db.shift.findMany({ where: { status: "ACTIVE", endDate: { lt: todayIso } }, include: { charges: true } });
-    for (const shift of finished) {
-      // מודל 12 המפגשים: שלוש קבוצות התשלום S1..S3. מודל ישן: שלושת החודשים
-      const months = shift.sessionModel === "SESSIONS_12" ? ["S1", "S2", "S3"] : billingMonths(shift.startDate);
-      const settled = months.every((m) => {
-        const c = shift.charges.find((x) => x.month === m);
-        return c && (c.status === "PAID" || c.status === "WAIVED");
-      });
-      if (settled) {
-        const { count } = await db.shift.updateMany({ where: { id: shift.id, status: "ACTIVE" }, data: { status: "ENDED" } });
-        summary.ended += count;
-      }
-    }
+    summary.makeupGranted = (await grantMakeupCredits(db, now)).granted;
+    const { count } = await db.shift.updateMany({ where: { status: "ACTIVE", endDate: { lt: todayIso } }, data: { status: "ENDED" } });
+    summary.ended = count;
   } catch {
     fatal = true;
     summary.errors++;
@@ -140,7 +77,7 @@ export async function runMonthlyShiftBilling(params: { trigger: string; now?: Da
 // ───────────────────────────── החזר על מופע ששולם ─────────────────────────────
 
 /**
- * החזר חלקי על חיוב חודשי ששולם (סגירת יום מפורשת / ביטול מאושר). אידמפוטנטי לפי מפתח; לעולם לא מחזיר יותר ממה שנגבה.
+ * החזר חלקי על שורת תשלום ששולמה (סגירת יום מפורשת / ביטול מאושר). אידמפוטנטי לפי מפתח; לעולם לא מחזיר יותר ממה שנגבה.
  * מחזיר את הסכום שהוחזר בפועל (0 אם אין מה להחזיר או שהספק נכשל; השורה נשארת למעקב ולניסיון חוזר).
  */
 export async function refundChargeAmount(params: {

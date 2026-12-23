@@ -2,13 +2,11 @@
  * מדיניות משמרות קבועות: מקום אחד לכל הקבועים העסקיים, כדי שאפשר יהיה לשנות אותם בעתיד בלי לחפש בקוד.
  */
 
-/** תקופת חסד אחרי שתשלום ידני לא התקבל במועדו: המשמרת נשארת פעילה. בתומה, אם החוב לא הוסדר, המשמרת עוברת ל-SUSPENDED */
-export const SHIFT_GRACE_DAYS = 7;
-
 /** ריצת Cron שנתקעה ב-RUNNING יותר מזה נחשבת נטושה, וריצה חדשה רשאית לקחת את מקומה */
 export const CRON_STALE_RUN_MS = 30 * 60_000;
 
-export const SHIFT_BILLING_JOB = "shift-billing";
+/** שם עבודת התחזוקה ב-CronRun. הערך נשאר כפי שהיה כדי לשמור על היסטוריית הריצות ועל נעילת הריצה */
+export const SHIFT_MAINTENANCE_JOB = "shift-billing";
 
 /** תוקף זיכוי שעות חלופיות אחרי סגירה ביוזמת ההנהלה (ימים מרגע מתן הזיכוי) */
 export const MAKEUP_CREDIT_VALIDITY_DAYS = 90;

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { listShiftsAdmin } from "@/lib/shifts/views";
-import { createShift } from "@/lib/shifts/schedule";
-import { gateProvider, int, mutationGuard, notFound, readJson, requireAdminUser, shiftErrorResponse, str } from "@/lib/shifts/http";
+import { startShiftPurchase } from "@/lib/shifts/purchase";
+import { adminPurchaseErrorResponse, adminPurchaseProvider } from "@/lib/shifts/admin-purchase-http";
+import { withoutProviderInternals } from "@/lib/payments/flow";
+import { gateProvider, mutationGuard, notFound, readJson, requireAdminUser, shiftErrorResponse, str } from "@/lib/shifts/http";
 import type { RoomKey } from "@/generated/prisma/client";
 
 /** כל המשמרות עם סינון לפי לקוח (שם/אימייל/טלפון), חדר, יום וסטטוס. הרשאת מנהל נבדקת בשרת מול המסד */
@@ -25,12 +27,12 @@ export async function GET(request: Request) {
 }
 
 /**
- * יצירת משמרת עבור לקוח ע"י מנהל, בתשלום ידני. היום בשבוע נגזר מתאריך ההתחלה, שהוא המפגש הראשון. אין כרטיס שמור ואין חיוב אוטומטי, והמנהל מתעד כל תשלום שהתקבל.
- * הלקוח חייב להיות מאושר ולא חסום (נבדק בשרת). בדיקות התנגשות, שעות פעילות ומסלול זהות להזמנה רגילה.
- * אידמפוטנטי לפי clientKey.
+ * פתיחת ססיה עבור לקוח ע"י מנהל: אותה רכישה כמו באתר, בעסקה אחת ב-Grow על מלוא הסכום. הססיה נוצרת כממתינה לתשלום
+ * (המפגשים שמורים לזמן ההחזקה) ומופעלת רק אחרי אימות התשלום בשרת. המחיר נקבע בשרת; אידמפוטנטי לפי clientKey.
  */
 export async function POST(request: Request) {
-  if (!gateProvider()) return notFound();
+  const gate = adminPurchaseProvider();
+  if (gate.response) return gate.response;
   const blocked = mutationGuard(request);
   if (blocked) return blocked;
   const admin = await requireAdminUser();
@@ -38,18 +40,16 @@ export async function POST(request: Request) {
   const body = await readJson(request);
   const userId = str(body?.userId);
   const roomKey = str(body?.roomKey) as RoomKey | undefined;
-  // היום נגזר מתאריך ההתחלה (המפגש הראשון). יום שנשלח בכל זאת חייב להיות מספר ולהתאים לתאריך (נבדק ב-createShift)
-  const weekday = int(body?.weekday);
   const windowId = str(body?.windowId);
   const startDate = str(body?.startDate);
   const clientKey = str(body?.clientKey);
-  if (!userId || !roomKey || !windowId || !startDate || !clientKey || (body?.weekday !== undefined && weekday === undefined)) {
-    return NextResponse.json({ error: "חסרים פרטים ליצירת המשמרת" }, { status: 400 });
+  if (!userId || !roomKey || !windowId || !startDate || !clientKey) {
+    return NextResponse.json({ error: "חסרים פרטים ליצירת הססיה" }, { status: 400 });
   }
   try {
-    const result = await createShift({ userId, roomKey, weekday, windowId, startDate, clientKey, createdById: admin.user.id });
-    return NextResponse.json(result, { status: result.status === "ACTIVE" ? 201 : result.status === "PENDING_REVIEW" ? 202 : 402 });
+    const started = await startShiftPurchase({ userId, roomKey, windowId, startDate, clientKey, provider: gate.provider, adminId: admin.user.id });
+    return NextResponse.json(withoutProviderInternals(started), { status: 201 });
   } catch (err) {
-    return shiftErrorResponse(err);
+    return adminPurchaseErrorResponse(err);
   }
 }
