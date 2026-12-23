@@ -2,12 +2,13 @@
 import { msg, type MessageRef } from "@/lib/booking-messages";
 
 /** מסלולי פעילות: לוח שעות משותף אחד לכל החדרים, וכל חלון שייך לאחד המסלולים */
-export const ACTIVITY_TYPES = ["BOYS", "GIRLS"] as const;
+export const ACTIVITY_TYPES = ["BOYS", "GIRLS", "FAMILIES"] as const;
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   BOYS: "בנים",
   GIRLS: "בנות",
+  FAMILIES: "משפחות",
 };
 
 /** מסלול ברירת המחדל לכל יום בשבוע (0 = ראשון): ראשון, שלישי וחמישי — בנות; שני, רביעי ושישי — בנים */
@@ -20,7 +21,10 @@ export const DEFAULT_WEEKDAY_ACTIVITY: Record<number, ActivityType> = {
   5: "BOYS",
 };
 
-/** מסלול ההזמנה של משתמש נקבע לפי המגדר שלו (גבר — בנים, אישה — בנות); אורח שאינו מחובר יכול רק לעיין בכל מסלול */
+/**
+ * מסלול ההזמנה של משתמש נקבע לפי המגדר שלו (גבר — בנים, אישה — בנות). חלון "משפחות" פתוח לכל לקוח מאושר, ולכן
+ * לקוח שמגדרו טרם הוגדר מקבל את המסלול FAMILIES: חלונות משפחות בלבד.
+ */
 export type BookingTrack = ActivityType;
 
 export function trackForGender(
@@ -38,7 +42,7 @@ export function activityMatches(
   activity: ActivityType,
   track?: BookingTrack,
 ): boolean {
-  return !track || activity === track;
+  return !track || activity === "FAMILIES" || activity === track;
 }
 
 /**
@@ -254,8 +258,8 @@ export function resolveDay(all: HoursWindow[], dateStr: string): ResolvedDay {
 }
 
 /**
- * תצוגת יום ללקוח (API ציבורי): רק חלונות המסלול הידוע שלו, בלי לחשוף את חלונות המסלול האחר כלל.
- * בלי מסלול ידוע (אורח, או לקוח שלא השלים מגדר) אין חלונות להצגה.
+ * תצוגת יום ללקוח (API ציבורי): רק החלונות שפתוחים לו (המסלול שלו ומשפחות), בלי לחשוף את חלונות המסלול האחר
+ * ואת החלוקה למסלולים: כולם מסומנים במסלול שלו, ורצופים מאוחדים. בלי מסלול (אורח) אין חלונות להצגה.
  */
 export function dayForTrack(
   day: ResolvedDay,
@@ -263,7 +267,9 @@ export function dayForTrack(
 ): ResolvedDay {
   return {
     ...day,
-    windows: track ? day.windows.filter((w) => w.activity === track) : [],
+    windows: track
+      ? matchingWindows(day, track).map((w) => ({ ...w, activity: track }))
+      : [],
   };
 }
 
@@ -408,7 +414,9 @@ export function hoursRejection(
   const closed = closedDayRejection(all, start, end);
   if (closed) return closed;
   if (source === "ADMIN") return null;
-  return bookingViolation(all, start, end, track) ? msg("OUTSIDE_HOURS") : null;
+  if (!bookingViolation(all, start, end, track)) return null;
+  // מסלול FAMILIES הוא של לקוח שמגדרו טרם הוגדר: מחוץ לחלונות המשפחות חסרה לו הגדרת חשבון
+  return msg(track === "FAMILIES" ? "ACCOUNT_SETUP_PENDING" : "OUTSIDE_HOURS");
 }
 
 /** טווח ברירת המחדל של יומן ביום ללא חלונות פתוחים ובלי הזמנות (8:00–20:00). אינו שעות פעילות — רק תצוגה */

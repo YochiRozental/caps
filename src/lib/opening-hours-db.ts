@@ -48,7 +48,7 @@ export async function loadDay(dateStr: string): Promise<ResolvedDay> {
   return resolveDay(await loadWindows(), dateStr);
 }
 
-/** מסלול ההזמנה של משתמש לפי המגדר שבפרופיל שלו (מהמסד, לא מהבקשה); undefined אם המגדר לא הוגדר */
+/** מסלול ההזמנה של משתמש לפי המגדר שבפרופיל שלו (מהמסד, לא מהבקשה); בלי מגדר — FAMILIES. undefined = אין משתמש */
 export async function trackForUser(
   userId: string,
 ): Promise<BookingTrack | undefined> {
@@ -56,7 +56,7 @@ export async function trackForUser(
     where: { id: userId },
     select: { gender: true },
   });
-  return trackForGender(user?.gender);
+  return user ? (trackForGender(user.gender) ?? "FAMILIES") : undefined;
 }
 
 /**

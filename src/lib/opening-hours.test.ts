@@ -764,3 +764,37 @@ test("חריג לתאריך פותח יום שהוגדר סגור רק באות�
   const closedException = [closedOn(MON, "חג")];
   assert.ok(hoursRejection(closedException, at(MON, 10), at(MON, 11), "ADMIN"));
 });
+
+// ---- מסלול משפחות: פתוח לכולם ----
+test("משפחות: פתוח לבנים, לבנות וללקוח בלי מגדר; שאר המסלולים נשארים כשהיו", () => {
+  const all = [weekly(0, 8, 12, "BOYS"), weekly(0, 12, 16, "FAMILIES"), weekly(0, 16, 20, "GIRLS")];
+  const day = resolveDay(all, SUN);
+  for (const track of ["BOYS", "GIRLS", "FAMILIES"] as const)
+    assert.equal(fitsOpening(day, 13 * 60, 14 * 60, track), true, track);
+  assert.equal(fitsOpening(day, 9 * 60, 10 * 60, "GIRLS"), false);
+  assert.equal(fitsOpening(day, 17 * 60, 18 * 60, "BOYS"), false);
+  assert.equal(fitsOpening(day, 9 * 60, 10 * 60, "FAMILIES"), false);
+  // הזמנה יכולה להימשך מחלון המסלול אל חלון המשפחות הצמוד
+  assert.equal(fitsOpening(day, 11 * 60, 13 * 60, "BOYS"), true);
+  assert.equal(fitsOpening(day, 15 * 60, 17 * 60, "GIRLS"), true);
+});
+
+test("משפחות: תצוגת הלקוח מאחדת עם המסלול שלו בלי לחשוף חלוקה; אורח לא רואה כלום", () => {
+  const day = resolveDay([weekly(0, 8, 12, "BOYS"), weekly(0, 12, 16, "FAMILIES"), weekly(0, 16, 20, "GIRLS")], SUN);
+  assert.deepEqual(dayForTrack(day, "BOYS").windows, [{ startMinutes: 8 * 60, endMinutes: 16 * 60, activity: "BOYS" }]);
+  assert.deepEqual(dayForTrack(day, "GIRLS").windows, [{ startMinutes: 12 * 60, endMinutes: 20 * 60, activity: "GIRLS" }]);
+  assert.deepEqual(dayForTrack(day, "FAMILIES").windows, [{ startMinutes: 12 * 60, endMinutes: 16 * 60, activity: "FAMILIES" }]);
+  assert.deepEqual(openingHoursResponseFor(day, null).windows, []);
+});
+
+test("משפחות: כמסלול יום שבועי וכחריג לתאריך; בלי מגדר, מחוץ לחלון משפחות נדרשת הגדרת חשבון", () => {
+  const all = [
+    { ...weekly(0, 7, 24, "FAMILIES"), dayDefault: true },
+    onDate(MON, 9, 12, "FAMILIES"),
+  ];
+  for (const date of [SUN, MON])
+    for (const track of ["BOYS", "GIRLS", "FAMILIES"] as const)
+      assert.equal(hoursRejection(all, at(date, 9), at(date, 10), "WEB", track), null, date + track);
+  assert.equal(hoursRejection(all, at(MON, 13), at(MON, 14), "WEB", "FAMILIES")?.code, "ACCOUNT_SETUP_PENDING");
+  assert.equal(validateWindows([{ startMinutes: 480, endMinutes: 720, activity: "FAMILIES" }]), null);
+});

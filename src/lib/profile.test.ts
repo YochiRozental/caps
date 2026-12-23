@@ -41,11 +41,9 @@ test("profileFieldSchemas: מגדר אינו חלק מסכמת הפרופיל ש
   assert.equal("gender" in profileFieldSchemas, false);
 });
 
-test("bookingBlockBody: בלי מגדר — חסימה כללית שאינה חושפת את השדה; פרטים אחרים חסרים — PROFILE_INCOMPLETE בלי gender", () => {
+test("bookingBlockBody: מגדר אינו חוסם כאן (נאכף לפי המועד); פרטים אחרים חסרים — PROFILE_INCOMPLETE בלי gender", () => {
   assert.equal(bookingBlockBody(FULL_DETAILS), null);
-  const pending = bookingBlockBody({ ...FULL_DETAILS, gender: null });
-  assert.equal(pending?.code, "ACCOUNT_SETUP_PENDING");
-  assert.equal(JSON.stringify(pending).includes("gender"), false);
+  assert.equal(bookingBlockBody({ ...FULL_DETAILS, gender: null }), null);
   const both = bookingBlockBody({ ...FULL_DETAILS, gender: null, phone: null });
   assert.equal(both?.code, "PROFILE_INCOMPLETE");
   assert.deepEqual(both?.missing, ["phone"]);

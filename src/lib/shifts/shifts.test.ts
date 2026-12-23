@@ -326,6 +326,26 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal(await prisma.shift.count({}), 3);
   });
 
+  test("מסלול משפחות: הזמנת קליניקה (אתר וטלפון) וססיה פתוחות לכל לקוח מאושר; בלי מגדר — רק בחלונות משפחות", async () => {
+    const nogender = (await prisma.user.create({ data: { name: "sh nogender", gender: null, status: "APPROVED" } })).id;
+    const slot = (date: string, h: number, userId: string, source: "WEB" | "IVR", roomKey: "ROOM1" | "ROOM2" | "ROOM4" = "ROOM4") =>
+      booking.createBookingHold({ userId, roomKey, startTime: new Date(`${date}T${h}:00:00+02:00`), endTime: new Date(`${date}T${h + 1}:00:00+02:00`), source, now: NOW });
+    await hoursDb.replaceWeekday(1, [], "FAMILIES", false); // יום שני כולו משפחות (ברירת מחדל שבועית)
+    await slot("2027-03-22", 10, ids.a, "WEB");
+    await slot("2027-03-22", 11, ids.female, "IVR");
+    await slot("2027-03-22", 12, nogender, "WEB");
+    await slot("2027-03-22", 13, nogender, "IVR");
+    // חריג לתאריך: יום שלישי (בנות) הופך למשפחות
+    await hoursDb.replaceDate("2027-03-23", { closed: false, windows: [{ startMinutes: 9 * 60, endMinutes: 12 * 60, activity: "FAMILIES" }] });
+    await slot("2027-03-23", 10, ids.b, "IVR");
+    // מסלולים אחרים לא השתנו
+    await assert.rejects(() => slot("2027-03-24", 10, ids.female, "WEB"), booking.BookingError, "רביעי בנים");
+    await assert.rejects(() => slot("2027-03-24", 10, nogender, "IVR"), /./);
+    await createOk(ids.female, { roomKey: "ROOM1" });
+    await createOk(nogender, { roomKey: "ROOM2" });
+    await assert.rejects(() => create(nogender, { startDate: "2027-02-16" }), { code: "INVALID" });
+  });
+
   test("רגרסיה: היום נגזר מתאריך ההתחלה, שהוא המפגש הראשון; יום שאינו תואם לתאריך נדחה, וכך גם שבת", async () => {
     // תאריך בלבד (רביעי 17.2): היום נגזר, והמפגש הראשון הוא בדיוק תאריך ההתחלה
     const id = await createOk(ids.a, { startDate: "2027-02-17" });

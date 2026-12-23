@@ -72,7 +72,7 @@ export const ACCOUNT_SETUP_PENDING = "ACCOUNT_SETUP_PENDING";
 
 /**
  * מגדר הוא שדה פנימי שמוגדר ע"י מנהל בלבד. לקוח אינו רואה ואינו ממלא אותו, ולכן הוא לעולם אינו מופיע ברשימת
- * "פרטים להשלמה" שנשלחת ללקוח. הדרישה העסקית נשמרת: בלי מגדר אין הזמנה (ראו getMissingBookingDetails)
+ * "פרטים להשלמה" שנשלחת ללקוח. בלי מגדר אפשר להזמין רק בחלונות "משפחות"; האכיפה לפי המועד (assertBookable)
  */
 export function splitMissingForClient(missing: MissingField[]): { clientMissing: Exclude<MissingField, "gender">[]; internalPending: boolean } {
   return {
@@ -83,9 +83,9 @@ export function splitMissingForClient(missing: MissingField[]): { clientMissing:
 
 /** תגובת חסימה אחידה להזמנה: null כשהכול תקין. אינה מכילה את שם השדה הפנימי */
 export function bookingBlockBody(user: BookingDetails): { error: string; code: string; missing?: string[] } | null {
-  const { clientMissing, internalPending } = splitMissingForClient(getMissingBookingDetails(user));
+  // מגדר אינו חוסם כאן: בחלונות "משפחות" הוא אינו נדרש, ובשאר המועדים assertBookable מחזיר ACCOUNT_SETUP_PENDING
+  const { clientMissing } = splitMissingForClient(getMissingBookingDetails(user));
   if (clientMissing.length > 0) return { ...messageBody("PROFILE_INCOMPLETE"), missing: clientMissing };
-  if (internalPending) return messageBody("ACCOUNT_SETUP_PENDING");
   return null;
 }
 

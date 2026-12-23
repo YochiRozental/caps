@@ -56,6 +56,8 @@ enum AppointmentPaymentStatus {
 enum ActivityType {
   BOYS
   GIRLS
+  /// פתוח לכל לקוח מאושר, ללא הגבלת מגדר
+  FAMILIES
 }
 
 enum BookingSource {
