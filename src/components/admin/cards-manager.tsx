@@ -190,7 +190,7 @@ export function CardsManager({ customer, financeEnabled, version = 0, onChanged 
       )}
       {data && <Pager page={page} pageSize={PAGE_SIZE} total={data.total} onPage={setPage} />}
 
-      {open && <PackagePolicyDialog pkg={open} onClose={() => setOpen(null)} onDone={(t) => { setOpen(null); done(t); }} onError={(t) => tell("error", t)} />}
+      {open && <PackagePolicyDialog pkg={open} ownerId={open.user.id} onClose={() => setOpen(null)} onDone={(t) => { setOpen(null); done(t); }} onError={(t) => tell("error", t)} />}
       {request && <PackageDecisionDialog row={request} onClose={() => setRequest(null)} onDone={(t) => { setRequest(null); done(t); }} onError={(t) => tell("error", t)} />}
       {debtId && <DebtByIdDialog debtId={debtId} onClose={() => setDebtId(null)} onDone={(t) => { setDebtId(null); done(t); }} onError={(t) => tell("error", t)} />}
       {creating && <ManualOrderDialog kind="PACKAGE" customer={customer} onClose={() => { setCreating(false); changed(); }} onDone={(t) => { setCreating(false); done(t); }} onChanged={changed} />}

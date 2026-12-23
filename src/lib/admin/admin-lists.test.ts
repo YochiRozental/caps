@@ -91,4 +91,39 @@ describe("רשימות הניהול מול מסד נתונים", { skip: !testUr
     session = null;
     assert.equal((await get("packages")).status, 401);
   });
+
+  test("בחירת לקוח: כל הזכאים בלי הקלדה, ממוינים לפי שם; חיפוש בכל חלק של שם, טלפון, ת\"ז ואימייל; הרשאת מנהל", async () => {
+    const mk = (name: string, extra: Record<string, unknown>) => prisma.user.create({ data: { name, role: "CLIENT", status: "APPROVED", emailVerifiedAt: new Date(), ...extra } as never });
+    await mk("תמר זילבר", { firstName: "תמר", lastName: "זילבר", phone: "0527654321", idNumber: "034567891", email: "tz.office@example.test" });
+    await mk("אביגיל כץ", { firstName: "אביגיל", lastName: "כץ", phone: "0541112222" });
+    await mk("בתיה ממתינה", { status: "PENDING", email: "waiting@example.test" });
+
+    session = { user: { id: ids.admin, role: "ADMIN" } };
+    const { GET } = await import("@/app/api/admin/customers/route");
+    const search = async (q: string, scope = "ORDER") => {
+      const res = await GET(new Request(`http://local.test/api/admin/customers?${new URLSearchParams({ q, scope })}`));
+      return { status: res.status, rows: ((await res.json()).customers ?? []) as Record<string, string>[] };
+    };
+    const names = async (q: string, scope?: string) => (await search(q, scope)).rows.map((r) => r.name);
+
+    const all = await names("");
+    assert.deepEqual(all, [...all].sort((a, b) => a.localeCompare(b, "he")));
+    assert.ok(all.includes("תמר זילבר") && all.includes("אביגיל כץ") && all.includes("alpha"));
+    assert.ok(!all.includes("admin") && !all.includes("בתיה ממתינה"), "רק לקוחות מאושרים");
+    assert.ok((await names("", "TRANSFER")).includes("בתיה ממתינה"));
+    for (const q of ["ילב", "מר ז", "ז", "7654", "052-765", "4567", "office@", "LPH"]) {
+      const found = await names(q);
+      assert.ok(found.includes(q === "LPH" ? "alpha" : "תמר זילבר"), q);
+      assert.ok(!found.includes("אביגיל כץ"), q);
+    }
+    assert.deepEqual(await names("אין כזה"), []);
+    assert.ok((await search("")).rows.every((r) => !("idNumber" in r)));
+
+    const admin = session!;
+    session = { user: { id: ids.a, role: "CLIENT" } };
+    assert.equal((await search("")).status, 403);
+    session = null;
+    assert.equal((await search("")).status, 403);
+    session = admin;
+  });
 });

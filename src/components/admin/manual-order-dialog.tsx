@@ -7,7 +7,8 @@ import { PaymentLink } from "@/components/shifts/payment-link";
 import { DayHours } from "@/components/hours-summary";
 import { AdminCheckout } from "@/components/payments/admin-checkout";
 import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
-import { CustomerPicker, type CustomerRef } from "@/components/admin/shared";
+import { CustomerPicker } from "@/components/admin/customer-picker";
+import type { CustomerRef } from "@/components/admin/shared";
 import { CommonMethods, ManualReceiptFields, emptyReceipt, isManualPay, receiptReady, type PayMethod } from "@/components/admin/payment-options";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
@@ -57,7 +58,7 @@ export function ManualOrderDialog({
     <Dialog title={title} labelId="manual-order" onClose={onClose}>
       <div className="space-y-4" data-testid="manual-order" data-kind={kind}>
         {!picked && !resumeHold ? (
-          <CustomerPicker onPick={setPicked} />
+          <CustomerPicker autoFocus onPick={setPicked} />
         ) : (
           <>
             {!customer && picked && (
