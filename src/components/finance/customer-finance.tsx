@@ -224,7 +224,7 @@ export function CustomerFinance({ id }: { id: string }) {
 
       {card.shifts.length > 0 && (
         <section>
-          <SectionTitle hint="חיובי משמרת מיוצגים בחיוב המשמרת, לא ברשומת חוב">משמרות וחיובים חודשיים</SectionTitle>
+          <SectionTitle hint="תשלום ססיה אינו נרשם כחוב">ססיות ותשלומים</SectionTitle>
           <ul className="space-y-3 mt-3">
             {card.shifts.map((s) => (
               <li key={s.id} className="card p-4 text-sm space-y-1">
@@ -232,7 +232,7 @@ export function CustomerFinance({ id }: { id: string }) {
                   <span>{s.room} · יום {WEEKDAY_NAMES[s.weekday]} · {windowLabel(s.windowId)}</span>
                   <span className="flex items-center gap-2">
                     <ToneBadge tone={SHIFT_STATUS_TEXT[s.status]?.tone ?? "neutral"}>{SHIFT_STATUS_TEXT[s.status]?.label ?? s.status}</ToneBadge>
-                    <Link className="text-brand-700 underline" href={`/admin/shifts?open=${s.id}`}>פרטי משמרת</Link>
+                    <Link className="text-brand-700 underline" href={`/admin/shifts?open=${s.id}`}>פרטי ססיה</Link>
                   </span>
                 </p>
                 <ul className="text-xs text-stone-600">

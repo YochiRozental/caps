@@ -1,13 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { runMonthlyShiftBilling } from "@/lib/shifts/billing";
+import { runShiftMaintenance } from "@/lib/shifts/maintenance";
 import { gateProvider } from "@/lib/shifts/http";
 
 /**
- * נקודת הכניסה לריצה היומית המתוזמנת של המשמרות (Render Cron, מדי יום בשעה קבועה; ההרצה אידמפוטנטית ולכן חוזרת/כפולה
- * בטוחה). אינה מחייבת דבר: אין כרטיס שמור ואין חיוב אוטומטי. מסמנת תשלום ידני שלא התקבל במועד, משעה משמרות שתקופת החסד
- * שלהן חלפה ומסיימת משמרות שהסתיימו. מוגנת בסוד נפרד (CRON_SECRET, לפחות 24 תווים) שנשלח ב-Authorization: Bearer,
- * ומושווה בזמן קבוע. בלי שער משמרות פתוח או בלי סוד מוגדר: 404, כאילו אינה קיימת.
+ * נקודת הכניסה לריצת תחזוקת הססיות היומית (Render Cron; אידמפוטנטית ולכן הרצה חוזרת/כפולה בטוחה). אינה גובה דבר: נותנת
+ * שעות חלופיות שטרם ניתנו ומעדכנת סטטוס של ססיות שהסתיימו. שם הנתיב נשאר כפי שהוגדר ב-Render. מוגנת בסוד נפרד
+ * (CRON_SECRET, לפחות 24 תווים) שנשלח ב-Authorization: Bearer ומושווה בזמן קבוע. בלי שער פתוח או בלי סוד: 404.
  */
 const MIN_SECRET_LENGTH = 24;
 
@@ -23,9 +22,9 @@ export async function POST(request: Request) {
   if (!timingSafeEqual(digest(presented), digest(secret))) return NextResponse.json({ error: "אין הרשאה" }, { status: 401 });
 
   try {
-    return NextResponse.json(await runMonthlyShiftBilling({ trigger: "cron" }));
+    return NextResponse.json(await runShiftMaintenance({ trigger: "cron" }));
   } catch (err) {
-    console.error("[cron] shift billing failed", err instanceof Error ? err.name : "unknown");
+    console.error("[cron] shift maintenance failed", err instanceof Error ? err.name : "unknown");
     return NextResponse.json({ error: "הריצה נכשלה" }, { status: 500 });
   }
 }

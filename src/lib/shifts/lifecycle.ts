@@ -16,7 +16,7 @@ import {
 } from "@/lib/shifts/calendar";
 import { windowPriceFor } from "@/lib/shifts/windows";
 import { requireActiveWindow } from "@/lib/shifts/windows-db";
-import { grantMakeupCredits, graceDeadline, refundChargeAmount } from "@/lib/shifts/billing";
+import { abortPendingShift, grantMakeupCredits, refundChargeAmount } from "@/lib/shifts/maintenance";
 import { createAppointment } from "@/lib/booking";
 import { lockUserBalances } from "@/lib/payments/shared";
 import { BookingError } from "@/lib/booking-error";
@@ -24,12 +24,13 @@ import type { RoomKey } from "@/generated/prisma/client";
 import { ShiftError } from "@/lib/shifts/errors";
 import { extendSessions12, planSessions12, rebalanceSessions12, SESSIONS_MODEL } from "@/lib/shifts/sessions12";
 import { MAX_NOTE_LENGTH, MAX_REASON_LENGTH } from "@/lib/shifts/policy";
-import { abortPendingShift, findRoomConflicts, planOccurrences } from "@/lib/shifts/schedule";
+import { findRoomConflicts, planOccurrences } from "@/lib/shifts/schedule";
 import { isUniqueViolation } from "@/lib/payments/shared";
 
 /**
- * מחזור החיים של משמרת אחרי היצירה: זכאות, השעיה וחידוש, בירור חיוב לא ידוע, תשלום ידני, סגירת יום ביוזמת ההנהלה
+ * מחזור החיים של משמרת אחרי היצירה: זכאות, השעיה וחידוש, סגירת יום ביוזמת ההנהלה
  * (שעה חלופית ללקוח), ובקשות שינוי/ביטול.
+ * תיעוד תשלום ידני ובירור חיוב "לא ידוע" קיימים רק לססיות מהסדר התשלומים הקודם (בלי עסקת Grow אחת).
  * כל פעולה כאן היא פעולת מנהל (או בקשת לקוח שאינה משנה דבר עד אישור) ונאכפת בשרת מול המסד.
  */
 
@@ -42,44 +43,18 @@ const clip = (value: string | undefined | null, max: number) => value?.trim().sl
 
 // ───────────────────────────── השעיה וחידוש ─────────────────────────────
 
-const UNPAID = ["FAILED", "UNKNOWN", "PENDING"] as const;
-
-/**
- * חיוב שחוסם חידוש: נכשל / במצב לא ידוע, או ממתין שמועד הפירעון שלו כבר הגיע (היום או קודם). חיוב עתידי שמועדו טרם
- * הגיע אינו חוב: הוא לא חוסם חידוש, ולא מוותר עליו בחידוש (הוא ייגבה במועדו). ממתין בלי מועד (נתון ישן) נחשב חוב.
- */
-function isOutstandingCharge(c: Pick<ShiftCharge, "status" | "dueDate">, todayIso: string): boolean {
-  if (!(UNPAID as readonly string[]).includes(c.status)) return false;
-  if (c.status !== "PENDING") return true;
-  return c.dueDate === null || c.dueDate <= todayIso;
-}
-
-/**
- * חידוש משמרת מושעית אחרי הסדרת חוב. המשמרת חוזרת לפעילות רק אם כל החיובים שמועדם הגיע שולמו/אופסו, או שהמנהל ויתר
- * במפורש (waiveUnpaid) על החיובים האלה: אין חידוש שקט שמתעלם מחוב. חיובים עתידיים אינם חוסמים ואינם נמחלים.
- */
-export async function resumeShift(params: { shiftId: string; adminId: string; waiveUnpaid?: boolean; note?: string; now?: Date; db?: PrismaClient }) {
-  const { shiftId, adminId, waiveUnpaid = false, note, now = new Date(), db = defaultDb } = params;
+/** החזרת ססיה מושעית לפעילות ע"י מנהל. אינה נוגעת בשורות התשלום: יתרה שנשארה מהסדר קודם אינה נמחלת ואינה מסומנת כשולמה */
+export async function resumeShift(params: { shiftId: string; adminId: string; now?: Date; db?: PrismaClient }) {
+  const { shiftId, adminId, now = new Date(), db = defaultDb } = params;
   await assertAdmin(db, adminId);
-  const shift = await db.shift.findUnique({ where: { id: shiftId }, include: { charges: true } });
-  if (!shift) throw new ShiftError("המשמרת לא נמצאה", "NOT_FOUND");
-  if (shift.status !== "SUSPENDED") throw new ShiftError("ניתן לחדש רק משמרת מושעית", "CONFLICT");
-
-  const todayIso = jerusalemTodayIso(now);
-  const unpaid = shift.charges.filter((c) => isOutstandingCharge(c, todayIso));
-  if (unpaid.length > 0 && !waiveUnpaid) {
-    throw new ShiftError("יש חיובים שלא הוסדרו. יש להסדיר אותם, או לוותר עליהם במפורש בחידוש", "CONFLICT");
-  }
-  await db.$transaction([
-    ...unpaid.map((c) =>
-      db.shiftCharge.update({ where: { id: c.id }, data: { status: "WAIVED", resolvedById: adminId, note: clip(`waived_on_resume${note ? `: ${note}` : ""}`, MAX_NOTE_LENGTH), graceUntil: null, claimedAt: null } })
-    ),
-    db.shift.update({
-      where: { id: shiftId },
-      data: { status: "ACTIVE", resumedAt: now, resumedById: adminId, suspendedAt: null, suspensionReason: null },
-    }),
-  ]);
-  return { shiftId, waived: unpaid.length };
+  const shift = await db.shift.findUnique({ where: { id: shiftId } });
+  if (!shift) throw new ShiftError("הססיה לא נמצאה", "NOT_FOUND");
+  if (shift.status !== "SUSPENDED") throw new ShiftError("ניתן להפעיל מחדש רק ססיה מושעית", "CONFLICT");
+  await db.shift.update({
+    where: { id: shiftId },
+    data: { status: "ACTIVE", resumedAt: now, resumedById: adminId, suspendedAt: null, suspensionReason: null },
+  });
+  return { shiftId };
 }
 
 /** השעיה ידנית ע"י מנהל. המשבצות נשמרות והמשמרת אינה מתבטלת */
@@ -120,7 +95,7 @@ export async function resolveUnknownCharge(params: { chargeId: string; adminId: 
   if (charge.paymentId) await db.payment.updateMany({ where: { id: charge.paymentId, status: "PENDING" }, data: { status: "FAILED", failureCode: "manual_not_charged" } });
   await db.shiftCharge.update({
     where: { id: chargeId },
-    data: { status: "FAILED", failureCode: "manual_not_charged", resolvedById: adminId, note: text, claimedAt: null, graceUntil: charge.graceUntil ?? graceDeadline(now) },
+    data: { status: "FAILED", failureCode: "manual_not_charged", resolvedById: adminId, note: text, claimedAt: null },
   });
   if (charge.isFirst && charge.shift.status === "PENDING") await abortPendingShift(db, charge.shiftId, "first_charge_failed", now);
   return { chargeId, status: "FAILED" as const };
@@ -348,6 +323,8 @@ export async function recordManualPayment(params: {
   if (paidOn > jerusalemTodayIso(now)) throw new ShiftError("תאריך קבלת התשלום לא יכול להיות עתידי", "INVALID");
   const charge = await db.shiftCharge.findUnique({ where: { id: chargeId }, include: { shift: true } });
   if (!charge) throw new ShiftError("החיוב לא נמצא", "NOT_FOUND");
+  // ססיה בעסקת Grow אחת משולמת רק דרך אימות העסקה: תיעוד ידני של קבוצה בודדת היה מסמן שולם בלי שהכסף התקבל
+  if (charge.shift.purchasePaymentId) throw new ShiftError("הססיה משולמת בעסקה אחת ב-Grow ואינה מתועדת ידנית", "CONFLICT");
   if (charge.status === "PAID") throw new ShiftError("החיוב כבר שולם", "CONFLICT");
   if (charge.status === "UNKNOWN") throw new ShiftError("מצב החיוב לא ידוע. יש להכריע אותו בבירור החיוב", "CONFLICT");
   if (charge.status !== "PENDING" && charge.status !== "FAILED") throw new ShiftError("לא ניתן לתעד תשלום בחיוב זה", "CONFLICT");

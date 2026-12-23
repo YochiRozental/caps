@@ -12,7 +12,7 @@ export const PAYMENT_STATUS: Record<string, { label: string; tone: "ok" | "pendi
   CANCELLED: { label: "בוטל", tone: "neutral" },
 };
 
-export const PURPOSE_LABEL: Record<string, string> = { BOOKING: "הזמנה", PACKAGE: "חבילת שעות", SHIFT_MONTH: "חיוב משמרת", DEBT: "חוב" };
+export const PURPOSE_LABEL: Record<string, string> = { BOOKING: "הזמנה", PACKAGE: "חבילת שעות", SHIFT_MONTH: "תשלום ססיה (הסדר קודם)", SHIFT_PURCHASE: "רכישת ססיה", DEBT: "חוב" };
 
 export const DEBT_STATUS: Record<string, { label: string; tone: "ok" | "pending" | "bad" | "neutral" }> = {
   OPEN: { label: "פתוח", tone: "bad" },

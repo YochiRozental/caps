@@ -213,7 +213,7 @@ test("הרשמה נדחית בשרת בלי אישור התקנון ומדיני
 
     assert.equal((await POST(registerRequest(VALID_REGISTRATION))).status, 201);
     assert.deepEqual(stub.versions.map((v) => v.kind).sort(), ["PRIVACY", "TERMS"]);
-    assert.ok(stub.versions.every((v) => v.publishedAt instanceof Date && /^29.11.2026-[0-9a-f]{12}$/.test(String(v.version))));
+    assert.ok(stub.versions.every((v) => v.publishedAt instanceof Date && /^(29\.11|23\.12)\.2026-[0-9a-f]{12}$/.test(String(v.version))));
     assert.equal(stub.acceptances.length, 2);
     for (const a of stub.acceptances) {
       assert.equal(a.userId, "u1");

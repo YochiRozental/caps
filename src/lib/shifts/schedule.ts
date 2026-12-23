@@ -1,39 +1,29 @@
 import type { PrismaClient, RoomKey } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
-import { blockingAppointmentWhere, lockRoomZone } from "@/lib/booking";
+import { blockingAppointmentWhere } from "@/lib/booking";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import { msg, renderMessage } from "@/lib/booking-messages";
 import { hoursRejection, resolveDay } from "@/lib/opening-hours";
 import { loadWindows, trackForUser } from "@/lib/opening-hours-db";
-import { isUniqueViolation } from "@/lib/payments/shared";
 import { CONFLICTING_ROOM_KEYS, ROOM_KEYS } from "@/lib/rooms";
 import { ensureRooms } from "@/lib/rooms-db";
 import {
   parseIso,
   weekdayOf,
-  billingDueDates,
-  billingMonths,
   occurrenceDatesBetween,
   occurrencePriceAgorot,
   occurrenceTimes,
   periodKeyOf,
-  shiftEndDate,
   validateStartDate,
   SHIFT_WEEKDAYS,
 } from "@/lib/shifts/calendar";
 import { requireActiveWindow } from "@/lib/shifts/windows-db";
-import { groupKey, planSessions12, SESSIONS_MODEL } from "@/lib/shifts/sessions12";
-import { addDays as addDaysIso } from "@/lib/shifts/calendar";
+import { groupKey, planSessions12 } from "@/lib/shifts/sessions12";
 import { windowPriceFor, type ShiftWindowDef } from "@/lib/shifts/windows";
-import { abortPendingShift, grantMakeupCredits } from "@/lib/shifts/billing";
-import { writeAudit } from "@/lib/finance/audit";
-
-export { abortPendingShift };
 import { ShiftError, type ShiftConflict } from "@/lib/shifts/errors";
-import { MAX_OPEN_SHIFTS_PER_USER } from "@/lib/shifts/policy";
 
 /**
- * תכנון ויצירה של משמרת קבועה. כל מופע הוא Appointment מאושר (source = SHIFT), ולכן מנגנון הזמינות וההתנגשויות הקיים
+ * תכנון ססיה קבועה (היצירה עצמה ברכישה: purchase.ts). כל מופע הוא Appointment מאושר (source = SHIFT), ולכן מנגנון הזמינות וההתנגשויות הקיים
  * (blockingAppointmentWhere + נעילת ה-advisory של אזור החדר) חל עליו כמות שהוא: הזמנות רגילות, החזקות פעילות ומשמרות
  * אחרות חוסמות, והבדיקה והיצירה אטומיות תחת אותה נעילה. הבדיקה בממשק (preview) היא הצעה בלבד.
  */
@@ -56,12 +46,11 @@ export interface ShiftPlan {
   conflicts: ShiftConflict[];
   startDate: string;
   endDate: string;
-  /** המחיר החודשי של המשבצת (תמונת מצב ליצירה) */
+  /** המחיר ל-4 מפגשים של המשבצת (תמונת מצב ליצירה) */
   monthlyPriceAgorot: number;
-  /** שלושת החיובים: מועד, סכום קבוע (בלי חישוב יחסי), וכמה מפגשים כלולים בתקופה */
-  months: { month: string; dueDate: string; count: number; amountAgorot: number; isFirst: boolean }[];
-  firstChargeAgorot: number;
-  /** סך שלושת החיובים */
+  /** שלוש שורות הפריסה הפנימיות (S1..S3), כולן במסגרת העסקה האחת */
+  groups: { month: string; dueDate: string; count: number; amountAgorot: number; isFirst: boolean }[];
+  /** המחיר הכולל ל-12 המפגשים */
   totalAgorot: number;
 }
 
@@ -79,35 +68,26 @@ export interface PlanInput {
    * מפורש למשבצת אחרת ממשיך לתמחר לפי המחיר שהלקוח כבר התחייב אליו, גם אם מחיר המשבצת עצמה נערך מאז.
    */
   priceOverrideAgorot?: number;
-  /**
-   * פנימי בלבד (לא נחשף בשום נתיב): תכנון לפי המודל הישן של שלושה חודשים קלנדריים, לבדיקות הרגרסיה של ססיות ישנות
-   * שעדיין לא הומרו. כל ססיה חדשה באתר נוצרת במודל 12 המפגשים.
-   */
-  legacyModel?: boolean;
 }
 
 /**
- * תכנון ססיה חדשה במודל המאושר: 12 מפגשים זכאים מתאריך ההתחלה, בשלוש קבוצות של 4 ושלושה תשלומים קבועים מראש.
- * התשלום הראשון היום (באישור), השני והשלישי במועד המפגש הראשון בקבוצתם. חג נדחה ומאריך את הססיה. לא כולל זמינות החדר.
+ * תכנון ססיה חדשה: 12 מפגשים זכאים מתאריך ההתחלה. התשלום הוא עסקה אחת על המחיר הכולל; שלוש הקבוצות של 4 נשמרות כשורות
+ * פריסה פנימיות (לדוחות ולהחזרים). חג נדחה ומאריך את הססיה. לא כולל זמינות החדר.
  */
 export async function buildPlan(input: PlanInput, db: PrismaClient = defaultDb): Promise<ShiftPlan> {
   const { startDate, now = new Date() } = input;
   const today = jerusalemTodayIso(now);
   const startError = validateStartDate(startDate, today);
   if (startError) throw new ShiftError(startError, "INVALID");
-  if (input.legacyModel) {
-    const legacy = await planOccurrences({ ...input, from: startDate, to: shiftEndDate(startDate), startDate }, db);
-    return { ...summarize(legacy.occurrences, startDate, legacy.window, today), conflicts: legacy.conflicts };
-  }
   const planned = await planSessions12({ userId: input.userId, roomKey: input.roomKey, weekday: input.weekday, windowId: input.windowId, from: startDate, allowInactiveWindow: input.allowInactiveWindow, priceOverrideAgorot: input.priceOverrideAgorot }, db);
   const price = planned.window.monthlyPriceAgorot;
   const occurrences: PlannedOccurrence[] = planned.occurrences.map((o) => ({ date: o.date, month: o.month, startTime: o.startTime, endTime: o.endTime, priceAgorot: o.priceAgorot, skipReason: o.skipReason, sessionNumber: o.sessionNumber }));
   const live = occurrences.filter((o) => !o.skipReason);
-  const months = [1, 2, 3].map((g) => {
-    const dates = live.filter((o) => o.month === groupKey(g));
-    return { month: groupKey(g), dueDate: g === 1 ? today : dates[0].date, count: dates.length, amountAgorot: price, isFirst: g === 1 };
+  const groups = [1, 2, 3].map((g) => {
+    const count = live.filter((o) => o.month === groupKey(g)).length;
+    return { month: groupKey(g), dueDate: today, count, amountAgorot: price, isFirst: g === 1 };
   });
-  return { occurrences, conflicts: planned.conflicts, startDate, endDate: planned.endDate, monthlyPriceAgorot: price, months, firstChargeAgorot: price, totalAgorot: price * months.length };
+  return { occurrences, conflicts: planned.conflicts, startDate, endDate: planned.endDate, monthlyPriceAgorot: price, groups, totalAgorot: price * groups.length };
 }
 
 /**
@@ -160,29 +140,6 @@ export async function planOccurrences(
   return { occurrences, conflicts, window: shiftWindow };
 }
 
-function summarize(occurrences: PlannedOccurrence[], startDate: string, window: ShiftWindowDef, todayIso: string) {
-  const live = occurrences.filter((o) => !o.skipReason);
-  // החיוב הראשון בעת אישור ההזמנה (היום), גם כשתאריך ההתחלה עתידי; השני והשלישי חודש וחודשיים אחרי תאריך ההתחלה
-  const dueDates = [todayIso, ...billingDueDates(startDate).slice(1)];
-  // שלושה חיובים בדיוק, כל אחד במחיר החודשי הקבוע (אין חישוב יחסי לחודש ראשון או אחרון)
-  const months = billingMonths(startDate).map((month, index) => ({
-    month,
-    dueDate: dueDates[index],
-    count: live.filter((o) => o.month === month).length,
-    amountAgorot: window.monthlyPriceAgorot,
-    isFirst: index === 0,
-  }));
-  return {
-    occurrences,
-    startDate,
-    endDate: shiftEndDate(startDate),
-    monthlyPriceAgorot: window.monthlyPriceAgorot,
-    months,
-    firstChargeAgorot: window.monthlyPriceAgorot,
-    totalAgorot: window.monthlyPriceAgorot * months.length,
-  };
-}
-
 type Db = Pick<PrismaClient, "appointment">;
 
 /** התנגשויות עם הזמנות מאושרות / החזקות פעילות / משמרות אחרות בחדר (ובחדרים המתנגשים בו) */
@@ -205,13 +162,6 @@ export async function findRoomConflicts(db: Db, roomKey: RoomKey, occurrences: P
     .map((o) => ({ date: o.date, reason: renderMessage("ROOM_TAKEN") }));
 }
 
-/** הצעה לתצוגה מקדימה בלבד: תכנון + בדיקת זמינות, ללא נעילה וללא כתיבה */
-export async function previewShift(input: PlanInput, db: PrismaClient = defaultDb): Promise<ShiftPlan> {
-  const plan = await buildPlan(input, db);
-  const roomConflicts = await findRoomConflicts(db, input.roomKey, plan.occurrences, input.now ?? new Date());
-  return { ...plan, conflicts: [...plan.conflicts, ...roomConflicts] };
-}
-
 // ───────────────────────────── זכאות ─────────────────────────────
 
 /** זכאות להזמנת משמרת, נבדקת בצד השרת מול המסד: לקוח מאושר ולא חסום. חוב פתוח אינו חוסם */
@@ -225,30 +175,10 @@ export async function assertShiftEligible(userId: string, db: PrismaClient = def
   if (user.status !== "APPROVED") throw new ShiftError(msg("NOT_APPROVED"), "FORBIDDEN");
 }
 
-// ───────────────────────────── יצירה ─────────────────────────────
-
-export type CreateShiftResult =
-  | { status: "ACTIVE"; shiftId: string; firstChargeAgorot: number }
-  /** משמרת ישנה (מלפני הסרת החיוב האוטומטי) שממתינה לתיעוד החיוב הראשון: מוחזרת רק בבקשה חוזרת עם אותו מפתח */
-  | { status: "PENDING_REVIEW"; shiftId: string; firstChargeAgorot: number }
-  | { status: "CHARGE_FAILED"; shiftId: string; failureCode?: string };
-
-const CLIENT_KEY = /^[A-Za-z0-9_-]{8,64}$/;
-
-function resultFor(shift: { id: string; status: string; occurrencePriceAgorot: number }, firstChargeAgorot: number, failureCode?: string): CreateShiftResult {
-  if (shift.status === "ACTIVE") return { status: "ACTIVE", shiftId: shift.id, firstChargeAgorot };
-  if (shift.status === "PENDING") return { status: "PENDING_REVIEW", shiftId: shift.id, firstChargeAgorot };
-  return { status: "CHARGE_FAILED", shiftId: shift.id, failureCode };
-}
+// ───────────────────────────── יום בשבוע ─────────────────────────────
 
 /**
- * יוצר משמרת ע"י מנהל עבור לקוח זכאי: בדיקה ויצירה אטומית של כל המופעים תחת נעילת החדר, ושלוש שורות חיוב ממתינות.
- * אין כרטיס שמור ואין חיוב אוטומטי: כל משמרת מנוהלת בתשלום ידני, והמנהל מתעד כל תשלום שהתקבל (recordManualPayment).
- * המשמרת מאושרת מיד באישור המנהל. החיוב הראשון מועדו היום, השני והשלישי חודש וחודשיים אחרי תאריך ההתחלה.
- * אידמפוטנטי לפי clientKey (לחיצה כפולה/רענון מחזירים את אותה משמרת).
- */
-/**
- * היום בשבוע של משמרת נגזר מתאריך ההתחלה, ולכן תאריך ההתחלה הוא תמיד מועד המפגש הראשון. יום שנשלח במפורש חייב להתאים
+ * היום בשבוע של ססיה נגזר מתאריך ההתחלה, ולכן תאריך ההתחלה הוא תמיד מועד המפגש הראשון. יום שנשלח במפורש חייב להתאים
  * לתאריך (אחרת INVALID); שבת נדחית בבדיקת היום הקיימת (planOccurrences)
  */
 export function shiftWeekdayForStart(startDate: string, requested?: number): number {
@@ -256,134 +186,4 @@ export function shiftWeekdayForStart(startDate: string, requested?: number): num
   const weekday = weekdayOf(startDate);
   if (requested !== undefined && requested !== weekday) throw new ShiftError(msg("SESSION_START_DAY_MISMATCH"), "INVALID");
   return weekday;
-}
-
-export async function createShift(
-  params: Omit<PlanInput, "weekday"> & { weekday?: number; clientKey: string; createdById: string; renewedFromShiftId?: string; db?: PrismaClient }
-): Promise<CreateShiftResult> {
-  const { userId, roomKey, windowId, startDate, clientKey, createdById, now = new Date(), db = defaultDb } = params;
-  const weekday = shiftWeekdayForStart(startDate, params.weekday);
-
-  await assertShiftEligible(userId, db);
-  // משמרת נקבעת בתיאום עם מנהל בלבד: לקוח אינו רשאי ליצור אותה בעצמו (נבדק מול המסד, לא מול הבקשה)
-  const actor = await db.user.findUnique({ where: { id: createdById }, select: { role: true } });
-  if (actor?.role !== "ADMIN") throw new ShiftError(msg("SESSION_ADMIN_ONLY"), "FORBIDDEN");
-  if (!CLIENT_KEY.test(clientKey)) throw new ShiftError(msg("BAD_REQUEST"), "INVALID");
-  const idempotencyKey = `shift:${userId}:${clientKey}`;
-
-  const replay = await db.shift.findUnique({ where: { idempotencyKey }, include: { charges: true } });
-  if (replay) {
-    const first = replay.charges.find((c) => c.isFirst);
-    return resultFor(replay, first?.amountAgorot ?? 0, first?.failureCode ?? undefined);
-  }
-
-  const openShifts = await db.shift.count({ where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } } });
-  if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError(msg("SESSION_LIMIT", { max: MAX_OPEN_SHIFTS_PER_USER }), "CONFLICT");
-
-  const legacyModel = params.legacyModel === true;
-  const plan = await buildPlan({ userId, roomKey, weekday, windowId, startDate, now, legacyModel }, db);
-  if (plan.conflicts.length > 0) throw new ShiftError(msg("SESSION_CONFLICTS"), "CONFLICT", { conflicts: plan.conflicts });
-
-  const room = await db.room.findUniqueOrThrow({ where: { key: roomKey } });
-  let shiftId: string;
-  let replayed = false;
-  try {
-    shiftId = await db.$transaction(async (tx) => {
-      // אותה נעילה בדיוק כמו createAppointment/החזקות: חדרים מתנגשים חולקים אזור, ולכן הבדיקה והיצירה מסודרות בטור
-      await lockRoomZone(tx, roomKey);
-      // בקשה מקבילה עם אותו מפתח (לחיצה כפולה) שהקדימה אותנו: זו אותה בקשה, לא התנגשות
-      const earlier = await tx.shift.findUnique({ where: { idempotencyKey }, select: { id: true } });
-      if (earlier) {
-        replayed = true;
-        return earlier.id;
-      }
-      const conflicts = await findRoomConflicts(tx, roomKey, plan.occurrences, now);
-      if (conflicts.length > 0) throw new ShiftError(msg("SESSION_ROOM_TAKEN"), "CONFLICT", { conflicts });
-
-      const shift = await tx.shift.create({
-        data: {
-          userId,
-          roomId: room.id,
-          weekday,
-          windowId,
-          startDate,
-          endDate: plan.endDate,
-          status: "ACTIVE",
-          occurrencePriceAgorot: Math.round(plan.monthlyPriceAgorot / 4),
-          monthlyPriceAgorot: plan.monthlyPriceAgorot,
-          sessionModel: legacyModel ? "MONTHS_3" : SESSIONS_MODEL,
-          sessionsTotal: 12,
-          renewedFromShiftId: params.renewedFromShiftId ?? null,
-          idempotencyKey,
-          createdById,
-        },
-      });
-      // שלושת החיובים נוצרים מראש (ממתינים), כל אחד במועדו ובסכום הקבוע: כך אין חיוב רביעי ואין חישוב מחדש בדיעבד
-      for (const m of plan.months) {
-        await tx.shiftCharge.create({
-          data: { shiftId: shift.id, month: m.month, dueDate: m.dueDate, amountAgorot: m.amountAgorot, occurrenceCount: m.count, isFirst: m.isFirst, status: "PENDING" },
-        });
-      }
-      for (const occ of plan.occurrences) {
-        if (occ.skipReason) {
-          await tx.shiftOccurrence.create({
-            data: {
-              shiftId: shift.id,
-              date: occ.date,
-              month: occ.month,
-              startTime: occ.startTime,
-              endTime: occ.endTime,
-              priceAgorot: occ.priceAgorot,
-              status: "SKIPPED_CLOSED_DAY",
-              statusNote: occ.skipReason,
-              // מודל ישן: זכאות לשעה חלופית. מודל 12 המפגשים: המועד נדחה והססיה מתארכת (בלי זיכוי)
-              ...(legacyModel ? { makeupStatus: "OWED" as const } : {}),
-            },
-          });
-          continue;
-        }
-        const appointment = await tx.appointment.create({
-          data: { userId, roomId: room.id, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "משמרת קבועה" },
-        });
-        await tx.shiftOccurrence.create({
-          data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, sessionNumber: occ.sessionNumber ?? null },
-        });
-      }
-      return shift.id;
-    });
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      // בקשה מקבילה עם אותו מפתח הקדימה אותנו
-      const raced = await db.shift.findUnique({ where: { idempotencyKey }, include: { charges: true } });
-      if (raced) return resultFor(raced, raced.charges.find((c) => c.isFirst)?.amountAgorot ?? 0);
-    }
-    throw err;
-  }
-
-  if (replayed) {
-    const existing = await db.shift.findUniqueOrThrow({ where: { id: shiftId }, include: { charges: true } });
-    return resultFor(existing, existing.charges.find((c) => c.isFirst)?.amountAgorot ?? 0, existing.charges.find((c) => c.isFirst)?.failureCode ?? undefined);
-  }
-
-  // המשמרת מאושרת באישור המנהל, והתשלומים מתועדים ידנית
-  await writeAudit(db, { action: "shift.create_manual", adminId: createdById, userId, entityType: "Shift", entityId: shiftId, outcome: "ok", after: { monthlyPriceAgorot: plan.monthlyPriceAgorot, startDate, windowId, weekday } });
-  await grantMakeupCredits(db, now, { shiftId });
-  return { status: "ACTIVE", shiftId, firstChargeAgorot: plan.firstChargeAgorot };
-}
-
-// ───────────────────────────── חידוש ─────────────────────────────
-
-/**
- * חידוש ססיה לתקופה נוספת: רק באישור מפורש של מנהל (confirm), באותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה הנוכחית
- * (או מתאריך שהמנהל בחר), במחיר הנוכחי של המשבצת. אין חידוש אוטומטי. אידמפוטנטי לפי clientKey (כמו יצירה).
- */
-export async function renewShift(params: { shiftId: string; adminId: string; clientKey: string; confirm: unknown; startDate?: string; now?: Date; db?: PrismaClient }) {
-  const { shiftId, adminId, clientKey, now = new Date(), db = defaultDb } = params;
-  if (params.confirm !== true) throw new ShiftError(msg("RENEW_CONFIRM_REQUIRED"), "INVALID");
-  const shift = await db.shift.findUnique({ where: { id: shiftId }, include: { room: true } });
-  if (!shift) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
-  if (shift.status === "CANCELLED") throw new ShiftError(msg("SESSION_CANCELLED_NOT_RENEWABLE"), "CONFLICT");
-  let startDate = params.startDate ?? addDaysIso(shift.endDate, 7);
-  if (!params.startDate) while (weekdayOf(startDate) !== shift.weekday) startDate = addDaysIso(startDate, 1);
-  return createShift({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, weekday: shift.weekday, clientKey, createdById: adminId, renewedFromShiftId: shift.id, now, db });
 }

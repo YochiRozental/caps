@@ -1,8 +1,9 @@
 /**
- * משבצות משמרת (שעות ומחיר חודשי): טיפוסים, תצוגה, תמחור ואימות. פונקציות טהורות, בטוחות לדפדפן ולשרת.
+ * משבצות משמרת (שעות ומחיר): טיפוסים, תצוגה, תמחור ואימות. פונקציות טהורות, בטוחות לדפדפן ולשרת.
  * הנתונים עצמם נשמרים בטבלת ShiftWindow ונערכים ע"י מנהל (ראו windows-db.ts).
  *
- * תמחור: המחיר החודשי קבוע למשבצת, בשקלים שלמים, והוא מה שמחויב בכל אחד משלושת החיובים (ראו calendar.ts).
+ * תמחור: מחיר קבוע למשבצת ל-4 מפגשים, בשקלים שלמים; ססיה של 12 מפגשים היא פי שלושה ומשולמת בעסקה אחת.
+ * (שמות השדות monthly* נשמרו מהמודל הקודם.)
  */
 
 export interface ShiftWindowDef {
@@ -67,10 +68,10 @@ export function validateWindowInputs(list: WindowInput[]): string | null {
     }
     if (w.startMinutes >= w.endMinutes) return `במשבצת "${name}" שעת הסיום חייבת להיות אחרי שעת ההתחלה`;
     if (!Number.isInteger(w.monthlyPriceShekel) || w.monthlyPriceShekel <= 0 || w.monthlyPriceShekel > MAX_MONTHLY_PRICE_SHEKEL) {
-      return `מחיר חודשי של "${name}" חייב להיות מספר שלם של שקלים בין 1 ל-${MAX_MONTHLY_PRICE_SHEKEL}`;
+      return `מחיר ל-4 מפגשים של "${name}" חייב להיות מספר שלם של שקלים בין 1 ל-${MAX_MONTHLY_PRICE_SHEKEL}`;
     }
     if (w.workshopMonthlyPriceShekel !== undefined && (!Number.isInteger(w.workshopMonthlyPriceShekel) || w.workshopMonthlyPriceShekel <= 0 || w.workshopMonthlyPriceShekel > MAX_MONTHLY_PRICE_SHEKEL)) {
-      return `מחיר חודשי של "${name}" בחדר סדנאות חייב להיות מספר שלם של שקלים בין 1 ל-${MAX_MONTHLY_PRICE_SHEKEL}`;
+      return `מחיר ל-4 מפגשים של "${name}" בחדר סדנאות חייב להיות מספר שלם של שקלים בין 1 ל-${MAX_MONTHLY_PRICE_SHEKEL}`;
     }
   }
   const active = list.filter((w) => w.active).sort((a, b) => a.startMinutes - b.startMinutes);

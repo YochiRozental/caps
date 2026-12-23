@@ -1,19 +1,22 @@
 import { NextResponse } from "next/server";
-import { renewShift } from "@/lib/shifts/schedule";
-import { gateProvider, mutationGuard, notFound, readJson, requireAdminUser, shiftErrorResponse, str } from "@/lib/shifts/http";
+import { withoutProviderInternals } from "@/lib/payments/flow";
+import { startShiftRenewal } from "@/lib/shifts/purchase";
+import { adminPurchaseErrorResponse, adminPurchaseProvider } from "@/lib/shifts/admin-purchase-http";
+import { mutationGuard, readJson, requireAdminUser, str } from "@/lib/shifts/http";
 
-/** חידוש ססיה לתקופה נוספת של 12 מפגשים: באישור מפורש בלבד (confirm), במחיר הנוכחי של המשבצת. אין חידוש אוטומטי */
+/** חידוש ססיה של לקוח לתקופה נוספת של 12 מפגשים: באישור מפורש, במחיר הנוכחי, בעסקה אחת ב-Grow. אין חידוש אוטומטי */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!gateProvider()) return notFound();
+  const gate = adminPurchaseProvider();
+  if (gate.response) return gate.response;
   const blocked = mutationGuard(request);
   if (blocked) return blocked;
   const admin = await requireAdminUser();
   if (admin.response) return admin.response;
   const body = await readJson(request);
   try {
-    const res = await renewShift({ shiftId: (await params).id, adminId: admin.user.id, clientKey: str(body?.clientKey) ?? "", confirm: body?.confirm, startDate: str(body?.startDate) });
-    return NextResponse.json(res, { status: 201 });
+    const started = await startShiftRenewal({ adminId: admin.user.id, shiftId: (await params).id, confirm: body?.confirm, clientKey: str(body?.clientKey) ?? "", provider: gate.provider });
+    return NextResponse.json(withoutProviderInternals(started), { status: 201 });
   } catch (err) {
-    return shiftErrorResponse(err);
+    return adminPurchaseErrorResponse(err);
   }
 }
