@@ -16,8 +16,7 @@ export class Nav extends Error {
 
 export const G = {
   invalid: "ההקשה אינה תקינה",
-  noInput: "לא התקבלה הקשה",
-  goodbye: "לא התקבלה תגובה, תודה ולהתראות",
+  goodbye: "לא התקבלה הקשה, תודה ולהתראות",
   fault: "אירעה תקלה זמנית והפעולה לא בוצעה, אפשר לנסות שוב, או להקיש 9 לשירות לקוחות",
   unknown: "לא הצלחנו לוודא את תוצאת הפעולה, אל תבצעו אותה שוב, בדקו בהזמנות שלי או בתשלומים, או פנו לשירות",
   cancelled: "הפעולה בוטלה, לא בוצע שינוי",
@@ -28,6 +27,8 @@ export const G = {
 
 const EMPTY = "NONE";
 const SEC_WAIT = 10;
+/** כמה פעמים מושמעת ההנחיה בלי שתתקבל הקשה, לפני ניתוק */
+const MAX_PLAYS = 5;
 /** שיחה נטושה נקטעת: אין תשובה מימות בכלל (ניתוק שלא דווח) */
 export const STEP_TIMEOUT_MS = 120_000;
 
@@ -107,9 +108,14 @@ export class Dialog {
     return this;
   }
 
-  /** משמיע את ההודעות ומנתק. תמיד זורק */
+  /**
+   * משמיע את ההודעות ומנתק. תמיד זורק.
+   * הניתוק הוא פקודה נפרדת (go_to_folder=hangup): בתוך id_list_message ימות קוראת אותו כמעבר לשלוחה בשם hangup,
+   * ומשמיעה "לשלוחה אליה רציתם לעבור אין הגדרות"
+   */
   end(text: string): never {
-    this.call.id_list_message([...this.take(text), { type: "go_to_folder", data: "hangup" } as Msg]);
+    this.call.id_list_message(this.take(text), { prependToNextAction: true });
+    this.call.hangup();
     throw new Error("unreachable");
   }
 
@@ -140,7 +146,26 @@ export class Dialog {
   }
 
   /**
-   * קלט כללי: parse מחזיר null להקשה שגויה. פעמיים בלי תגובה = ניתוק, שלוש הקשות שגויות = חזרה.
+   * קלט מהמקשים עם המתנה: בלי הקשה ההנחיה מושמעת שוב, בלי הודעת שגיאה ובלי מה שהושמע לפניה,
+   * ואחרי ההמתנה החמישית השיחה מנותקת. המונה מקומי: כל הקשה וכל שלב חדש מתחילים מחדש.
+   * secret = רק מגוף POST
+   */
+  private async listen(prompt: string, maxDigits: number, secWait = SEC_WAIT, secret = false): Promise<string> {
+    const requireSecure = () => {
+      if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
+    };
+    for (let play = 1; ; play++) {
+      requireSecure();
+      const raw = await this.read(this.take(prompt), maxDigits, secWait);
+      requireSecure();
+      if (raw) return raw;
+      if (play >= MAX_PLAYS) this.end(G.goodbye);
+    }
+  }
+
+  /**
+   * קלט כללי: parse מחזיר null להקשה שגויה. שלוש הקשות שגויות = חזרה. בלי הקשה: listen,
+   * חוץ משלב עם onSilence, שממשיך הלאה אחרי המתנה אחת.
    * back=false: כוכבית עוברת ל-parse (למשל במסך הסיסמה).
    */
   private async ask<T>(
@@ -150,14 +175,12 @@ export class Dialog {
     { onSilence, secWait }: { onSilence?: T; secWait?: number } = {},
   ): Promise<T> {
     let invalid = 0;
-    let silent = 0;
     for (;;) {
-      const raw = await this.read(this.take(prompt), maxDigits, secWait);
-      if (!raw) {
-        if (onSilence !== undefined) return onSilence;
-        if (++silent >= 2) this.end(G.goodbye);
-        this.say(G.noInput);
-        continue;
+      let raw: string;
+      if (onSilence === undefined) raw = await this.listen(prompt, maxDigits, secWait);
+      else {
+        raw = await this.read(this.take(prompt), maxDigits, secWait);
+        if (!raw) return onSilence;
       }
       const parsed = parse(raw);
       if (parsed !== null) return parsed;
@@ -207,48 +230,43 @@ export class Dialog {
     });
   }
 
-  /** הקשת סוד (סיסמה). מחזיר null על כוכבית, ריק או שתיקה: המתקשר עובר לעזרה. לא נרשם בשום לוג */
+  /** הקשת סוד (סיסמה). מחזיר null על כוכבית. בלי הקשה: listen. לא נרשם בשום לוג */
   async secret(prompt: string): Promise<string | null> {
-    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-    const raw = await this.read(this.take(prompt), 128);
-    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-    return !raw || raw.includes("*") ? null : raw;
+    const raw = await this.listen(prompt, 128, SEC_WAIT, true);
+    return raw.includes("*") ? null : raw;
   }
 
-  /** הקשת סיסמה בכניסה: מבדיל בין כוכבית (בקשת עזרה) לבין שתיקה או הקשה ריקה. לא נרשם בשום לוג */
-  async secretOrSignal(prompt: string): Promise<{ value: string } | "help" | "silence"> {
-    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-    const raw = await this.read(this.take(prompt), 128);
-    if (!secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-    if (!raw) return "silence";
+  /** הקשת סיסמה בכניסה: כוכבית = בקשת עזרה. בלי הקשה: listen. לא נרשם בשום לוג */
+  async secretOrHelp(prompt: string): Promise<{ value: string } | "help"> {
+    const raw = await this.listen(prompt, 128, SEC_WAIT, true);
     return raw.includes("*") ? "help" : { value: raw };
   }
 
   /**
    * שלב בתהליך שמנהל בעצמו את כוכבית ואפס (הרשמה): מחזיר את ההקשה כמו שהיא, כולל "*" ו-"0".
-   * שתיקה חוזרת על השלב, ופעם שנייה מנתקת. secret = רק מגוף POST ולא נרשם בשום לוג
+   * בלי הקשה: listen. secret = רק מגוף POST ולא נרשם בשום לוג
    */
   async step(prompt: string, maxDigits: number, { secret = false, autoSubmit = false, secWait = SEC_WAIT } = {}): Promise<string> {
-    let silent = 0;
-    let messages = this.take(prompt);
-    for (;;) {
-      if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-      const raw = await this.read(messages, maxDigits, secWait);
-      if (secret && !secureTransport(this.call)) this.end("אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה");
-      if (raw) {
-        this.strayUntil = autoSubmit && raw.length === maxDigits ? Date.now() + STRAY_TERMINATOR_MS : 0;
-        return raw;
-      }
-      if (++silent >= 2) this.end(G.goodbye);
-      this.say(G.noInput);
-      messages = this.take(prompt);
+    const raw = await this.listen(prompt, maxDigits, secWait, secret);
+    this.strayUntil = autoSubmit && raw.length === maxDigits ? Date.now() + STRAY_TERMINATOR_MS : 0;
+    return raw;
+  }
+
+  /**
+   * הקלדת טקסט במקלדת הטלפון של ימות. לא הוקלד דבר: ההנחיה חוזרת כמו ב-listen, ואחרי החמישית ניתוק.
+   * null = ימות החזירה טקסט ריק (יציאה מההקלדה)
+   */
+  async type(prompt: string, keyboard: Keyboard): Promise<string | null> {
+    this.strayUntil = 0;
+    for (let play = 1; ; play++) {
+      const value = await this.readTyped(prompt, keyboard);
+      if (value !== undefined && value !== EMPTY) return String(value) || null;
+      if (play >= MAX_PLAYS) this.end(G.goodbye);
     }
   }
 
-  /** הקלדת טקסט במקלדת הטלפון של ימות. null = לא התקבל דבר */
-  async type(prompt: string, keyboard: Keyboard): Promise<string | null> {
-    this.strayUntil = 0;
-    const value = await this.call.read(this.take(prompt), "tap", {
+  private async readTyped(prompt: string, keyboard: Keyboard): Promise<unknown> {
+    return this.call.read(this.take(prompt), "tap", {
       typing_playback_mode: keyboard,
       min_digits: 1,
       max_digits: "",
@@ -259,8 +277,6 @@ export class Dialog {
       block_zero_key: false,
       timeout: TYPING_TIMEOUT_MS,
     } as unknown as Parameters<Call["read"]>[2]);
-    const text = String(value ?? "");
-    return !text || text === EMPTY ? null : text;
   }
 
   /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */

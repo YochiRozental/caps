@@ -224,16 +224,63 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /שלום שרה/);
   });
 
-  test("שתיקה בהקשת הסיסמה: ההנחיה חוזרת פעם אחת, ורק אז תפריט העזרה", async () => {
+  /** ניתוק בפקודה נפרדת. g- בתוך ההשמעה הוא מעבר לשלוחה, וימות משמיעה "אין הגדרות" */
+  function hungUp(reply: string, message: RegExp) {
+    assert.match(reply, message, reply);
+    assert.ok(reply.endsWith("&go_to_folder=hangup"), reply);
+    assert.ok(!reply.includes("g-hangup"), reply);
+  }
+
+  /** ההנחיה בלבד, בלי שם משתנה הקלט */
+  const spoken = (reply: string) => reply.replace(/=val_\d+,.*$/, "");
+
+  /** ארבע שתיקות משמיעות שוב את אותה הנחיה עם אותה המתנה, והחמישית מנתקת */
+  async function silentUntilHangup(call: Awaited<ReturnType<typeof dial>>, prompt: RegExp, secWait: number) {
+    let previous = "";
+    for (let play = 2; play <= 5; play++) {
+      await call.press("NONE");
+      assert.match(call.reply, prompt, call.reply);
+      assert.match(call.reply, new RegExp(`=val_\\d+,[^,]*,[^,]*,[^,]*,${secWait},`), call.reply);
+      assert.ok(!call.reply.includes("לא התקבלה"), call.reply);
+      if (previous) assert.equal(spoken(call.reply), previous);
+      previous = spoken(call.reply);
+    }
+    await call.press("NONE");
+    hungUp(call.reply, /^id_list_message=t-לא התקבלה הקשה, תודה ולהתראות&/);
+  }
+
+  test("בלי הקשה בתפריט הראשי: חמש השמעות של התפריט בלבד, ואז ניתוק", async () => {
     const call = await dial();
-    await call.press("NONE");
-    assert.match(call.reply, /^read=t-להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית=/, call.reply);
-    assert.ok(!call.reply.includes("לא התקבלה הקשה"), call.reply);
-    await call.press("NONE");
-    assert.match(call.reply, /לאיפוס סיסמה הקישו 4/);
+    await call.press(PASSWORD);
+    await silentUntilHangup(call, /^read=t-להזמנת קליניקה 1/, 10);
+  });
+
+  test("בלי הקשה בסיסמה: חמש השמעות בלי הברכה, בלי מעבר לעזרה, ואז ניתוק", async () => {
+    const call = await dial();
+    await silentUntilHangup(call, /^read=t-להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית=/, 10);
+  });
+
+  test("מונה השתיקות מתאפס בשלב חדש", async () => {
+    const call = await dial();
+    await call.press("NONE", "NONE", "NONE", "NONE", "*");
+    assert.match(call.reply, /לאיפוס סיסמה הקישו 4/, call.reply);
+    await call.press("NONE", "NONE", "NONE", "NONE");
+    assert.match(call.reply, /^read=t-לאיפוס סיסמה הקישו 4/, call.reply);
     await call.press("*");
-    await call.press("NONE", PASSWORD);
-    assert.match(call.reply, /שלום שרה/);
+    await call.press("NONE", "NONE", "NONE", "NONE", PASSWORD);
+    assert.match(call.reply, /שלום שרה/, call.reply);
+    await call.hangup();
+  });
+
+  test("בלי הקשה בהקלדה ובסיסמה הנוכחית: אותו כלל", async () => {
+    const typing = await dial();
+    await typing.press(PASSWORD, "6", "5");
+    assert.match(typing.reply, /HebrewKeyboard/, typing.reply);
+    await silentUntilHangup(typing, /^read=t-הקלידו את השם הפרטי החדש/, 20);
+
+    const secret = await dial();
+    await secret.press(PASSWORD, "6", "4");
+    await silentUntilHangup(secret, /^read=t-הקישו את הסיסמה הנוכחית/, 10);
   });
 
   test("איפוס: תפריט אחיד גם בלי דואר מאומת, פנייה להנהלה נשלחת בלי אישור ביניים", async () => {
@@ -546,7 +593,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(summary, /^read=t-השם שהוקלט\.f-\/99\/inquiries\/name[0-9A-ZL]+\.f-\/99\/inquiries\/name[0-9A-ZL]+\.t-מספר הזהות שהוקש\.t-2 2 2 2 2 2 2 2 6\.t-/, summary);
     assert.ok(summary.includes(CONSENT.replace(/,/g, ",")) || summary.includes(CONSENT), summary);
     assert.match(done, SUCCESS);
-    assert.ok(/g-hangup/.test(done), done);
+    hungUp(done, /^id_list_message=/);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { phone } })).status, "PENDING");
     // ההקלטות מושמעות פעם אחת בלבד, בסיכום
     assert.deepEqual(replies.map((r) => played(r).length).filter(Boolean), [2]);
@@ -675,7 +722,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.press("284917", "284917", "7");
     assert.match(call.reply, /ההקשה אינה תקינה\.t-בני 18/, call.reply);
     await call.press("NONE");
-    assert.match(call.reply, /לא התקבלה הקשה\.t-בני 18/, call.reply);
+    assert.match(call.reply, /^read=t-בני 18/, call.reply);
     assert.ok(!call.reply.includes("השם שהוקלט"), call.reply);
     await call.hangup();
 
@@ -688,9 +735,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await failing.hangup();
 
     const silent = await dial(phone);
-    await silent.press("1", REC, REC, "NONE", "NONE");
-    assert.match(silent.reply, /לא התקבלה תגובה, תודה ולהתראות/);
-    assert.match(silent.reply, /g-hangup/);
+    await silent.press("1", REC, REC, "NONE", "NONE", "NONE", "NONE", "NONE");
+    hungUp(silent.reply, /^id_list_message=t-לא התקבלה הקשה, תודה ולהתראות&/);
     assert.equal(await prisma.user.count({ where: { phone } }), 0);
   });
 
@@ -726,7 +772,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     call.moveTo(restarted.base);
     await call.press("123456782");
     assert.match(call.reply, /השיחה נקטעה/, call.reply);
-    assert.match(call.reply, /\.g-hangup/);
+    hungUp(call.reply, /^id_list_message=/);
     assert.ok(!call.reply.includes("ברוכים הבאים"), call.reply);
     assert.equal(await prisma.user.count({ where: { phone: "0501110033" } }), 0);
   });
@@ -740,9 +786,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await call.press("NONE");
     assert.match(call.reply, /^read=t-בחרו סיסמה בת שש ספרות לפחות, ובסיומה הקישו סולמית=/, call.reply);
     assert.ok(!call.reply.includes("לא התקבלה הקשה"), call.reply);
-    // שתיקה אמיתית אחר כך עדיין נספרת
-    await call.press("NONE");
-    assert.match(call.reply, /לא התקבלה הקשה/, call.reply);
+    // הסולמית שנבלעה אינה נספרת: אחריה עוד ארבע שתיקות לפני ניתוק
+    await call.press("NONE", "NONE", "NONE", "NONE");
+    assert.match(call.reply, /^read=t-בחרו סיסמה/, call.reply);
     await call.press("284917", "284917");
     assert.match(call.reply, /בני 18/, call.reply);
   });

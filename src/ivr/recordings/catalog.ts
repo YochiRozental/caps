@@ -24,8 +24,6 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
     title: "הודעות כלליות",
     entries: [
       [1, "invalid", "ההקשה אינה תקינה"],
-      [2, "noInput", "לא התקבלה הקשה"],
-      [3, "noResponseBye", "לא התקבלה תגובה, תודה ולהתראות"],
       [4, "fault", "אירעה תקלה זמנית והפעולה לא בוצעה, אפשר לנסות שוב, או להקיש 9 לשירות לקוחות"],
       [5, "unknownOutcome", "לא הצלחנו לוודא את תוצאת הפעולה, אל תבצעו אותה שוב, בדקו בהזמנות שלי או בתשלומים, או פנו לשירות"],
       [6, "cancelled", "הפעולה בוטלה, לא בוצע שינוי"],
@@ -38,6 +36,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [13, "nextPrevious", "לבאה 1, לקודמת 2"],
       [14, "noRecording", "לא נקלטה הקלטה"],
       [15, "passwordUnavailable", "אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה"],
+      [16, "noInputBye", "לא התקבלה הקשה, תודה ולהתראות"],
     ],
   },
   {
@@ -48,7 +47,6 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [1, "welcome", "ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה"],
       [9, "guestRegister", "להרשמה הקישו 1"],
       [3, "guestMenu", "להסבר על המערכת הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9"],
-      [5, "noPassword", "לא התקבלה סיסמה, להתראות"],
       [7, "wrongPassword", "הסיסמה שגויה"],
       [10, "enterPassword", "להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית"],
       [11, "helpMenu", "לאיפוס סיסמה הקישו 4, להסבר הקישו 7, למחירונים הקישו 8, לשירות לקוחות הקישו 9, לחזרה הקישו כוכבית"],

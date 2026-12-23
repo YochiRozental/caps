@@ -3,7 +3,6 @@ import { linePayments, type Line, type Session } from "@/ivr/session";
 import { publicExtension } from "@/ivr/flows/public";
 import { checkPassword, offerPendingPhoneReset, replaceTemporaryPassword, resetPassword, waitText } from "@/ivr/flows/password";
 
-const MAX_HELP_ENTRIES = 3;
 const ENTER_PASSWORD = "להתחברות הקישו סיסמה וסולמית, לעזרה הקישו כוכבית";
 const WRONG_PASSWORD = "הסיסמה שגויה, נסו שוב, לעזרה הקישו כוכבית";
 const PASSWORD_RESET = "הסיסמה הוחלפה, להתחברות הקישו אותה וסולמית";
@@ -29,23 +28,12 @@ async function help(line: Line, userId: string): Promise<boolean> {
 /** כניסה בסיסמת האתר. מחזיר null אם אין להמשיך */
 export async function login(line: Line, userId: string): Promise<Session | null> {
   const { d } = line;
-  let silentHelp = 0;
-  let silences = 0;
   let prompt = ENTER_PASSWORD;
   // חיוג חוזר אחרי צינתוק: מציעים להקיש את הקוד לפני הקשת הסיסמה
   if (await offerPendingPhoneReset(line, userId)) prompt = PASSWORD_RESET;
   for (;;) {
-    const answer = await d.secretOrSignal(prompt);
+    const answer = await d.secretOrHelp(prompt);
     prompt = ENTER_PASSWORD;
-    if (answer === "silence") {
-      // שתיקה: ההנחיה חוזרת פעם אחת, ורק שתיקה שנייה ברצף עוברת לעזרה
-      if (++silences < 2) continue;
-      silences = 0;
-      if (++silentHelp >= MAX_HELP_ENTRIES) d.end("לא התקבלה סיסמה, להתראות");
-      if (await help(line, userId)) prompt = PASSWORD_RESET;
-      continue;
-    }
-    silences = 0;
     if (answer === "help") {
       if (await help(line, userId)) prompt = PASSWORD_RESET;
       continue;
