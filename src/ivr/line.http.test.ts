@@ -410,6 +410,35 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await prisma.appointment.deleteMany({ where: { userId: id } });
   });
 
+  test("חלון משפחות: מזמינים בקו גם גבר וגם לקוח בלי מגדר; בלי מגדר, בחלון אחר אין הזמנה", async () => {
+    const window = { date: bookingDate };
+    const setUser = (gender: "MALE" | "FEMALE" | null) => prisma.user.update({ where: { id: userId }, data: { gender } });
+    const balance = await remaining();
+    const earlier = (await appointments("CONFIRMED")).map((a) => a.id);
+    try {
+      await prisma.openingWindow.updateMany({ where: window, data: { activity: "FAMILIES" } });
+      for (const [gender, hour] of [["MALE", "10"], [null, "11"]] as const) {
+        await setUser(gender);
+        const call = await dial();
+        await call.press(PASSWORD, "1", "4", ddmm(), hour, "3", "1");
+        assert.match(call.reply, /הזמנתכם אושרה בהצלחה/, `${gender}: ${call.reply}`);
+        await call.hangup();
+      }
+      assert.equal((await appointments("CONFIRMED")).length, earlier.length + 2);
+
+      await prisma.openingWindow.updateMany({ where: window, data: { activity: "GIRLS" } });
+      const call = await dial();
+      await call.press(PASSWORD, "1", "4", ddmm(), "12");
+      assert.ok(!call.reply.includes("לבחירה אוטומטית"), call.reply);
+      await call.hangup();
+    } finally {
+      await setUser("FEMALE");
+      await prisma.openingWindow.updateMany({ where: window, data: { activity: "GIRLS" } });
+      await prisma.appointment.deleteMany({ where: { userId, id: { notIn: earlier } } });
+      await prisma.hoursPackage.update({ where: { id: packageId }, data: { minutesRemaining: balance } });
+    }
+  });
+
   test("ביטול מעל 24 שעות מחזיר את השעה", async () => {
     const call = await dial();
     await call.press(PASSWORD, "2");
