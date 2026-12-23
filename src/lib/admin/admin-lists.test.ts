@@ -99,9 +99,9 @@ describe("רשימות הניהול מול מסד נתונים", { skip: !testUr
     await mk("בתיה ממתינה", { status: "PENDING", email: "waiting@example.test" });
 
     session = { user: { id: ids.admin, role: "ADMIN" } };
-    const { GET } = await import("@/app/api/admin/customers/route");
+    const { POST } = await import("@/app/api/admin/customers/route");
     const search = async (q: string, scope = "ORDER") => {
-      const res = await GET(new Request(`http://local.test/api/admin/customers?${new URLSearchParams({ q, scope })}`));
+      const res = await POST(new Request("http://local.test/api/admin/customers", { method: "POST", body: JSON.stringify({ q, scope }) }));
       return { status: res.status, rows: ((await res.json()).customers ?? []) as Record<string, string>[] };
     };
     const names = async (q: string, scope?: string) => (await search(q, scope)).rows.map((r) => r.name);
