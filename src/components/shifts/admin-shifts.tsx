@@ -515,7 +515,10 @@ function ShiftsTab({ version, onChanged, tell, eligible, purchaseAvailable }: { 
           customers={eligible}
           onClose={() => setCreating(false)}
           onCreated={onChanged}
-          onError={(text) => tell("error", text)}
+          onError={(text) => {
+            tell("error", text);
+            onChanged(); // ייתכן שנשמרה ססיה הממתינה לתשלום גם כשהפתיחה נכשלה
+          }}
         />
       )}
       {openId && <ShiftDetailDialog id={openId} version={version} onClose={() => setOpenId(null)} onChanged={onChanged} tell={tell} purchaseAvailable={purchaseAvailable} />}
