@@ -1,26 +1,10 @@
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
-import { billingDueDates, billingMonths } from "@/lib/shifts/calendar";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import { sessions12ViewOf, type Sessions12View } from "@/lib/shifts/sessions12";
+import { SHIFT_MAINTENANCE_JOB } from "@/lib/shifts/policy";
 
 /** תצוגות משמרות ללקוח ולמנהל. כל החישובים (סכומים, ספירות, מועדים) בשרת; הדפדפן רק מציג. תצוגת לקוח מוגבלת למשתמש עצמו */
-
-export interface ShiftMonthView {
-  month: string;
-  /** מועד החיוב (YYYY-MM-DD). null במשמרת ישנה שחויבה לפי חודש קלנדרי */
-  dueDate: string | null;
-  count: number;
-  amountAgorot: number;
-  /** מצב החיוב באותו חודש, או null אם טרם נוצר חיוב */
-  chargeStatus: string | null;
-  paidAt: string | null;
-  failureCode: string | null;
-  graceUntil: string | null;
-  /** מזהה שורת החיוב (לתיעוד תשלום ידני ע"י מנהל), אם נוצרה */
-  chargeId: string | null;
-  manual: { amountAgorot: number; paidOn: string; reference: string | null } | null;
-}
 
 export interface ShiftChargeView {
   id: string;
@@ -31,9 +15,9 @@ export interface ShiftChargeView {
   status: string;
   paidAt: string | null;
   failureCode: string | null;
-  graceUntil: string | null;
   refundedAgorot: number;
   note: string | null;
+  manual: { amountAgorot: number; paidOn: string; reference: string | null } | null;
 }
 
 export interface ShiftRequestView {
@@ -111,9 +95,9 @@ export interface ShiftView {
   status: string;
   suspensionReason: string | null;
   occurrencePriceAgorot: number;
-  /** המחיר החודשי של המשבצת בעת ההזמנה. 0 = משמרת ישנה שתומחרה לפי מופע */
+  /** המחיר ל-4 מפגשים (מחיר המשבצת) בעת ההזמנה. 0 = ססיה ישנה שתומחרה לפי מופע */
   monthlyPriceAgorot: number;
-  /** סך שלושת החיובים (המחיר החודשי × 3). 0 במשמרת ישנה */
+  /** המחיר הכולל ל-12 מפגשים. 0 בססיה ישנה */
   totalAgorot: number;
   /** זכאויות לשעה חלופית שעוד לא תואמו (סגירה ביוזמת ההנהלה) */
   /** שעות חלופיות שעדיין ניתנות למימוש (יתרה בתוקף) או שטרם ניתן להן זיכוי */
@@ -125,13 +109,10 @@ export interface ShiftView {
   usable: boolean;
   counts: { total: number; scheduled: number; skipped: number; cancelled: number };
   upcoming: { date: string; startTime: string; endTime: string }[];
-  months: ShiftMonthView[];
   charges: ShiftChargeView[];
-  /** החודש הבא שיחויב, אם יש */
-  nextCharge: { month: string; dueDate: string | null; amountAgorot: number } | null;
   requests: ShiftRequestView[];
   openRequest: ShiftRequestView | null;
-  /** נרכשה באתר בעסקה אחת (עד 3 תשלומים בכרטיס אשראי אצל Grow): אין חיובים חודשיים, חוב, תקופת חסד או השעיה בגין חיוב */
+  /** נרכשה באתר בעסקה אחת (עד 3 תשלומים בכרטיס אשראי אצל Grow): false = ססיה מהסדר התשלומים הקודם */
   onlinePurchase: boolean;
   /** ססיה ממתינה לתשלום מקוון: עד מתי המפגשים שמורים */
   holdExpiresAt: string | null;
@@ -165,32 +146,6 @@ function toRequestView(r: ShiftWithAll["requests"][number]): ShiftRequestView {
 export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string, CreditInfo> = new Map()): ShiftView {
   const scheduled = shift.occurrences.filter((o) => o.status === "SCHEDULED");
   const requests = [...shift.requests].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map(toRequestView);
-  const today = jerusalemTodayIso(now);
-  const dueDates = billingDueDates(shift.startDate);
-
-  const v2 = shift.sessionModel === "SESSIONS_12";
-  const monthKeys = v2 ? ["S1", "S2", "S3"] : billingMonths(shift.startDate);
-  const months: ShiftMonthView[] = monthKeys.map((month, index) => {
-    const occ = scheduled.filter((o) => o.month === month);
-    const charge = shift.charges.find((c) => c.month === month);
-    return {
-      month,
-      // החיוב הראשון נקבע בעת ההזמנה (שורת החיוב), והשני והשלישי לפי תאריך ההתחלה
-      dueDate: v2 ? charge?.dueDate ?? null : shift.monthlyPriceAgorot > 0 ? charge?.dueDate ?? dueDates[index] : null,
-      count: occ.length,
-      // משמרת עם מחיר חודשי קבוע: תמיד הסכום הקבוע. משמרת ישנה: סכום המופעים
-      amountAgorot: shift.monthlyPriceAgorot > 0 ? shift.monthlyPriceAgorot : occ.reduce((n, o) => n + o.priceAgorot, 0),
-      chargeStatus: charge?.status ?? null,
-      paidAt: iso(charge?.paidAt ?? null),
-      failureCode: charge?.failureCode ?? null,
-      graceUntil: iso(charge?.graceUntil ?? null),
-      chargeId: charge?.id ?? null,
-      manual: charge?.manualPaidOn ? { amountAgorot: charge.manualAmountAgorot ?? charge.amountAgorot, paidOn: charge.manualPaidOn, reference: charge.manualReference } : null,
-    };
-  });
-  // החיוב הבא: הראשון שטרם שולם ושמועדו עוד לא עבר (או הגיע היום)
-  // ססיה שנרכשה מקוונת בעסקה אחת אינה מציגה "חיוב הבא": כל המחיר שולם (או ממתין) בעסקה אחת
-  const next = shift.status === "ACTIVE" && !shift.purchasePaymentId ? months.find((m) => m.chargeStatus !== "PAID" && m.chargeStatus !== "WAIVED" && (v2 || (m.dueDate ?? `${m.month}-01`) >= today)) : undefined;
   const makeups = shift.occurrences
     .filter((o) => o.makeupStatus !== null)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -223,7 +178,6 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
       .sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
       .slice(0, 6)
       .map((o) => ({ date: o.date, startTime: o.startTime.toISOString(), endTime: o.endTime.toISOString() })),
-    months,
     charges: [...shift.charges]
       .sort((a, b) => a.month.localeCompare(b.month))
       .map((c) => ({
@@ -235,17 +189,16 @@ export function toShiftView(shift: ShiftWithAll, now: Date, credits: Map<string,
         status: c.status,
         paidAt: iso(c.paidAt),
         failureCode: c.failureCode,
-        graceUntil: iso(c.graceUntil),
         refundedAgorot: c.refundedAgorot,
         note: c.note,
+        manual: c.manualPaidOn ? { amountAgorot: c.manualAmountAgorot ?? c.amountAgorot, paidOn: c.manualPaidOn, reference: c.manualReference } : null,
       })),
-    nextCharge: next ? { month: next.month, dueDate: next.dueDate, amountAgorot: next.amountAgorot } : null,
     requests,
     openRequest: requests.find((r) => r.status === "PENDING") ?? null,
     onlinePurchase: !!shift.purchasePaymentId,
     holdExpiresAt: iso(shift.holdExpiresAt),
     sessionModel: shift.sessionModel,
-    sessions: v2 ? sessions12ViewOf(shift, shift.occurrences, shift.charges, now) : null,
+    sessions: shift.sessionModel === "SESSIONS_12" ? sessions12ViewOf(shift, shift.occurrences, shift.charges, now) : null,
   };
 }
 
@@ -324,8 +277,8 @@ export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: Prism
     status: s.status,
     suspensionReason: s.suspensionReason,
     scheduled: s.occurrences.filter((o) => o.status === "SCHEDULED").length,
-    // חיובים שמועדם הגיע ועדיין לא שולמו (נכשלו או ממתינים לתשלום; חיובים עתידיים אינם חוב)
-    unpaidCharges: s.charges.filter((c) => (c.status === "FAILED" || c.status === "PENDING") && (c.dueDate === null || c.dueDate <= jerusalemTodayIso(now))).length,
+    // יתרה פתוחה מהסדר התשלומים הקודם בלבד (מועדה הגיע ולא שולמה). ססיה בעסקת Grow אחת אינה יוצרת חוב
+    unpaidCharges: s.purchasePaymentId ? 0 : s.charges.filter((c) => (c.status === "FAILED" || c.status === "PENDING") && (c.dueDate === null || c.dueDate <= jerusalemTodayIso(now))).length,
     // שעות חלופיות עם יתרה פתוחה (או שטרם ניתן להן זיכוי)
     makeupOwed: s.occurrences.filter((o) => o.makeupStatus !== null).map((o) => makeupViewOf(o, credits, now)).filter((m) => m.state === "OPEN" || m.state === "PENDING_GRANT").length,
     unknownCharges: s.charges.filter((c) => c.status === "UNKNOWN").length,
@@ -384,6 +337,6 @@ export async function listBookableCustomers(db: PrismaClient = defaultDb) {
 }
 
 export async function recentCronRuns(limit = 10, db: PrismaClient = defaultDb) {
-  const rows = await db.cronRun.findMany({ where: { job: "shift-billing" }, orderBy: { startedAt: "desc" }, take: limit });
+  const rows = await db.cronRun.findMany({ where: { job: SHIFT_MAINTENANCE_JOB }, orderBy: { startedAt: "desc" }, take: limit });
   return rows.map((r) => ({ id: r.id, period: r.period, trigger: r.trigger, status: r.status, startedAt: r.startedAt.toISOString(), finishedAt: iso(r.finishedAt), summary: r.summary }));
 }

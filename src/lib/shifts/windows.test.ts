@@ -23,7 +23,7 @@ test("אימות משבצות: שם, שעות, מחיר, חפיפה ופעילו
   assert.match(validateWindowInputs([base({ endMinutes: 25 * 60 })])!, /קפיצות/);
   assert.match(validateWindowInputs([base({ startMinutes: 11 * 60, endMinutes: 11 * 60 })])!, /אחרי שעת ההתחלה/);
   assert.match(validateWindowInputs([base({ startMinutes: 12 * 60, endMinutes: 11 * 60 })])!, /אחרי שעת ההתחלה/);
-  for (const bad of [0, -5, 10.5, NaN, 100_001]) assert.match(validateWindowInputs([base({ monthlyPriceShekel: bad })])!, /מחיר חודשי/, String(bad));
+  for (const bad of [0, -5, 10.5, NaN, 100_001]) assert.match(validateWindowInputs([base({ monthlyPriceShekel: bad })])!, /מחיר ל-4 מפגשים/, String(bad));
   assert.match(validateWindowInputs([base(), base({ name: "חופפת", startMinutes: 10 * 60, endMinutes: 14 * 60 })])!, /חופפות/);
   assert.match(validateWindowInputs([base({ active: false })])!, /לפחות משבצת פעילה/);
   // משבצת מושבתת אינה נבדקת לחפיפה

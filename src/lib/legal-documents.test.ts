@@ -20,7 +20,8 @@ test("documents expose title, update date and the expected section counts", () =
   const expected = { terms: 15, privacy: 17, cancellation: 10, accessibility: 4 } as const;
   for (const entry of Object.values(LEGAL_DOCUMENTS)) {
     assert.ok(entry.doc.title.includes("הקפסולה"), entry.key);
-    assert.equal(entry.doc.updated, "29.11.2026", entry.key);
+    const updated = entry.key === "terms" || entry.key === "cancellation" ? "23.12.2026" : "29.11.2026";
+    assert.equal(entry.doc.updated, updated, entry.key);
     assert.equal(entry.doc.sections.length, expected[entry.key], entry.key);
     assert.equal(new Set(entry.doc.sections.map((s) => s.id)).size, entry.doc.sections.length, `${entry.key} unique anchors`);
   }

@@ -7,11 +7,11 @@ import { Alert, EmptyState, Loading, SectionTitle, StatCard } from "@/components
 import { ToneBadge } from "@/components/shifts/bits";
 import { api } from "@/lib/payments/client";
 import { refundReasonLabel } from "@/lib/finance/refund-reasons";
-import { AUDIT_ACTION, LEDGER_TYPE, Money, PAYMENT_STATUS, PURPOSE_LABEL, fmtDate, fmtDateTime } from "@/components/finance/bits";
+import { AUDIT_ACTION, LEDGER_TYPE, Money, PAYMENT_STATUS, PURPOSE_LABEL, fmtDateTime } from "@/components/finance/bits";
 import { DebtsTab, PackageRequestsTab, RefundsTab, UnknownTab } from "@/components/finance/finance-actions";
 import { PricingTab } from "@/components/finance/pricing-tab";
 import { ManualRefundsPanel } from "@/components/finance/policy-actions";
-import { monthLabel, SHIFT_STATUS_TEXT, windowLabel, WEEKDAY_NAMES } from "@/lib/shifts/labels";
+import { monthLabel, SHIFT_STATUS_TEXT, suspensionText, windowLabel, WEEKDAY_NAMES } from "@/lib/shifts/labels";
 
 export interface Overview {
   environmentNote: string;
@@ -34,7 +34,7 @@ export interface Overview {
   debts: { openCount: number; openAgorot: number; inReviewCount: number; inReviewAgorot: number; waivedAgorot: number; waivedCount: number; paidDownAgorot: number; paidDownCount: number };
   refunds: { doneCount: number; doneAgorot: number; pendingCount: number; pendingAgorot: number; failedCount: number; failedAgorot: number; exceptionsAwaitingCount: number; exceptionsAwaitingAgorot: number };
   packageCancellationRequestsPending: number;
-  shifts: { failedChargesCount: number; failedChargesAgorot: number; pendingChargesCount: number; pendingChargesAgorot: number; unknownChargesCount: number; unknownChargesAgorot: number; graceShifts: number; suspendedShifts: number } | null;
+  shifts: { failedChargesCount: number; failedChargesAgorot: number; pendingChargesCount: number; pendingChargesAgorot: number; unknownChargesCount: number; unknownChargesAgorot: number; suspendedShifts: number } | null;
   outstandingNotCollectedAgorot: number;
   outstandingBreakdown: { bookingDebtsAgorot: number; shiftArrearsAgorot: number };
   unusualAdminActions: { action: string; count: number }[];
@@ -191,7 +191,7 @@ function OverviewTab({ version }: { version: number }) {
             <div className="grid sm:grid-cols-3 gap-4 mt-3" data-testid="outstanding">
               <StatCard label={`חובות הזמנות פתוחים · ${o.debts.openCount}`} value={<Money agorot={o.debts.openAgorot} strong />} icon="list" tone="gold" />
               <StatCard label={`חובות בבירור · ${o.debts.inReviewCount}`} value={<Money agorot={o.debts.inReviewAgorot} strong />} icon="list" tone="gold" />
-              {o.shifts && <StatCard label={`חיובי משמרת שלא נגבו · ${o.shifts.failedChargesCount + o.shifts.pendingChargesCount}`} value={<Money agorot={o.outstandingBreakdown.shiftArrearsAgorot} strong />} icon="clock" tone="gold" />}
+              {o.shifts && <StatCard label={`יתרות ססיה פתוחות · ${o.shifts.failedChargesCount + o.shifts.pendingChargesCount}`} value={<Money agorot={o.outstandingBreakdown.shiftArrearsAgorot} strong />} icon="clock" tone="gold" />}
             </div>
             <p className="text-sm text-stone-600 mt-2">
               סך הכול שטרם נגבה (ללא ספירה כפולה): <Money agorot={o.outstandingNotCollectedAgorot} strong />
@@ -216,7 +216,7 @@ function OverviewTab({ version }: { version: number }) {
             </div>
             {o.shifts && (
               <p className="text-sm text-stone-600 mt-3">
-                משמרות: {o.shifts.graceShifts} בתקופת חסד · {o.shifts.suspendedShifts} מושעות · {o.shifts.unknownChargesCount} חיובים לא ידועים.
+                ססיות: {o.shifts.suspendedShifts} מושעות · {o.shifts.unknownChargesCount} תשלומים מהסדר קודם במצב לא ידוע.
               </p>
             )}
             {o.unusualAdminActions.length > 0 && (
@@ -282,8 +282,7 @@ function OverviewTab({ version }: { version: number }) {
 
 interface ShiftFinance {
   enabled: boolean;
-  charges: { id: string; shiftId: string; status: string; month: string; amountAgorot: number; failureCode: string | null; graceUntil: string | null; user: { id: string; name: string }; room: string; shiftStatus: string }[];
-  graceShifts: { id: string; user: { id: string; name: string }; room: string; weekday: number; windowId: string; owedAgorot: number; graceUntil: string | null }[];
+  charges: { id: string; shiftId: string; status: string; month: string; amountAgorot: number; failureCode: string | null; user: { id: string; name: string }; room: string; shiftStatus: string }[];
   suspendedShifts: { id: string; user: { id: string; name: string }; room: string; weekday: number; windowId: string; reason: string | null; owedAgorot: number }[];
 }
 
@@ -303,18 +302,18 @@ function ShiftsFinanceTab({ version }: { version: number }) {
   const link = (id: string) => `/admin/shifts?open=${id}`;
   return (
     <section className="space-y-6">
-      <p className="text-xs text-stone-500">חוב משמרת מיוצג בחיוב המשמרת (ShiftCharge) ולא ברשומת חוב, ולכן אינו נספר פעמיים. הטיפול נעשה במסך המשמרות.</p>
+      <p className="text-xs text-stone-500">ססיה חדשה משולמת בעסקה אחת ואינה יוצרת חוב. כאן מוצגות רק יתרות שנותרו מהסדר התשלומים הקודם; הטיפול נעשה במסך הססיות.</p>
       <div>
-        <SectionTitle hint="חיובים שלא נגבו">חיובי משמרת פתוחים</SectionTitle>
+        <SectionTitle hint="מהסדר התשלומים הקודם">יתרות ססיה פתוחות</SectionTitle>
         {data.charges.length === 0 ? (
-          <EmptyState icon="clock">אין חיובי משמרת פתוחים.</EmptyState>
+          <EmptyState icon="clock">אין יתרות פתוחות.</EmptyState>
         ) : (
           <div className="card overflow-x-auto mt-3">
             <table className="table-base" data-testid="shift-charges">
               <thead>
                 <tr>
                   <th scope="col">לקוח</th>
-                  <th scope="col">חודש</th>
+                  <th scope="col">תשלום</th>
                   <th scope="col">סכום</th>
                   <th scope="col">מצב</th>
                   <th scope="col">משמרת</th>
@@ -330,7 +329,6 @@ function ShiftsFinanceTab({ version }: { version: number }) {
                     </td>
                     <td>
                       <ToneBadge tone={c.status === "FAILED" ? "bad" : "pending"}>{c.status === "FAILED" ? "נכשל" : c.status === "UNKNOWN" ? "לא ידוע" : "ממתין"}</ToneBadge>
-                      {c.graceUntil && c.status === "FAILED" && <span className="block text-xs text-stone-500">חסד עד {fmtDate(c.graceUntil)}</span>}
                     </td>
                     <td>
                       <Link className="text-brand-700 underline" href={link(c.shiftId)}>
@@ -344,8 +342,7 @@ function ShiftsFinanceTab({ version }: { version: number }) {
           </div>
         )}
       </div>
-      <ShiftList title="משמרות בתקופת חסד" rows={data.graceShifts.map((s) => ({ ...s, note: s.graceUntil ? `עד ${fmtDate(s.graceUntil)}` : "" }))} link={link} />
-      <ShiftList title="משמרות מושעות" rows={data.suspendedShifts.map((s) => ({ ...s, note: s.reason ?? "" }))} link={link} />
+      <ShiftList title="משמרות מושעות" rows={data.suspendedShifts.map((s) => ({ ...s, note: suspensionText(s.reason) }))} link={link} />
     </section>
   );
 }

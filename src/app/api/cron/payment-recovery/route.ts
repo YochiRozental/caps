@@ -9,6 +9,8 @@ import { retryPendingNewUserAlerts } from "@/lib/new-user-alert";
 import { retryPendingOpsAlerts } from "@/lib/payments/ops-alerts";
 import { acquireCronRun, finishCronRun } from "@/lib/cron-lock";
 import { prisma } from "@/lib/prisma";
+import { isShiftsEnabled } from "@/lib/shifts/flag";
+import { runShiftMaintenanceIfDue } from "@/lib/shifts/maintenance";
 
 const PAYMENT_RECOVERY_JOB = "payment-recovery";
 
@@ -21,6 +23,17 @@ const PAYMENT_RECOVERY_JOB = "payment-recovery";
 const MIN_SECRET_LENGTH = 24;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
+
+/** תחזוקת הססיות היומית רוכבת על אותו Cron (בלי שירות נוסף). לעולם אינה משנה את תוצאת ההתאוששות */
+async function maintainSessions(now: Date) {
+  if (!isShiftsEnabled()) return;
+  try {
+    const result = await runShiftMaintenanceIfDue({ trigger: "cron", now });
+    if (result?.outcome === "DONE") console.log(`[shifts] maintenance ${result.status} ended=${result.summary.ended} makeupGranted=${result.summary.makeupGranted}`);
+  } catch (err) {
+    console.error("[shifts] maintenance failed", err instanceof Error ? err.name : "unknown");
+  }
+}
 
 export async function POST(request: Request) {
   const provider = getFlowProvider();
@@ -56,6 +69,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "הריצה נכשלה" }, { status: 500 });
     }
   }
+  // אחרי ההתאוששות (גם אם נכשלה): ראו maintainSessions
   try {
     // החזקות שפקעו: ביטול, סגירת תשלום ממתין ושחרור הנחת ההתנסות השמורה. קודם להתאוששות, כדי שתשלום שבוטל ייסרק בה.
     // כשל כאן אינו עוצר את ההתאוששות (תשלום שהתקבל חשוב יותר מניקיון)
@@ -83,5 +97,7 @@ export async function POST(request: Request) {
     console.error("[payments] recovery failed", err instanceof Error ? err.name : "unknown");
     await finishCronRun(prisma, run.id, "FAILED", { error: err instanceof Error ? err.name : "unknown" }).catch(() => {});
     return NextResponse.json({ error: "הריצה נכשלה" }, { status: 500 });
+  } finally {
+    await maintainSessions(now);
   }
 }

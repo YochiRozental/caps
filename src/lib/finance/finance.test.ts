@@ -40,8 +40,8 @@ describe(
     let gate: typeof import("@/lib/finance/gate");
     let payBooking: typeof import("@/lib/payments/booking-payment");
     let pkgs: typeof import("@/lib/payments/packages");
-    let shiftSvc: typeof import("@/lib/shifts/schedule");
-    let shiftBill: typeof import("@/lib/shifts/billing");
+    let shiftSvc: typeof import("@/lib/shifts/testing/legacy-shift");
+    let shiftBill: typeof import("@/lib/shifts/maintenance");
     let shiftLife: typeof import("@/lib/shifts/lifecycle");
     let hoursDb: typeof import("@/lib/opening-hours-db");
     let pw: typeof import("@/lib/password");
@@ -93,8 +93,8 @@ describe(
       gate = await import("@/lib/finance/gate");
       payBooking = await import("@/lib/payments/booking-payment");
       pkgs = await import("@/lib/payments/packages");
-      shiftSvc = await import("@/lib/shifts/schedule");
-      shiftBill = await import("@/lib/shifts/billing");
+      shiftSvc = await import("@/lib/shifts/testing/legacy-shift");
+      shiftBill = await import("@/lib/shifts/maintenance");
       shiftLife = await import("@/lib/shifts/lifecycle");
       hoursDb = await import("@/lib/opening-hours-db");
       pw = await import("@/lib/password");
@@ -1744,7 +1744,7 @@ describe(
           false,
         );
       const NOW = new Date("2027-02-15T09:00:00Z");
-      const res = await shiftSvc.createShift({
+      const res = await shiftSvc.createLegacyShift({
         legacyModel: true,
         userId: ids.a,
         roomKey: "ROOM3",
@@ -1770,78 +1770,32 @@ describe(
       return { shiftId: res.shiftId, NOW };
     }
 
-    test("21-22. תשלום משמרת שלא התקבל במועד, תקופת חסד והשעיה מוצגים בתמונה הכספית בלי ספירה כפולה עם חובות", async () => {
+    test("21-22. יתרה מההסדר הקודם וססיה מושעית מוצגות בתמונה הכספית בלי ספירה כפולה עם חובות", async () => {
       const { shiftId } = await shiftWorld();
-      // החיוב של מרץ מועדו 15.3; ביום שאחרי, כשלא תועד תשלום, הוא נכנס לתקופת חסד
-      await shiftBill.runMonthlyShiftBilling({
-        trigger: "test",
-        now: new Date("2027-03-16T05:00:00Z"),
-      });
-      const march = await prisma.shiftCharge.findUniqueOrThrow({
+      // מצב היסטורי: תשלום מרץ סומן בזמנו כאיחור והססיה הושעתה. המערכת כבר אינה יוצרת מצב כזה
+      const march = await prisma.shiftCharge.update({
         where: { shiftId_month: { shiftId, month: "2027-03" } },
+        data: { status: "FAILED", failureCode: "manual_payment_overdue" },
       });
-      assert.equal(march.status, "FAILED");
-      assert.equal(march.failureCode, "manual_payment_overdue");
+      await prisma.shift.update({ where: { id: shiftId }, data: { status: "SUSPENDED", suspensionReason: "payment_failed:2027-03" } });
+      const at = new Date("2027-03-23T06:00:00Z");
+      await shiftBill.runShiftMaintenance({ trigger: "test", now: at });
 
-      // בתקופת חסד
-      const o1 = await overview.getFinanceOverview(
-        {},
-        true,
-        new Date("2027-03-16T05:00:00Z"),
-      );
-      assert.equal(o1.shifts!.failedChargesCount, 1);
-      assert.equal(o1.shifts!.failedChargesAgorot, march.amountAgorot);
-      assert.equal(o1.shifts!.graceShifts, 1);
-      assert.equal(o1.shifts!.suspendedShifts, 0);
-      assert.equal(o1.outstandingNotCollectedAgorot, march.amountAgorot);
-      assert.equal(o1.outstandingBreakdown.bookingDebtsAgorot, 0);
-      const sf1 = await overview.getShiftFinance(
-        new Date("2027-03-16T05:00:00Z"),
-      );
-      assert.equal(sf1.graceShifts[0].id, shiftId);
-      assert.equal(sf1.charges[0].shiftId, shiftId);
-
-      // אחרי 7 ימים: מושעית, והמשבצות נשמרות
-      await shiftBill.runMonthlyShiftBilling({
-        trigger: "test",
-        now: new Date("2027-03-23T05:00:00Z"),
-      });
-      assert.equal(
-        (await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } }))
-          .status,
-        "SUSPENDED",
-      );
-      const o2 = await overview.getFinanceOverview(
-        {},
-        true,
-        new Date("2027-03-23T06:00:00Z"),
-      );
-      assert.equal(o2.shifts!.suspendedShifts, 1);
-      assert.equal(
-        (await overview.getShiftFinance(new Date("2027-03-23T06:00:00Z")))
-          .suspendedShifts[0].id,
-        shiftId,
-      );
-      assert.ok(
-        (await prisma.shiftOccurrence.count({
-          where: { shiftId, status: "SCHEDULED" },
-        })) > 0,
-      );
-      // חוב משמרת מיוצג רק ב-ShiftCharge: אין Debt על הזמנות של משמרת
-      assert.equal(
-        await prisma.debt.count({
-          where: { appointment: { shiftOccurrence: { isNot: null } } },
-        }),
-        0,
-      );
-      const card2 = await overview.getCustomerFinance(
-        ids.a,
-        true,
-        new Date("2027-03-23T06:00:00Z"),
-      );
-      assert.equal(card2!.shifts[0].status, "SUSPENDED");
-      assert.equal(card2!.debts.length, 0);
-      // מודול המשמרות סגור: אין חיובי משמרת בסכומים
+      const o = await overview.getFinanceOverview({}, true, at);
+      assert.equal(o.shifts!.failedChargesCount, 1);
+      assert.equal(o.shifts!.failedChargesAgorot, march.amountAgorot);
+      assert.equal(o.shifts!.suspendedShifts, 1);
+      assert.equal(o.outstandingNotCollectedAgorot, march.amountAgorot);
+      assert.equal(o.outstandingBreakdown.bookingDebtsAgorot, 0);
+      const sf = await overview.getShiftFinance(at);
+      assert.equal(sf.suspendedShifts[0].id, shiftId);
+      assert.equal(sf.charges[0].shiftId, shiftId);
+      // יתרת ססיה מיוצגת רק ב-ShiftCharge: אין Debt על הזמנות של ססיה
+      assert.equal(await prisma.debt.count({ where: { appointment: { shiftOccurrence: { isNot: null } } } }), 0);
+      const card = await overview.getCustomerFinance(ids.a, true, at);
+      assert.equal(card!.shifts[0].status, "SUSPENDED");
+      assert.equal(card!.debts.length, 0);
+      // מודול הססיות סגור: אין יתרות ססיה בסכומים
       assert.equal((await overview.getFinanceOverview({}, false)).shifts, null);
     });
 
@@ -1850,7 +1804,7 @@ describe(
       const { NOW } = await shiftWorld({ payFirst: false });
       const pkg = await buyPackage(ids.a);
       const PROVIDER = pkg.pricePaidAgorot;
-      const manual = await shiftSvc.createShift({
+      const manual = await shiftSvc.createLegacyShift({
         legacyModel: true,
         userId: ids.b,
         roomKey: "ROOM4",

@@ -243,3 +243,8 @@ export const SHIFT_PURCHASE_START_PATH = "/profile/shifts";
 export function shiftStatusHref(paymentId: string | null): string {
   return paymentId ? `${SHIFT_PURCHASE_START_PATH}?purchase=${encodeURIComponent(paymentId)}` : SHIFT_PURCHASE_START_PATH;
 }
+
+/** החזרה של מנהל שפתח עסקת ססיה עבור לקוח: ניהול הססיות (נתיב קבוע באתר) */
+export function adminShiftStatusHref(paymentId: string | null): string {
+  return paymentId ? `/admin/shifts?purchase=${encodeURIComponent(paymentId)}` : "/admin/shifts";
+}

@@ -3,8 +3,8 @@ import { recordManualPayment, resolveUnknownCharge } from "@/lib/shifts/lifecycl
 import { gateProvider, int, mutationGuard, notFound, readJson, requireAdminUser, shiftErrorResponse, str } from "@/lib/shifts/http";
 
 /**
- * טיפול מנהל בחיוב חודשי: תיעוד תשלום ידני שהתקבל בפועל (manual-payment: סכום, תאריך, אישור מפורש), או בירור של חיוב
- * ישן במצב "לא ידוע" (resolve-paid / resolve-not-charged). אין חיוב אוטומטי. תשלום ידני לא מסומן כשולם בלי confirm: true.
+ * יתרה מהסדר התשלומים הקודם בלבד: תיעוד תשלום שהתקבל בפועל (manual-payment: סכום, תאריך, אישור מפורש), או בירור של שורה
+ * במצב "לא ידוע". ססיה בעסקת Grow אחת נדחית בשרת. תשלום לא מסומן כשולם בלי confirm: true.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!gateProvider()) return notFound();

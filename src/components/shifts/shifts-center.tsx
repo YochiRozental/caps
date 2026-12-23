@@ -17,7 +17,6 @@ import {
   SHIFT_STATUS_TEXT,
   WEEKDAY_NAMES,
   dateLabel,
-  failureText,
   minutesLabel,
   MAKEUP_STATE_TEXT,
   monthLabel,
@@ -91,7 +90,7 @@ export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
           </p>
         ) : (
           <p className="card p-5 text-sm text-stone-600" data-testid="new-shift-contact">
-            ססיה נקבעת בתיאום עם ההנהלה. לקביעת ססיה חדשה פנו אלינו, ונשבץ אותה עבורכם. התשלום מתבצע בתיאום עם ההנהלה.
+            רכישת ססיה באתר אינה זמינה כרגע. לקביעת ססיה פנו אלינו. התשלום מתבצע בעסקה אחת ב-Grow על מלוא הסכום.
           </p>
         )}
       </section>
@@ -136,15 +135,15 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
             {shift.sessions
               ? `${shekel(shift.monthlyPriceAgorot)} לכל 4 מפגשים, ${shekel(shift.totalAgorot)} ל-12 מפגשים (כולל מע"מ)`
               : shift.monthlyPriceAgorot > 0
-              ? `${shekel(shift.monthlyPriceAgorot)} לחודש, ${shekel(shift.totalAgorot)} לשלושה חודשים (כולל מע"מ)`
+              ? `${shekel(shift.totalAgorot)} לתקופה כולה (כולל מע"מ)`
               : `${shekel(shift.occurrencePriceAgorot)} למופע`}
           </p>
           {shift.onlinePurchase ? (
             <p className="text-xs text-stone-500 mt-1" data-testid="online-paid-note">
-              {shift.status === "PENDING" ? "ממתינה לתשלום בעסקה אחת (תשלום אחד, ובסכומים גבוהים אפשר לפרוס לתשלומים)." : "שולמה בעסקה אחת באתר. אין חיובים חודשיים נוספים."}
+              {shift.status === "PENDING" ? "ממתינה לתשלום בעסקה אחת (תשלום אחד, ובסכומים גבוהים אפשר לפרוס לתשלומים)." : "שולמה בעסקה אחת. אין תשלומים נוספים."}
             </p>
           ) : (
-            <p className="text-xs text-stone-500 mt-1">תשלום בתיאום עם ההנהלה: אין חיוב אוטומטי, ההנהלה מתעדת כל תשלום שהתקבל.</p>
+            <p className="text-xs text-stone-500 mt-1">ססיה מהסדר תשלומים קודם.</p>
           )}
         </div>
         <ToneBadge tone={st.tone}>{st.label}</ToneBadge>
@@ -174,56 +173,13 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
           </ul>
           {shift.makeupOwed > 0 && (
             <p className="text-stone-600">
-              את השעות אפשר לממש בהזמנת חדר ב&quot;יתרת שעות&quot; (אישור מהיתרה), או בתיאום עם ההנהלה. אין שינוי בחיוב המשמרת.
+              את השעות אפשר לממש בהזמנת חדר ב&quot;יתרת שעות&quot; (אישור מהיתרה), או בתיאום עם ההנהלה. ללא שינוי במחיר.
             </p>
           )}
         </div>
       )}
 
-      {shift.sessions && <Sessions12Panel sessions={shift.sessions} />}
-
-      {!shift.onlinePurchase && (
-      <div className="overflow-x-auto">
-        <table className="table-base">
-          <thead>
-            <tr>
-              <th scope="col">מועד חיוב</th>
-              <th scope="col">מפגשים בתקופה</th>
-              <th scope="col">סכום חיוב</th>
-              <th scope="col">מצב</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shift.months.map((m) => {
-              const cs = m.chargeStatus ? CHARGE_STATUS_TEXT[m.chargeStatus] : null;
-              return (
-                <tr key={m.month}>
-                  <td className="tabular-nums">{m.dueDate ? dateLabel(m.dueDate) : monthLabel(m.month)}</td>
-                  <td className="tabular-nums">{m.count}</td>
-                  <td className="tabular-nums">{shekel(m.amountAgorot)}</td>
-                  <td>
-                    {cs ? (
-                      <ToneBadge tone={cs.tone}>{m.manual ? "שולם (ידני)" : cs.label}</ToneBadge>
-                    ) : (
-                      <span className="text-stone-400 text-xs">ממתין לתשלום</span>
-                    )}
-                    {m.manual && <span className="block text-xs text-stone-500">התקבל ב-{dateLabel(m.manual.paidOn)}</span>}
-                    {m.failureCode && m.chargeStatus === "FAILED" && <span className="block text-xs text-red-600 mt-1">{failureText(m.failureCode)}</span>}
-                    {m.graceUntil && m.chargeStatus === "FAILED" && <span className="block text-xs text-stone-500">תקופת חסד עד {dateLabel(m.graceUntil.slice(0, 10))}</span>}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      )}
-      {shift.nextCharge && (
-        <p className="text-sm text-stone-600">
-          החיוב הבא: <strong>{shekel(shift.nextCharge.amountAgorot)}</strong>
-          {shift.nextCharge.dueDate ? ` ב-${dateLabel(shift.nextCharge.dueDate)}` : ` בתחילת ${monthLabel(shift.nextCharge.month)}`}.
-        </p>
-      )}
+      {shift.sessions && <Sessions12Panel sessions={shift.sessions} showPayments={!shift.onlinePurchase} />}
 
       <details>
         <summary className="cursor-pointer text-sm font-semibold text-stone-700">
@@ -244,7 +200,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
 
       {!shift.onlinePurchase && shift.charges.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-sm font-semibold text-stone-700">היסטוריית חיובים ({shift.charges.length})</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-stone-700">תשלומים מהסדר קודם ({shift.charges.length})</summary>
           <ul className="mt-2 divide-y divide-cream-100 text-sm">
             {shift.charges.map((c) => {
               const cs = CHARGE_STATUS_TEXT[c.status] ?? { label: c.status, tone: "neutral" as const };
@@ -253,6 +209,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
                   <span>
                     {c.dueDate ? dateLabel(c.dueDate) : monthLabel(c.month)} · <strong className="tabular-nums">{shekel(c.amountAgorot)}</strong>
                     {c.refundedAgorot > 0 && <span className="text-brand-700"> (הוחזרו {shekel(c.refundedAgorot)})</span>}
+                    {c.manual && <span className="block text-xs text-stone-500">התקבל ב-{dateLabel(c.manual.paidOn)}</span>}
                   </span>
                   <ToneBadge tone={cs.tone}>{cs.label}</ToneBadge>
                 </li>
@@ -341,7 +298,6 @@ function RequestDialog({ shift, windows, kind, onClose, onSent }: { shift: Shift
       <p className="text-sm text-stone-600">
         הססיה היא התחייבות ל-12 מפגשים, ולכן שינוי או ביטול אפשריים רק באישור מנהל. הפנייה <strong>אינה משנה דבר ואינה מבצעת החזר אוטומטי</strong>:
         היא תיבדק על ידי מנהל, ועד להחלטתו הססיה והתשלום נשארים כפי שהם. היעדרות ממפגש אינה מזכה בהחזר או בזיכוי.
-        {kind === "CHANGE" && " שינוי נכנס לתוקף רק מתקופת חיוב שטרם חויבה."}
       </p>
       {kind === "CHANGE" && (
         <div className="grid sm:grid-cols-3 gap-3">

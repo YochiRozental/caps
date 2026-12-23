@@ -11,7 +11,7 @@ import { STUCK_PAYMENT_MS } from "@/lib/finance/unknown";
 /**
  * תמונת מצב כספית. ההפרדה בין סוגי הכסף היא מהותית ואינה מחושבת מהזמנות:
  *   נגבה בפועל      = תשלומים שהספק אישר (Payment SUCCEEDED), ברוטו, ופחות מזה: החזרים שבוצעו בפועל (Refund SUCCEEDED).
- *   חוב שטרם נגבה   = יתרת חובות פתוחים (Debt) + חיובי משמרת שלא נגבו (ShiftCharge). שתי הקבוצות זרות זו לזו: חוב נוצר רק
+ *   חוב שטרם נגבה   = יתרת חובות פתוחים (Debt) + יתרות ססיה מהסדר התשלומים הקודם (ShiftCharge). שתי הקבוצות זרות זו לזו: חוב נוצר רק
  *                     להזמנת מנהל ללא תשלום, וחיוב משמרת הוא ההתחייבות של המשמרת עצמה; לעולם אין Debt על מופע של משמרת.
  *   החזר שממתין     = Refund PENDING (כולל כאלה שמצבם לא ידוע) + חריגי החזר שממתינים להכרעה (סכום פוטנציאלי בלבד).
  *   נמחל            = ויתורי מנהל; אינו הכנסה ואינו חוב.
@@ -35,7 +35,7 @@ export async function getFinanceOverview(range: Range = {}, includeShifts = true
   const dateFilter = between(range);
   const stuckBefore = new Date(now.getTime() - STUCK_PAYMENT_MS);
 
-  const [paid, manualPaid, failed, stuck, refundsDone, refundsPending, refundsFailed, debts, waived, paidDown, cancelPending, exceptions, audits, shiftFailed, shiftPending, shiftUnknown, graceShifts, suspended] =
+  const [paid, manualPaid, failed, stuck, refundsDone, refundsPending, refundsFailed, debts, waived, paidDown, cancelPending, exceptions, audits, shiftFailed, shiftPending, shiftUnknown, suspended] =
     await Promise.all([
       prisma.payment.groupBy({
         by: ["environment"],
@@ -67,7 +67,6 @@ export async function getFinanceOverview(range: Range = {}, includeShifts = true
       includeShifts ? prisma.shiftCharge.aggregate({ where: { status: "FAILED" }, _sum: { amountAgorot: true }, _count: true }) : null,
       includeShifts ? prisma.shiftCharge.aggregate({ where: { status: "PENDING", shift: { status: { not: "PENDING" } }, OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }, _sum: { amountAgorot: true }, _count: true }) : null,
       includeShifts ? prisma.shiftCharge.aggregate({ where: { status: "UNKNOWN" }, _sum: { amountAgorot: true }, _count: true }) : null,
-      includeShifts ? prisma.shift.count({ where: { status: "ACTIVE", charges: { some: { status: "FAILED", graceUntil: { gt: now } } } } }) : 0,
       includeShifts ? prisma.shift.count({ where: { status: "SUSPENDED" } }) : 0,
     ]);
 
@@ -141,7 +140,6 @@ export async function getFinanceOverview(range: Range = {}, includeShifts = true
           pendingChargesAgorot: sum(shiftPending),
           unknownChargesCount: shiftUnknown?._count ?? 0,
           unknownChargesAgorot: sum(shiftUnknown),
-          graceShifts,
           suspendedShifts: suspended,
         }
       : null,
@@ -234,15 +232,14 @@ export async function getLedger(f: LedgerFilters = {}): Promise<LedgerRow[]> {
 // ───────────────────────────── משמרות בתמונה הכספית ─────────────────────────────
 
 export async function getShiftFinance(now: Date = new Date()) {
-  const [charges, graceShifts, suspended] = await Promise.all([
+  const [charges, suspended] = await Promise.all([
     prisma.shiftCharge.findMany({
-      // חיוב ממתין נחשב חוב רק כשמועדו הגיע: שלושת החיובים נוצרים מראש, והעתידיים אינם חוב
+      // יתרות מהסדר התשלומים הקודם: שורה ממתינה נחשבת חוב רק כשמועדה הגיע. ססיה בעסקת Grow אחת אינה יוצרת חוב
       where: { OR: [{ status: { in: ["FAILED", "UNKNOWN"] } }, { status: "PENDING", shift: { status: { not: "PENDING" } }, OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }] },
       include: { shift: { include: { user: { select: { id: true, name: true } }, room: { select: { name: true } } } } },
       orderBy: { updatedAt: "desc" },
       take: 200,
     }),
-    prisma.shift.findMany({ where: { status: "ACTIVE", charges: { some: { status: "FAILED", graceUntil: { gt: now } } } }, include: { user: { select: { id: true, name: true } }, room: { select: { name: true } }, charges: { where: { status: "FAILED" } } }, take: 100 }),
     prisma.shift.findMany({ where: { status: "SUSPENDED" }, include: { user: { select: { id: true, name: true } }, room: { select: { name: true } }, charges: { where: { OR: [{ status: { in: ["FAILED", "UNKNOWN"] } }, { status: "PENDING", shift: { status: { not: "PENDING" } }, OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }] } } }, take: 100 }),
   ]);
   return {
@@ -253,12 +250,10 @@ export async function getShiftFinance(now: Date = new Date()) {
       month: c.month,
       amountAgorot: c.amountAgorot,
       failureCode: c.failureCode,
-      graceUntil: c.graceUntil?.toISOString() ?? null,
       user: c.shift.user,
       room: c.shift.room.name,
       shiftStatus: c.shift.status,
     })),
-    graceShifts: graceShifts.map((s) => ({ id: s.id, user: s.user, room: s.room.name, weekday: s.weekday, windowId: s.windowId, owedAgorot: s.charges.reduce((n, c) => n + c.amountAgorot, 0), graceUntil: s.charges.map((c) => c.graceUntil).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0]?.toISOString() ?? null })),
     suspendedShifts: suspended.map((s) => ({ id: s.id, user: s.user, room: s.room.name, weekday: s.weekday, windowId: s.windowId, reason: s.suspensionReason, owedAgorot: s.charges.reduce((n, c) => n + c.amountAgorot, 0) })),
   };
 }

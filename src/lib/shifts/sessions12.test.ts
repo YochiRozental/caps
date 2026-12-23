@@ -14,10 +14,10 @@ const PRICE = 48000; // מחיר קבוצת 4 מפגשים (משבצת בוקר)
 
 describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", { skip: !testUrl && "SESSIONS12_TEST_DATABASE_URL לא מוגדר" }, () => {
   let prisma: PrismaClient;
-  let svc: typeof import("@/lib/shifts/schedule");
+  let svc: typeof import("@/lib/shifts/testing/legacy-shift");
   let s12: typeof import("@/lib/shifts/sessions12");
   let life: typeof import("@/lib/shifts/lifecycle");
-  let bill: typeof import("@/lib/shifts/billing");
+  let bill: typeof import("@/lib/shifts/maintenance");
   let views: typeof import("@/lib/shifts/views");
   let conv: typeof import("@/lib/shifts/convert");
   let booking: typeof import("@/lib/booking");
@@ -43,10 +43,10 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     if (!["localhost", "127.0.0.1", "::1"].includes(parsed.hostname) || !parsed.pathname.endsWith("_test")) throw new Error("מסד בדיקות מקומי בלבד");
     process.env.DATABASE_URL = testUrl;
     ({ prisma } = (await import("@/lib/prisma")) as { prisma: PrismaClient });
-    svc = await import("@/lib/shifts/schedule");
+    svc = await import("@/lib/shifts/testing/legacy-shift");
     s12 = await import("@/lib/shifts/sessions12");
     life = await import("@/lib/shifts/lifecycle");
-    bill = await import("@/lib/shifts/billing");
+    bill = await import("@/lib/shifts/maintenance");
     views = await import("@/lib/shifts/views");
     conv = await import("@/lib/shifts/convert");
     booking = await import("@/lib/booking");
@@ -76,8 +76,8 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     await prisma.$disconnect();
   });
 
-  const create = (over: Partial<Parameters<typeof svc.createShift>[0]> = {}) =>
-    svc.createShift({ userId: ids.a, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW, ...over });
+  const create = (over: Partial<Parameters<typeof svc.createLegacyShift>[0]> = {}) =>
+    svc.createLegacyShift({ userId: ids.a, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW, ...over });
   const closeDate = (date: string) => prisma.openingWindow.create({ data: { date, startMinutes: 0, endMinutes: 0, closed: true, note: "חג" } });
   const live = (shiftId: string) => prisma.shiftOccurrence.findMany({ where: { shiftId, status: "SCHEDULED" }, orderBy: { date: "asc" } });
   const charges = (shiftId: string) => prisma.shiftCharge.findMany({ where: { shiftId }, orderBy: { month: "asc" } });
@@ -176,18 +176,18 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     assert.equal(v.total, 12);
   });
 
-  test("תשלומים: איחור בתשלום השני -> 7 ימי חסד -> השעיה; הססיה מסתיימת רק כשכל שלושת התשלומים שולמו", async () => {
+  test("תשלומים מההסדר הקודם: תשלום שמועדו עבר אינו נכנס לחסד ואינו משעה; הססיה מסתיימת בתום התקופה והיתרה נשארת פתוחה", async () => {
     const res = await create();
     const c = await charges(res.shiftId);
     await life.recordManualPayment({ chargeId: c[0].id, adminId: ids.admin, amountAgorot: PRICE, paidOn: START, confirm: true, now: NOW });
-    await bill.runMonthlyShiftBilling({ trigger: "test", now: new Date("2027-03-16T05:00:00Z") });
-    const late = await prisma.shiftCharge.findUniqueOrThrow({ where: { id: c[1].id } });
-    assert.equal(late.status, "FAILED");
-    await bill.runMonthlyShiftBilling({ trigger: "test", now: new Date("2027-03-24T05:00:00Z") });
-    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: res.shiftId } })).status, "SUSPENDED");
+    await bill.runShiftMaintenance({ trigger: "test", now: new Date("2027-04-01T05:00:00Z") });
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: res.shiftId } })).status, "ACTIVE");
+    await bill.runShiftMaintenance({ trigger: "test", now: new Date("2027-06-01T05:00:00Z") });
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: res.shiftId } })).status, "ENDED");
+    assert.deepEqual((await charges(res.shiftId)).map((x) => [x.status, x.graceUntil]), [["PAID", null], ["PENDING", null], ["PENDING", null]]);
   });
 
-  test("תצוגה ללקוח/מנהל: סך, נוצלו, נותרו, מועדים קרובים, דחיות, סיום מעודכן, סטטוס קבוצות ותשלום הבא", async () => {
+  test("תצוגה ללקוח/מנהל: סך, נוצלו, נותרו, מועדים קרובים, דחיות, סיום מעודכן, סטטוס קבוצות", async () => {
     await closeDate("2027-03-08");
     const res = await create();
     const my = await views.getMyShifts({ userId: ids.a, now: new Date("2027-02-23T12:00:00Z") });
@@ -198,14 +198,13 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     assert.equal(v.endDate, "2027-05-10");
     assert.deepEqual(v.postponed.map((p) => p.date), ["2027-03-08"]);
     assert.deepEqual(v.groups.map((g) => g.status), ["PENDING", "PENDING", "PENDING"]);
-    assert.deepEqual(v.nextPayment, { key: "S1", dueDate: START, amountAgorot: PRICE });
     assert.equal(v.upcoming[0].date, "2027-03-01");
   });
 
   test("חידוש: רק באישור מפורש, מהשבוע שאחרי הסיום, תקופה חדשה של 12 מפגשים", async () => {
     const res = await create();
-    await assert.rejects(svc.renewShift({ shiftId: res.shiftId, adminId: ids.admin, clientKey: key(), confirm: false, now: NOW }), /אישור מפורש/);
-    const renewed = await svc.renewShift({ shiftId: res.shiftId, adminId: ids.admin, clientKey: key(), confirm: true, now: new Date("2027-04-20T05:00:00Z") });
+    await assert.rejects(svc.renewLegacyShift({ shiftId: res.shiftId, adminId: ids.admin, clientKey: key(), confirm: false, now: NOW }), /אישור מפורש/);
+    const renewed = await svc.renewLegacyShift({ shiftId: res.shiftId, adminId: ids.admin, clientKey: key(), confirm: true, now: new Date("2027-04-20T05:00:00Z") });
     const next = await prisma.shift.findUniqueOrThrow({ where: { id: renewed.shiftId } });
     assert.equal(next.startDate, "2027-05-10");
     assert.equal(next.renewedFromShiftId, res.shiftId);

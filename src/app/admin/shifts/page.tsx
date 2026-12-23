@@ -15,7 +15,7 @@ export default async function AdminShiftsPage() {
   const windows = await listShiftWindows();
   return (
     <div>
-      <PageHeader eyebrow="ניהול" title="משמרות קבועות" subtitle="משמרות, בקשות וחיוב חודשי" />
+      <PageHeader eyebrow="ניהול" title="משמרות קבועות" subtitle="ססיות, בקשות ותחזוקה" />
       <ShiftWindowsProvider windows={windows}>
         <AdminShifts />
       </ShiftWindowsProvider>

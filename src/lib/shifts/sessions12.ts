@@ -14,8 +14,8 @@ import type { ShiftWindowDef } from "@/lib/shifts/windows";
  * חיבור מודל 12 המפגשים (sessions-model.ts) לססיות הפעילות. המבנה הקיים נשמר: כל מפגש הוא ShiftOccurrence עם Appointment
  * מאושר (source = SHIFT), ולכן מנגנון הזמינות וההתנגשויות הקיים חל עליו כמות שהוא. ההבדלים מהמודל הישן:
  *  - מפגש זכאי מקבל sessionNumber 1..12, וקבוצת התשלום שלו היא occurrence.month = S1/S2/S3 (4 מפגשים לכל קבוצה).
- *  - שלושה ShiftCharge (month = S1..S3) במחיר קבוע לקבוצה. הראשון בעת האישור; השני והשלישי במועד המפגש הראשון בקבוצתם.
- *  - חג/סגירה: המועד נדחה (SKIPPED_CLOSED_DAY, ללא זיכוי), ונוסף מפגש בסוף הססיה. מועדי התשלום שטרם שולמו זזים בהתאם.
+ *  - שלושה ShiftCharge (month = S1..S3) במחיר קבוע לקבוצה, כשורות פריסה פנימיות של העסקה האחת.
+ *  - חג/סגירה: המועד נדחה (SKIPPED_CLOSED_DAY, ללא זיכוי), ונוסף מפגש בסוף הססיה.
  *  - היעדרות לקוח = מפגש שנוצל. היעדרות מוצדקת (חריג מנהל) או ביטול ע"י הקפסולה = מפגש חלופי שמתאם מנהל.
  */
 
@@ -99,6 +99,8 @@ export async function rebalanceSessions12(tx: Tx, shiftId: string) {
   const notLive = await tx.shiftOccurrence.findMany({ where: { shiftId, status: { not: "SCHEDULED" }, sessionNumber: { not: null } }, select: { id: true } });
   if (notLive.length) await tx.shiftOccurrence.updateMany({ where: { id: { in: notLive.map((o) => o.id) } }, data: { sessionNumber: null } });
 
+  // לססיה בעסקת Grow אחת אין מועדי תשלום עתידיים; מועדים זזים רק בשורות של הסדר התשלומים הקודם
+  const { purchasePaymentId } = await tx.shift.findUniqueOrThrow({ where: { id: shiftId }, select: { purchasePaymentId: true } });
   const charges = await tx.shiftCharge.findMany({ where: { shiftId } });
   for (let g = 1; g <= PAYMENTS_COUNT; g++) {
     const charge = charges.find((c) => c.month === groupKey(g));
@@ -106,8 +108,8 @@ export async function rebalanceSessions12(tx: Tx, shiftId: string) {
     const dates = live.filter((_, i) => Math.min(PAYMENTS_COUNT, Math.ceil((i + 1) / SESSIONS_PER_PAYMENT)) === g).map((o) => o.date);
     const data: Prisma.ShiftChargeUpdateInput = {};
     if (charge.occurrenceCount !== dates.length) data.occurrenceCount = dates.length;
-    // התשלום הראשון נקבע באישור; תשלומים 2-3 תמיד לפני המפגש הראשון בקבוצתם (מראש). תשלום ששולם/אופס אינו משתנה
-    if (g > 1 && dates[0] && (charge.status === "PENDING" || charge.status === "FAILED") && charge.dueDate !== dates[0]) data.dueDate = dates[0];
+    // הסדר קודם: מועד תשלום 2-3 שטרם שולם זז עם המפגש הראשון בקבוצתו. תשלום ששולם/אופס אינו משתנה
+    if (!purchasePaymentId && g > 1 && dates[0] && (charge.status === "PENDING" || charge.status === "FAILED") && charge.dueDate !== dates[0]) data.dueDate = dates[0];
     if (Object.keys(data).length) await tx.shiftCharge.update({ where: { id: charge.id }, data });
   }
   if (live.length) await tx.shift.update({ where: { id: shiftId }, data: { endDate: live[live.length - 1].date } });
@@ -250,7 +252,7 @@ export async function scheduleReplacementSession(params: { occurrenceId: string;
   }
 }
 
-/** תצוגה: ספירת מפגשים, מועדים, קבוצות תשלום ותשלום הבא, למנהל וללקוח */
+/** תצוגה: ספירת מפגשים, מועדים וקבוצות, למנהל וללקוח */
 export interface Sessions12View {
   total: number;
   used: number;
@@ -264,13 +266,12 @@ export interface Sessions12View {
   owed: { occurrenceId: string; date: string; note: string | null }[];
   endDate: string;
   groups: { key: string; index: number; dueDate: string | null; amountAgorot: number; status: string; sessionDates: string[]; chargeId: string }[];
-  nextPayment: { key: string; dueDate: string | null; amountAgorot: number } | null;
 }
 
 type OccLike = { id: string; date: string; startTime: Date; endTime: Date; status: string; sessionNumber: number | null; kind: string; attendance: string | null; statusNote: string | null; month: string; makeupStatus: string | null; makeupNote?: string | null };
 type ChargeLike = { id: string; month: string; dueDate: string | null; amountAgorot: number; status: string };
 
-export function sessions12ViewOf(shift: { endDate: string; sessionsTotal: number; status: string }, occurrences: OccLike[], charges: ChargeLike[], now: Date): Sessions12View {
+export function sessions12ViewOf(shift: { endDate: string; sessionsTotal: number }, occurrences: OccLike[], charges: ChargeLike[], now: Date): Sessions12View {
   const live = occurrences.filter((o) => o.status === "SCHEDULED").sort((a, b) => a.date.localeCompare(b.date));
   // נוצל = מפגש זכאי שמועדו התחיל (התקיים או היעדרות שאינה מוצדקת)
   const used = live.filter((o) => o.startTime.getTime() <= now.getTime()).length;
@@ -278,7 +279,6 @@ export function sessions12ViewOf(shift: { endDate: string; sessionsTotal: number
     const c = charges.find((x) => x.month === groupKey(g));
     return { key: groupKey(g), index: g, dueDate: c?.dueDate ?? null, amountAgorot: c?.amountAgorot ?? 0, status: c?.status ?? "MISSING", sessionDates: live.filter((o) => o.month === groupKey(g)).map((o) => o.date), chargeId: c?.id ?? "" };
   });
-  const next = shift.status === "ACTIVE" || shift.status === "SUSPENDED" ? groups.find((g) => g.status !== "PAID" && g.status !== "WAIVED") : undefined;
   return {
     total: shift.sessionsTotal,
     used,
@@ -293,6 +293,5 @@ export function sessions12ViewOf(shift: { endDate: string; sessionsTotal: number
     owed: occurrences.filter((o) => o.makeupStatus === "OWED").sort((a, b) => a.date.localeCompare(b.date)).map((o) => ({ occurrenceId: o.id, date: o.date, note: o.makeupNote ?? o.statusNote })),
     endDate: shift.endDate,
     groups,
-    nextPayment: next ? { key: next.key, dueDate: next.dueDate, amountAgorot: next.amountAgorot } : null,
   };
 }
