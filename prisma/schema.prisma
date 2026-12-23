@@ -268,6 +268,9 @@ model Payment {
   /// רכישה מקוונת של ססיה (purpose = SHIFT_PURCHASE): הססיה שהתשלום הזה מפעיל
   shiftPurchase     Shift?             @relation("ShiftPurchasePayment")
   debtSettlement    DebtSettlement?
+  /// תשלום על חוב (purpose = DEBT): החוב שהתשלום מסדיר. באינדקס חלקי במסד: תשלום ממתין אחד בלבד לכל חוב
+  debtId            String?
+  debt              Debt?              @relation("DebtPayments", fields: [debtId], references: [id], onDelete: Restrict)
   /// חריגות שזוהו באימות (חיוב מרובה, תשלום אחרי ביטול) לטיפול ידני
   anomalies         PaymentAnomaly[]
   failureCode       String?
@@ -283,6 +286,7 @@ model Payment {
   updatedAt         DateTime           @updatedAt
 
   @@unique([provider, providerPaymentId])
+  @@index([debtId])
   @@index([userId, createdAt])
   @@index([appointmentId])
   @@index([status, createdAt])
@@ -396,6 +400,8 @@ model HoursPackage {
   usages           PackageUsage[]
   cancellationRequests PackageCancellationRequest[]
   adjustments      PackageAdjustment[]
+  /// כרטיסייה שהופעלה בתשלום דחוי: החוב שנרשם עליה (paymentId = null)
+  debt             Debt?
 
   @@index([userId, expiresAt])
   @@index([transferredFromPackageId])
@@ -550,6 +556,12 @@ model Debt {
   kind          String      @default("BOOKING")
   /// ההזמנה שבגינה נוצר חוב מדיניות (ביטול מאוחר / אי הגעה / חריגה). ייחודי לסוג: אין חיוב כפול על אותו אירוע
   sourceAppointmentId String?
+  /// חוב על כרטיסייה או ססיה שהופעלו בתשלום דחוי. לכל היותר אחד מהשלושה: הזמנה, כרטיסייה, ססיה
+  packageId     String?     @unique
+  package       HoursPackage? @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  shiftId       String?     @unique
+  shift         Shift?      @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  payments      Payment[]   @relation("DebtPayments")
   settlements   DebtSettlement[]
   createdAt     DateTime    @default(now())
 
@@ -794,6 +806,8 @@ model Shift {
   occurrences    ShiftOccurrence[]
   charges        ShiftCharge[]
   requests       ShiftChangeRequest[]
+  /// ססיה שהופעלה בתשלום דחוי: החוב שנרשם עליה (purchasePaymentId = null)
+  debt           Debt?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 

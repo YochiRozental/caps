@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   OP_LABELS,
   activeFilters,
@@ -217,7 +217,8 @@ function FieldEditor({
 }) {
   const ops = opsForField(field);
   const op: FilterOp = filter?.op ?? defaultOp(field);
-  const id = `filter-${field.key}`;
+  // מזהה ייחודי: בכרטיס הלקוח יש כמה טבלאות מסוננות באותו עמוד
+  const id = `filter-${field.key}-${useId()}`;
   const base: Filter = { key: field.key, op, value: filter?.value, value2: filter?.value2, values: filter?.values };
   const set = (patch: Partial<Filter>) => onChange({ ...base, ...patch });
   const isEmptyOp = op === "empty" || op === "notEmpty";

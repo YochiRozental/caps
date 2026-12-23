@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { adminRoute, readJson } from "@/lib/finance/http";
 import { settleDebtExternal } from "@/lib/finance/debts";
+import { environmentOf } from "@/lib/payments/shared";
 
 /**
- * הסדרת חוב (מלאה או חלקית) בתשלום שהתקבל מחוץ למערכת. נדרשים: סכום, אסמכתה, ואישור מפורש שהתשלום התקבל.
- * לחיצה על כפתור אינה מספיקה: ללא אסמכתה ואישור הבקשה נדחית. הכרטיס השמור של הלקוח אינו מחויב כאן
+ * הסדרת חוב (מלאה או חלקית) בתשלום שהתקבל מחוץ למערכת. נדרשים: סכום, אמצעי (מזומן/העברה) ואישור מפורש שהתשלום התקבל
+ * (ובהעברה גם אסמכתה). לחיצה על כפתור אינה מספיקה. הכרטיס השמור של הלקוח אינו מחויב כאן
  */
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  return adminRoute(request, { write: true }, async ({ admin }) => {
+  return adminRoute(request, { write: true }, async ({ admin, provider }) => {
     const body = await readJson(request);
     const res = await settleDebtExternal({
       debtId: (await params).id,
@@ -18,6 +19,9 @@ export async function POST(
       amountAgorot: body.amountAgorot,
       reference: body.reference,
       confirmedExternalPayment: body.confirmedExternalPayment,
+      method: body.method,
+      paidOn: body.paidOn,
+      environment: environmentOf(provider),
       note: body.note,
       clientKey: body.clientKey,
     });

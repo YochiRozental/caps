@@ -212,7 +212,7 @@ function OverviewTab({ version }: { version: number }) {
               <StatCard label={`תשלומים שנכשלו · ${o.failedPayments.count}`} value={<Money agorot={o.failedPayments.agorot} strong />} icon="chart" tone="gold" />
               <StatCard label={`לא ידוע / תקוע · ${o.unknownPayments.count}`} value={<Money agorot={o.unknownPayments.agorot} strong />} icon="chart" tone="gold" />
               <StatCard label={`נמחל (לא הכנסה) · ${o.debts.waivedCount}`} value={<Money agorot={o.debts.waivedAgorot} strong />} icon="list" />
-              <StatCard label={`הוסדר בתשלום חיצוני · ${o.debts.paidDownCount}`} value={<Money agorot={o.debts.paidDownAgorot} strong />} icon="list" />
+              <StatCard label={`הוסדר בתשלום · ${o.debts.paidDownCount}`} value={<Money agorot={o.debts.paidDownAgorot} strong />} icon="list" />
             </div>
             {o.shifts && (
               <p className="text-sm text-stone-600 mt-3">

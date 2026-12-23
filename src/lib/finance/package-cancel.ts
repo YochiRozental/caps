@@ -1,3 +1,5 @@
+import { createPackageRefunds, quotePackageRefund, settleDeferredPackageDebt } from "@/lib/finance/package-admin";
+import { MANUAL_PROVIDER } from "@/lib/finance/manual-payment";
 import { prisma } from "@/lib/prisma";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import { lockPaymentRow, lockUserBalances } from "@/lib/payments/shared";
@@ -106,11 +108,18 @@ export async function decideCancellationRequest(input: {
     if (pkg.cancelledAt) throw new FinanceError("החבילה כבר בוטלה", "CONFLICT");
 
     let refundId: string | null = null;
-    if (refundAgorot > 0) {
+    // כרטיסייה בתשלום דחוי: אין תשלום ישיר. ההחזר (אם שולם חלק) מחולק בין ההסדרות, והחוב מצטמצם לשעות שנוצלו
+    const deferred = !pkg.paymentId && (await tx.debt.count({ where: { packageId: pkg.id } })) > 0;
+    if (deferred) {
+      const quote = await quotePackageRefund({ packageId: pkg.id }, tx);
+      if (refundAgorot > quote.refundableAgorot) throw new FinanceError("סכום ההחזר גדול מהסכום הניתן להחזר", "INVALID", { refundableAgorot: quote.refundableAgorot });
+      if (refundAgorot > 0) await createPackageRefunds(tx, pkg, { amountAgorot: refundAgorot, reason: `package_cancellation:${req.id}`, idempotencyKey: `pkgcancel:${req.id}`, adminId: input.adminId });
+      await settleDeferredPackageDebt(tx, pkg.id, { usedValueAgorot: quote.usedValueAgorot, adminId: input.adminId, now });
+    } else if (refundAgorot > 0) {
       if (!pkg.paymentId) throw new FinanceError("אין תשלום מקושר לחבילה להחזר", "INVALID");
       const payment = await tx.payment.findUnique({ where: { id: pkg.paymentId }, include: { refunds: true } });
       if (!payment || payment.status !== "SUCCEEDED") throw new FinanceError("התשלום על החבילה לא הצליח; אין מה להחזיר", "INVALID");
-      if (payment.provider !== input.provider.name) throw new FinanceError("התשלום אינו שייך לספק הנוכחי", "INVALID");
+      if (payment.provider !== input.provider.name && payment.provider !== MANUAL_PROVIDER) throw new FinanceError("התשלום אינו שייך לספק הנוכחי", "INVALID");
       const cap = refundableAgorot(payment);
       if (refundAgorot > cap) throw new FinanceError("סכום ההחזר גדול מהסכום הניתן להחזר", "INVALID", { refundableAgorot: cap });
       const created = await createPendingRefund(tx, { paymentId: payment.id, amountAgorot: refundAgorot, reason: `package_cancellation:${req.id}`, adminId: input.adminId, idempotencyKey: `pkgcancel:${req.id}` });

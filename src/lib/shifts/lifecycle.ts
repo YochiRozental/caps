@@ -153,7 +153,30 @@ async function adjustChargesForRemovedOccurrences(
     }
     if (charge.status === "UNKNOWN" || charge.status === "PENDING") summary.pendingReview++;
   }
+  for (const shiftId of new Set(occurrences.map((o) => o.shiftId))) await syncShiftDebt(db, shiftId, opts.actorId, opts.reason);
   return summary;
+}
+
+/**
+ * ססיה בתשלום דחוי שמפגשים הוסרו ממנה: החוב יורד בהתאם (ויתור מתועד), אבל לא מתחת למה שכבר שולם. אידמפוטנטי: מחושב
+ * מסכום שורות הפריסה שנותרו.
+ */
+async function syncShiftDebt(db: PrismaClient, shiftId: string, actorId: string, reason: string) {
+  await db.$transaction(async (tx) => {
+    const found = await tx.debt.findUnique({ where: { shiftId }, select: { id: true } });
+    if (!found) return;
+    await tx.$queryRaw`SELECT id FROM "Debt" WHERE id = ${found.id} FOR UPDATE`;
+    const debt = await tx.debt.findUniqueOrThrow({ where: { id: found.id } });
+    if (debt.status !== "OPEN" && debt.status !== "IN_REVIEW") return;
+    const charges = await tx.shiftCharge.findMany({ where: { shiftId, status: { not: "WAIVED" } } });
+    const owed = charges.reduce((n, c) => n + c.amountAgorot, 0);
+    const waive = debt.amountAgorot - debt.waivedAgorot - Math.max(owed, debt.paidAgorot);
+    if (waive <= 0) return;
+    const waivedAgorot = debt.waivedAgorot + waive;
+    const closes = debt.paidAgorot + waivedAgorot === debt.amountAgorot;
+    await tx.debtSettlement.create({ data: { debtId: debt.id, kind: "WAIVER", amountAgorot: waive, reason, createdById: actorId, idempotencyKey: `debt-shift-sync:${debt.id}:${waivedAgorot}` } });
+    await tx.debt.update({ where: { id: debt.id }, data: { waivedAgorot, ...(closes ? { status: "WAIVED", resolvedAt: new Date(), resolvedById: actorId } : {}) } });
+  });
 }
 
 // ───────────────────────────── סגירת יום ביוזמת ההנהלה ─────────────────────────────
@@ -324,6 +347,7 @@ export async function recordManualPayment(params: {
   const charge = await db.shiftCharge.findUnique({ where: { id: chargeId }, include: { shift: true } });
   if (!charge) throw new ShiftError("החיוב לא נמצא", "NOT_FOUND");
   // ססיה בעסקת Grow אחת משולמת רק דרך אימות העסקה: תיעוד ידני של קבוצה בודדת היה מסמן שולם בלי שהכסף התקבל
+  if (await db.debt.count({ where: { shiftId: charge.shiftId } })) throw new ShiftError("ססיה בתשלום דחוי: התשלום נרשם דרך החוב של הלקוח", "CONFLICT");
   if (charge.shift.purchasePaymentId) throw new ShiftError("הססיה משולמת בעסקה אחת ב-Grow ואינה מתועדת ידנית", "CONFLICT");
   if (charge.status === "PAID") throw new ShiftError("החיוב כבר שולם", "CONFLICT");
   if (charge.status === "UNKNOWN") throw new ShiftError("מצב החיוב לא ידוע. יש להכריע אותו בבירור החיוב", "CONFLICT");

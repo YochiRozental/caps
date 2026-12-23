@@ -7,9 +7,10 @@ import { Dialog, ToneBadge } from "@/components/shifts/bits";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { refundReasonLabel } from "@/lib/finance/refund-reasons";
 import { DEBT_STATUS, Money, PAYMENT_STATUS, PURPOSE_LABEL, fmtDate, fmtDateTime } from "@/components/finance/bits";
-import { DebtBookingDialog, DebtDialog, RefundDialog, type DebtView } from "@/components/finance/finance-actions";
+import { DebtDialog, RefundDialog, type DebtView } from "@/components/finance/finance-actions";
 import { SHIFT_STATUS_TEXT, WEEKDAY_NAMES, monthLabel, windowLabel } from "@/lib/shifts/labels";
-import { BOOKING_ACTION_LABEL, BookingPolicyDialog, ManualPurchaseDialog, PackagePolicyDialog, availableBookingActions, type PolicyAppointment, type PolicyPackage } from "@/components/finance/policy-actions";
+import { ManualOrderDialog } from "@/components/admin/manual-order-dialog";
+import { BOOKING_ACTION_LABEL, BookingPolicyDialog, PackagePolicyDialog, availableBookingActions, type PolicyAppointment, type PolicyPackage } from "@/components/finance/policy-actions";
 
 interface Card {
   user: { id: string; name: string; email: string | null; phone: string | null; status: string };
@@ -68,8 +69,8 @@ export function CustomerFinance({ id }: { id: string }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setBooking(true)} disabled={card.user.status !== "APPROVED"}>אישור הזמנה עם חוב</button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setManualBuy(true)} disabled={card.user.status !== "APPROVED"}>רכישה ידנית</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setBooking(true)} disabled={card.user.status !== "APPROVED"}>הזמנה חדשה</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setManualBuy(true)} disabled={card.user.status !== "APPROVED"}>רכישת כרטיסייה</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBlockDlg(true)} disabled={card.user.status === "PENDING"}>
             {card.blocked ? "שחרור חסימה" : "חסימה מהזמנות"}
           </button>
@@ -262,10 +263,10 @@ export function CustomerFinance({ id }: { id: string }) {
 
       {debt && <DebtDialog debt={debt} onClose={() => setDebt(null)} onDone={(t) => { setDebt(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
       {refund && <RefundDialog paymentId={refund.paymentId} maxAgorot={refund.max} onClose={() => setRefund(null)} onDone={(t) => { setRefund(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
-      {booking && <DebtBookingDialog presetUser={{ id: card.user.id, name: card.user.name }} onClose={() => setBooking(false)} onDone={(t) => { setBooking(false); done(t); }} />}
+      {booking && <ManualOrderDialog kind="BOOKING" customer={{ id: card.user.id, name: card.user.name, status: card.user.status }} onClose={() => { setBooking(false); done(""); }} onDone={(t) => { setBooking(false); done(t); }} />}
       {bookingAction && <BookingPolicyDialog appt={bookingAction.appt} action={bookingAction.action} onClose={() => setBookingAction(null)} onDone={(t) => { setBookingAction(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
-      {pkgOpen && <PackagePolicyDialog pkg={pkgOpen} onClose={() => setPkgOpen(null)} onDone={(t) => { setPkgOpen(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
-      {manualBuy && <ManualPurchaseDialog userId={card.user.id} onClose={() => setManualBuy(false)} onDone={(t) => { setManualBuy(false); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
+      {pkgOpen && <PackagePolicyDialog pkg={pkgOpen} ownerId={card.user.id} onClose={() => setPkgOpen(null)} onDone={(t) => { setPkgOpen(null); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
+      {manualBuy && <ManualOrderDialog kind="PACKAGE" customer={{ id: card.user.id, name: card.user.name, status: card.user.status }} onClose={() => { setManualBuy(false); done(""); }} onDone={(t) => { setManualBuy(false); done(t); }} />}
       {blockDlg && <BlockDialog blocked={card.blocked} userId={card.user.id} onClose={() => setBlockDlg(false)} onDone={(t) => { setBlockDlg(false); done(t); }} onError={(t) => setNotice({ tone: "error", text: t })} />}
     </div>
   );

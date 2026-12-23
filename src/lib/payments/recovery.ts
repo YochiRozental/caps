@@ -96,6 +96,9 @@ export function defaultRecoveryDeps(provider: PaymentProvider, now: Date): Recov
           createdAt: { gte: from, lte: to },
           OR: [
             { purpose: { in: ["BOOKING", "PACKAGE", "SHIFT_PURCHASE"] }, status: "PENDING" },
+            // קישור אשראי שמנהל פתח על חוב של תשלום דחוי: פתוח, או שבוטל אצלנו ואולי שולם בכל זאת (אז הכסף מוחזר)
+            { purpose: "DEBT", debtId: { not: null }, status: "PENDING" },
+            { purpose: "DEBT", debtId: { not: null }, status: "CANCELLED", providerPaymentId: { not: null }, failureCode: null },
             // ססיה ששוחררה בפקיעת ההחזקה: הקישור ב-Grow נשאר פעיל, ותשלום מאוחר בו מופעל אם המשבצות עדיין פנויות, אחרת מסומן להחזר ידני
             { purpose: "SHIFT_PURCHASE", status: "CANCELLED", failureCode: "hold_expired" },
             // רכישות שהלקוח החליף: הקישור שלהן עשוי להישאר פעיל ב-Grow, ותשלום בהן מכובד אם יאומת

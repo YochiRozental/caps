@@ -1,5 +1,6 @@
 import { maxPaymentsForAmount } from "@/lib/payments/installments";
-import type { PrismaClient, RoomKey } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient, RoomKey } from "@/generated/prisma/client";
+import { manualPaymentFields, parseManualReceipt } from "@/lib/finance/manual-payment";
 import { prisma } from "@/lib/prisma";
 import { blockingAppointmentWhere, lockRoomZone } from "@/lib/booking";
 import { writeAudit } from "@/lib/finance/audit";
@@ -177,43 +178,7 @@ export async function startShiftPurchase(params: {
             idempotencyKey,
           },
         });
-        const shift = await tx.shift.create({
-          data: {
-            userId,
-            roomId: room.id,
-            weekday,
-            windowId,
-            startDate,
-            endDate: plan.endDate,
-            status: "PENDING",
-            occurrencePriceAgorot: Math.round(plan.monthlyPriceAgorot / 4),
-            monthlyPriceAgorot: plan.monthlyPriceAgorot,
-            sessionModel: SESSIONS_MODEL,
-            sessionsTotal: SESSIONS_TOTAL,
-            renewedFromShiftId: params.renewedFromShiftId ?? null,
-            idempotencyKey: `shift:${userId}:${clientKey}`,
-            createdById: params.adminId ?? userId,
-            purchasePaymentId: created.id,
-            holdExpiresAt,
-          },
-        });
-        for (const m of plan.groups) {
-          await tx.shiftCharge.create({ data: { shiftId: shift.id, month: m.month, dueDate: m.dueDate, amountAgorot: m.amountAgorot, occurrenceCount: m.count, isFirst: m.isFirst, status: "PENDING" } });
-        }
-        for (const occ of plan.occurrences) {
-          if (occ.skipReason) {
-            await tx.shiftOccurrence.create({
-              data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, status: "SKIPPED_CLOSED_DAY", statusNote: occ.skipReason },
-            });
-            continue;
-          }
-          const appointment = await tx.appointment.create({
-            data: { userId, roomId: room.id, startTime: occ.startTime, endTime: occ.endTime, status: "PENDING_PAYMENT", holdExpiresAt, source: "SHIFT", notes: "ססיה: ממתינה לתשלום" },
-          });
-          await tx.shiftOccurrence.create({
-            data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, sessionNumber: occ.sessionNumber ?? null },
-          });
-        }
+        await insertShiftRows(tx, { plan, userId, roomId: room.id, weekday, windowId, startDate, clientKey, createdById: params.adminId ?? userId, renewedFromShiftId: params.renewedFromShiftId ?? null, purchasePaymentId: created.id, holdExpiresAt });
         return tx.payment.findUniqueOrThrow({ where: { id: created.id }, include: { shiftPurchase: true } });
       });
       if (params.adminId && !resumed) {
@@ -284,6 +249,135 @@ export async function startShiftRenewal(params: { userId?: string; adminId?: str
   // ססיה שהסתיימה מזמן: המפגש הראשון של התקופה החדשה הוא היום בשבוע הקרוב (לא בעבר)
   while (startDate < today) startDate = addDays(startDate, 7);
   return startShiftPurchase({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, clientKey, provider, renewedFromShiftId: shift.id, adminId, now });
+}
+
+// ───────────────────────────── שורות הססיה (משותף לרכישה באשראי ולפתיחה ידנית) ─────────────────────────────
+
+type SessionPlan = Awaited<ReturnType<typeof buildPlan>>;
+
+/**
+ * יוצר ססיה, שלוש שורות פריסה ו-12 מפגשים. holdExpiresAt קיים = ממתינה לתשלום (PENDING); null = פעילה מיד.
+ * chargesPaid רלוונטי רק לפעילה: true כשהתשלום התקבל, false בתשלום דחוי.
+ */
+async function insertShiftRows(
+  tx: Prisma.TransactionClient,
+  p: { plan: SessionPlan; userId: string; roomId: string; weekday: number; windowId: string; startDate: string; clientKey: string; createdById: string; renewedFromShiftId: string | null; purchasePaymentId: string | null; holdExpiresAt: Date | null; chargesPaid?: boolean; now?: Date }
+) {
+  const { plan, userId, roomId, holdExpiresAt } = p;
+  const shift = await tx.shift.create({
+    data: {
+      userId,
+      roomId,
+      weekday: p.weekday,
+      windowId: p.windowId,
+      startDate: p.startDate,
+      endDate: plan.endDate,
+      status: holdExpiresAt ? "PENDING" : "ACTIVE",
+      occurrencePriceAgorot: Math.round(plan.monthlyPriceAgorot / 4),
+      monthlyPriceAgorot: plan.monthlyPriceAgorot,
+      sessionModel: SESSIONS_MODEL,
+      sessionsTotal: SESSIONS_TOTAL,
+      renewedFromShiftId: p.renewedFromShiftId,
+      idempotencyKey: `shift:${userId}:${p.clientKey}`,
+      createdById: p.createdById,
+      purchasePaymentId: p.purchasePaymentId,
+      holdExpiresAt,
+    },
+  });
+  for (const m of plan.groups) {
+    await tx.shiftCharge.create({
+      data: { shiftId: shift.id, month: m.month, dueDate: m.dueDate, amountAgorot: m.amountAgorot, occurrenceCount: m.count, isFirst: m.isFirst, ...(p.chargesPaid ? { status: "PAID" as const, paidAt: p.now, note: `manual_single_payment:${p.purchasePaymentId}` } : { status: "PENDING" as const }) },
+    });
+  }
+  for (const occ of plan.occurrences) {
+    if (occ.skipReason) {
+      await tx.shiftOccurrence.create({
+        data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, status: "SKIPPED_CLOSED_DAY", statusNote: occ.skipReason },
+      });
+      continue;
+    }
+    const appointment = await tx.appointment.create({
+      data: { userId, roomId, startTime: occ.startTime, endTime: occ.endTime, status: holdExpiresAt ? "PENDING_PAYMENT" : "CONFIRMED", holdExpiresAt, source: "SHIFT", notes: holdExpiresAt ? "ססיה: ממתינה לתשלום" : "ססיה" },
+    });
+    await tx.shiftOccurrence.create({
+      data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, sessionNumber: occ.sessionNumber ?? null },
+    });
+  }
+  return shift;
+}
+
+/**
+ * מנהל פותח ססיה עבור לקוח בלי סליקה: מזומן/העברה שהתקבלו בפועל (Payment ידני אחד על כל המחיר) או תשלום דחוי (חוב).
+ * הססיה פעילה מיד. אותן בדיקות זכאות, זמינות, מגבלות ומחיר כמו ברכישה באשראי. אידמפוטנטי לפי clientKey.
+ */
+export async function createManualShiftOrder(params: {
+  adminId: string;
+  userId: string;
+  roomKey: RoomKey;
+  windowId: string;
+  startDate: string;
+  clientKey: string;
+  method: unknown;
+  expectedTotalAgorot: unknown;
+  paidOn?: unknown;
+  reference?: unknown;
+  confirmReceived?: unknown;
+  environment: "SANDBOX" | "LIVE";
+  now?: Date;
+}) {
+  const { adminId, userId, roomKey, windowId, startDate, clientKey, now = new Date() } = params;
+  await assertAdminActor(adminId);
+  if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
+  const deferred = params.method === "DEFERRED";
+  const receipt = deferred ? null : parseManualReceipt({ method: params.method, paidOn: params.paidOn, reference: params.reference, confirmReceived: params.confirmReceived }, now);
+  const key = `shift:${userId}:${clientKey}`;
+  const existing = await prisma.shift.findUnique({ where: { idempotencyKey: key } });
+  if (existing) return { shiftId: existing.id, replayed: true };
+
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true, adultDeclaredAt: true } });
+  if (!user) throw new PaymentFlowError(msg("USER_NOT_FOUND"), "NOT_FOUND");
+  if (user.role !== "CLIENT" || user.status !== "APPROVED") throw new PaymentFlowError(msg(user.role !== "CLIENT" ? "CLIENT_ONLY" : "NOT_APPROVED"), "FORBIDDEN");
+  if (!user.adultDeclaredAt) throw new PaymentFlowError(msg("ADULT_DECLARATION_REQUIRED"), "FORBIDDEN");
+  await assertShiftEligible(userId);
+
+  const weekday = shiftWeekdayForStart(startDate);
+  const plan = await buildPlan({ userId, roomKey, weekday, windowId, startDate, now });
+  if (plan.conflicts.length > 0) throw new ShiftError(msg("SESSION_CONFLICTS"), "CONFLICT", { conflicts: plan.conflicts });
+  if (params.expectedTotalAgorot !== plan.totalAgorot) throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
+  const room = await prisma.room.findUniqueOrThrow({ where: { key: roomKey } });
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await lockRoomZone(tx, roomKey);
+      await lockUserRow(tx, userId);
+      const replay = await tx.shift.findUnique({ where: { idempotencyKey: key } });
+      if (replay) return { shiftId: replay.id, replayed: true };
+      if (await tx.shift.findFirst({ where: { userId, status: "PENDING", holdExpiresAt: { gt: now }, purchasePayment: { status: "PENDING" } } })) {
+        throw new PaymentFlowError(msg("SESSION_PURCHASE_OPEN"), "PURCHASE_OPEN");
+      }
+      const openShifts = await tx.shift.count({ where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } } });
+      if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError(msg("SESSION_LIMIT", { max: MAX_OPEN_SHIFTS_PER_USER }), "CONFLICT");
+      const conflicts = await findRoomConflicts(tx, roomKey, plan.occurrences, now);
+      if (conflicts.length > 0) throw new ShiftError(msg("SESSION_ROOM_TAKEN"), "CONFLICT", { conflicts });
+
+      const payment = deferred
+        ? null
+        : await tx.payment.create({
+            data: { userId, purpose: "SHIFT_PURCHASE", amountAgorot: plan.totalAgorot, environment: params.environment, idempotencyKey: `shiftbuy:${userId}:${clientKey}`, ...manualPaymentFields(receipt!, adminId, now) },
+          });
+      const shift = await insertShiftRows(tx, { plan, userId, roomId: room.id, weekday, windowId, startDate, clientKey, createdById: adminId, renewedFromShiftId: null, purchasePaymentId: payment?.id ?? null, holdExpiresAt: null, chargesPaid: !deferred, now });
+      if (deferred) {
+        await tx.debt.create({ data: { userId, shiftId: shift.id, kind: "SHIFT_PURCHASE", amountAgorot: plan.totalAgorot, reason: "ססיה בתשלום דחוי", createdById: adminId } });
+      }
+      await rebalanceSessions12(tx, shift.id);
+      await writeAudit(tx, { action: "shift_purchase.created_by_admin", adminId, userId, entityType: "Shift", entityId: shift.id, paymentId: payment?.id, outcome: "ok", after: { amountAgorot: plan.totalAgorot, method: deferred ? "DEFERRED" : receipt!.method, roomKey, startDate, windowId } });
+      return { shiftId: shift.id, replayed: false };
+    });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    const again = await prisma.shift.findUniqueOrThrow({ where: { idempotencyKey: key } });
+    return { shiftId: again.id, replayed: true };
+  }
 }
 
 // ───────────────────────────── אימות והפעלה ─────────────────────────────

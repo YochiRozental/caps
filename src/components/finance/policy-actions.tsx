@@ -1,5 +1,7 @@
 "use client";
 
+import { CustomerPicker } from "@/components/admin/customer-picker";
+import type { CustomerRef } from "@/components/admin/shared";
 import { useCallback, useEffect, useState } from "react";
 import { EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge } from "@/components/shifts/bits";
@@ -236,7 +238,7 @@ export function BookingPolicyDialog({ appt, action, onClose, onDone, onError }: 
 
 // ───────────────────────────── כרטיסיות ─────────────────────────────
 
-export function PackagePolicyDialog({ pkg, onClose, onDone, onError }: Notify & { pkg: PolicyPackage }) {
+export function PackagePolicyDialog({ pkg, ownerId, onClose, onDone, onError }: Notify & { pkg: PolicyPackage; ownerId: string }) {
   const [mode, setMode] = useState<"extend" | "transfer" | "refund" | "history">("history");
   const active = !pkg.cancelledAt;
   return (
@@ -263,7 +265,7 @@ export function PackagePolicyDialog({ pkg, onClose, onDone, onError }: Notify & 
           )
         )}
         {mode === "extend" && <ExtendForm pkg={pkg} onClose={onClose} onDone={onDone} onError={onError} />}
-        {mode === "transfer" && <TransferForm pkg={pkg} onClose={onClose} onDone={onDone} onError={onError} />}
+        {mode === "transfer" && <TransferForm pkg={pkg} ownerId={ownerId} onClose={onClose} onDone={onDone} onError={onError} />}
         {mode === "refund" && <RefundForm pkg={pkg} onClose={onClose} onDone={onDone} onError={onError} />}
       </div>
     </Dialog>
@@ -299,19 +301,13 @@ function ExtendForm({ pkg, onClose, onDone, onError }: Notify & { pkg: PolicyPac
   );
 }
 
-function TransferForm({ pkg, onClose, onDone, onError }: Notify & { pkg: PolicyPackage }) {
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState<{ id: string; name: string; email: string | null; phone: string | null }[]>([]);
-  const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
+function TransferForm({ pkg, ownerId, onClose, onDone, onError }: Notify & { pkg: PolicyPackage; ownerId: string }) {
+  const [target, setTarget] = useState<CustomerRef | null>(null);
   const [minutes, setMinutes] = useState(String(pkg.minutesRemaining));
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState(false);
   const intent = useIntentKey();
   const { busy, run } = useSingleFlight();
-  async function search() {
-    const r = await api<{ customers: { id: string; name: string; email: string | null; phone: string | null }[] }>(`/api/admin/finance/customers?q=${encodeURIComponent(q)}`);
-    if (r.ok) setResults((r.data as { customers: typeof results }).customers);
-  }
   const m = Number(minutes);
   async function submit() {
     await run(async () => {
@@ -324,19 +320,7 @@ function TransferForm({ pkg, onClose, onDone, onError }: Notify & { pkg: PolicyP
   }
   return (
     <div className="space-y-3">
-      <div className="flex gap-2">
-        <input aria-label="חיפוש לקוח יעד" className="field" placeholder="שם / אימייל / טלפון" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button type="button" className="btn btn-secondary" onClick={search} disabled={q.trim().length < 2}>חיפוש</button>
-      </div>
-      {results.length > 0 && (
-        <ul className="card divide-y divide-cream-100 max-h-40 overflow-y-auto">
-          {results.map((c) => (
-            <li key={c.id}>
-              <button type="button" className={`w-full text-right p-2 ${target?.id === c.id ? "bg-cream-100 font-semibold" : ""}`} onClick={() => setTarget({ id: c.id, name: c.name })}>{c.name} · {c.email ?? c.phone}</button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <CustomerPicker scope="TRANSFER" label="לקוח יעד" selected={target} excludeId={ownerId} onPick={setTarget} />
       <div>
         <label className="field-label" htmlFor="tf-min">דקות להעברה (עד {pkg.minutesRemaining}; מלאה או חלקית)</label>
         <input id="tf-min" className="field" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ""))} />
@@ -432,66 +416,6 @@ function RefundForm({ pkg, onClose, onDone, onError }: Notify & { pkg: PolicyPac
         </>
       )}
     </div>
-  );
-}
-
-// ───────────────────────────── רכישה ידנית ─────────────────────────────
-
-export function ManualPurchaseDialog({ userId, onClose, onDone, onError }: Notify & { userId: string }) {
-  const [hours, setHours] = useState("5");
-  const [workshop, setWorkshop] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("CASH");
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
-  const [reference, setReference] = useState("");
-  const [confirm, setConfirm] = useState(false);
-  const intent = useIntentKey();
-  const { busy, run } = useSingleFlight();
-  const amountAgorot = toAgorot(amount);
-  async function submit() {
-    await run(async () => {
-      const r = await api<{ listPriceAgorot: number }>(`/api/admin/finance/packages/manual`, { body: { userId, hours: Number(hours), workshop, amountAgorot, method, paidOn, reference, confirmReceived: true, clientKey: intent.get() } });
-      if (r.ok) {
-        intent.renew();
-        onDone(`הכרטיסייה הופעלה (מחיר מחירון ${shekel((r.data as { listPriceAgorot: number }).listPriceAgorot)})`);
-      } else onError(r.data.error ?? "ההפעלה נכשלה");
-    });
-  }
-  return (
-    <Dialog title="רכישה ידנית (מזומן / העברה בנקאית)" labelId="manual-buy" onClose={onClose}>
-      <div className="space-y-3 text-sm" data-testid="manual-purchase">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="field-label" htmlFor="mp-hours">כרטיסייה</label>
-            <select id="mp-hours" className="field" value={hours} onChange={(e) => setHours(e.target.value)}>
-              <option value="5">5 שעות</option><option value="10">10 שעות</option><option value="20">20 שעות</option>
-            </select>
-          </div>
-          <div>
-            <label className="field-label" htmlFor="mp-method">אמצעי תשלום</label>
-            <select id="mp-method" className="field" value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="CASH">מזומן</option><option value="BANK_TRANSFER">העברה בנקאית</option>
-            </select>
-          </div>
-          <div>
-            <label className="field-label" htmlFor="mp-amount">סכום שהתקבל (₪)</label>
-            <input id="mp-amount" className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </div>
-          <div>
-            <label className="field-label" htmlFor="mp-date">מועד קבלת התשלום</label>
-            <input id="mp-date" type="date" className="field" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
-          </div>
-        </div>
-        <Confirm checked={workshop} onChange={setWorkshop}>כרטיסיית חדר סדנאות</Confirm>
-        <div>
-          <label className="field-label" htmlFor="mp-ref">אסמכתה{method === "BANK_TRANSFER" ? " (חובה)" : " (רשות)"}</label>
-          <input id="mp-ref" className="field" value={reference} onChange={(e) => setReference(e.target.value)} />
-        </div>
-        <Note>לא תיפתח עסקת Grow. הסכום, האמצעי, המועד והמנהל יתועדו, והקבלה מופקת ב-Finbot מחוץ לאתר.</Note>
-        <Confirm checked={confirm} onChange={setConfirm}>אני מאשר/ת שהתשלום התקבל בפועל</Confirm>
-        <Buttons busy={busy} disabled={!amountAgorot || !paidOn || !confirm || (method === "BANK_TRANSFER" && reference.trim().length < 3)} onClose={onClose} onSubmit={submit} label="הפעלת כרטיסייה" />
-      </div>
-    </Dialog>
   );
 }
 

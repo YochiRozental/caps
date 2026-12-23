@@ -251,6 +251,22 @@ export function Sidebar({
       active: pathname?.startsWith("/admin/appointments") ?? false,
     },
     {
+      href: "/admin/cards",
+      label: "ניהול כרטיסיות",
+      icon: "hourglass",
+      active: pathname?.startsWith("/admin/cards") ?? false,
+    },
+    ...(showShifts
+      ? [
+          {
+            href: "/admin/shifts",
+            label: "ניהול משמרות",
+            icon: "calendarCheck" as IconName,
+            active: pathname?.startsWith("/admin/shifts") ?? false,
+          },
+        ]
+      : []),
+    {
       href: "/admin/rooms",
       label: "חדרים",
       icon: "door",
@@ -274,16 +290,6 @@ export function Sidebar({
       icon: "users",
       active: pathname?.startsWith("/admin/users") ?? false,
     },
-    ...(showShifts
-      ? [
-          {
-            href: "/admin/shifts",
-            label: "משמרות",
-            icon: "clock" as IconName,
-            active: pathname?.startsWith("/admin/shifts") ?? false,
-          },
-        ]
-      : []),
     ...(showFinance
       ? [
           {
