@@ -10,7 +10,7 @@ async function withUpdatedByName(pricing: RegularPricingDef) {
   return { ...pricing, updatedByName };
 }
 
-/** מחיר שעה בודדת וכרטיסיות 5/10/20 שעות (לתצוגת הממשק). מחירי המשמרות החודשיות מנוהלים ב-/api/admin/shifts/windows */
+/** מחיר שעה בודדת (לתצוגת הממשק). כרטיסיות: /api/admin/packages/catalog. מחירי המשמרות החודשיות מנוהלים ב-/api/admin/shifts/windows */
 export async function GET(request: Request) {
   return adminRoute(request, { write: false }, async () => {
     const pricing = await withUpdatedByName(await getRegularPricing());

@@ -1130,3 +1130,19 @@ model LineInquiry {
   @@index([callerPhone, createdAt])
   @@index([appointmentId])
 }
+
+/// קטלוג הכרטיסיות (ניהול כרטיסיות > כרטיסיות ומחירים): מקור האמת היחיד למה שאפשר לרכוש באתר, בטלפון ובניהול.
+/// אין מחיקה, רק השבתה. כרטיסיות שנרכשו ותשלומים בתהליך שומרים שעות ומחיר משלהם ואינם תלויים בשורות כאן.
+/// במסד: אינדקס חלקי - כרטיסייה פעילה אחת לכל (hours, workshop)
+model PackageCatalogItem {
+  id            String   @id @default(cuid())
+  name          String
+  hours         Int
+  priceAgorot   Int
+  workshop      Boolean  @default(false)
+  active        Boolean  @default(true)
+  /// הנחת ההיכרות (רק כשהיא כרטיסייה רגילה של 5 שעות). נקבע במיגרציה בלבד: כרטיסייה חדשה אינה מקבלת אותה
+  trialEligible Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+}

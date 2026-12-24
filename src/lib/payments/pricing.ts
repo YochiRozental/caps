@@ -45,7 +45,7 @@ export function regularPriceAgorot(minutes: number, hourlyAgorot: number): numbe
 }
 
 // ---- חבילות שעות ----
-// מחירי 5/10/20 השעות נשמרים ב-RegularPricing (ראו pricing-db.ts: hoursPackageOptions). חבילות שהוסרו מהמכירה
+// הכרטיסיות הנמכרות ומחיריהן נשמרים בקטלוג (catalog-db.ts). חבילות שהוסרו מהמכירה
 // (אך עדיין נתמכות במלואן ליתרות קיימות, כי אינן תלויות ברשימה הזו בכלל — ראו HoursPackage.pricePaidAgorot/
 // minutesRemaining) מתועדות ב-LEGACY_HOURS_PACKAGES בלבד.
 

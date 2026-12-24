@@ -12,8 +12,9 @@ mock.module("@/lib/shifts/windows-db", { namedExports: { listShiftWindows: async
 mock.module("@/lib/prisma", { namedExports: { prisma: { shift: { findFirst: async () => null } } } });
 mock.module("@/ivr/session", { namedExports: { currentUser: async () => ({ status: "APPROVED", emailVerified: new Date(), mustChangePassword: false }) } });
 mock.module("@/lib/payments/pricing-db", {
-  namedExports: { getRegularPricing: async () => ({}), hoursPackageOptions: () => [], workshopHoursPackageOptions: () => [] },
+  namedExports: { getRegularPricing: async () => ({}) },
 });
+mock.module("@/lib/payments/catalog-db", { namedExports: { listCatalog: async () => [] } });
 
 test("שלוחה 8 בחירה 3: מחיר לשעה לקפסולה ולסדנאות, כולל אגורות", async () => {
   process.env.SHIFTS_ENABLED = "true";

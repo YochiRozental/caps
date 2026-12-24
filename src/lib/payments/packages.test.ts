@@ -39,7 +39,6 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
   let bal: typeof import("@/lib/payments/balances");
   let views: typeof import("@/lib/payments/views");
   let pricing: typeof import("@/lib/payments/pricing");
-  let pricingDb: typeof import("@/lib/payments/pricing-db");
   let policy: typeof import("@/lib/payments/policy");
   let MockPaymentProvider: typeof import("@/lib/payments/testing/mock-provider").MockPaymentProvider;
   let PrismaMockStore: typeof import("@/lib/payments/mock-store").PrismaMockStore;
@@ -58,6 +57,9 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
   };
 
   const newProvider = () => new MockPaymentProvider(SECRET, new PrismaMockStore(prisma));
+
+  const setCardPrice = (hours: number, priceAgorot: number) => prisma.packageCatalogItem.updateMany({ where: { hours, workshop: false, active: true }, data: { priceAgorot } });
+  const cardPrice = async (hours: number) => (await prisma.packageCatalogItem.findFirstOrThrow({ where: { hours, workshop: false, active: true } })).priceAgorot;
 
   async function wipe() {
     await prisma.packageCancellationRequest.deleteMany({});
@@ -88,7 +90,6 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     bal = await import("@/lib/payments/balances");
     views = await import("@/lib/payments/views");
     pricing = await import("@/lib/payments/pricing");
-    pricingDb = await import("@/lib/payments/pricing-db");
     policy = await import("@/lib/payments/policy");
     ({ MockPaymentProvider } = await import("@/lib/payments/testing/mock-provider"));
     ({ PrismaMockStore } = await import("@/lib/payments/mock-store"));
@@ -466,10 +467,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     await provider.completeCheckout(started.providerPaymentId!, "success");
 
     // המנהל משנה את מחיר כרטיסיית 5 השעות תוך כדי שהתשלום כבר פתוח ואושר אצל הספק
-    await pricingDb.saveRegularPricing({
-      adminId,
-      input: { hourlyAgorot: HOURLY_AGOROT, package5Agorot: 99900, package10Agorot: 55000, package20Agorot: 100000, workshopHourlyAgorot: HOURLY_AGOROT * 2, workshopPackage5Agorot: 60000, workshopPackage10Agorot: 110000, workshopPackage20Agorot: 200000 },
-    });
+    await setCardPrice(5, 99900);
 
     const res = await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider });
     assert.equal(res.outcome, "PACKAGE_ACTIVATED", "שינוי מחיר בקטלוג לא אמור לחסום תשלום שכבר נפתח ושולם");
@@ -479,14 +477,10 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal((await payOf(started.paymentId)).amountAgorot, before5, "סכום התשלום עצמו לא משתנה בדיעבד");
 
     // הקטלוג עצמו עודכן, וישמש רכישות עתידיות בלבד
-    const current = await pricingDb.getRegularPricing();
-    assert.equal(current.package5Agorot, 99900);
+    assert.equal((await cardPrice(5)), 99900);
 
     // משחזרים את הקטלוג כדי לא להשפיע על בדיקות אחרות באותו קובץ (הטבלה גלובלית ואינה מתאפסת ב-wipe לכל בדיקה)
-    await pricingDb.saveRegularPricing({
-      adminId,
-      input: { hourlyAgorot: HOURLY_AGOROT, package5Agorot: before5, package10Agorot: 55000, package20Agorot: 100000, workshopHourlyAgorot: HOURLY_AGOROT * 2, workshopPackage5Agorot: 60000, workshopPackage10Agorot: 110000, workshopPackage20Agorot: 200000 },
-    });
+    await setCardPrice(5, before5);
   });
 
   // ───────────── חדר סדנאות: מחיר כפול וכרטיסיות נפרדות ─────────────
@@ -500,11 +494,9 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(wq.cashAgorot, 2 * HOURLY_AGOROT);
     assert.equal(wq.fullPriceAgorot, 2 * rq.fullPriceAgorot);
 
-    const p = await pricingDb.getRegularPricing();
-    assert.deepEqual(
-      pricingDb.workshopHoursPackageOptions(p).map((o: { hours: number; priceAgorot: number }) => [o.hours, o.priceAgorot]),
-      pricingDb.hoursPackageOptions(p).map((o: { hours: number; priceAgorot: number }) => [o.hours, o.priceAgorot * 2])
-    );
+    const cards = await prisma.packageCatalogItem.findMany({ where: { active: true }, orderBy: { hours: "asc" } });
+    const list = (workshop: boolean, times: number) => cards.filter((c) => c.workshop === workshop).map((c) => [c.hours, c.priceAgorot * times]);
+    assert.deepEqual(list(true, 1), list(false, 2));
   });
 
   test("רכישת כרטיסיית סדנאות: משולמת במחיר הכפול ויוצרת כרטיסייה מסומנת, ללא השפעה על כרטיסייה רגילה", async () => {
@@ -1772,11 +1764,10 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
 
   test("המחיר נקבע בשרת: שינוי מחיר בטבלה חל על עסקה חדשה בלבד; עסקה שנוצרה ממשיכה ומופעלת במחיר שנקבע לה", async () => {
     const c = scopedControllable();
-    const before = await prisma.regularPricing.findFirstOrThrow();
     try {
       const old = await pkgs.startPackagePurchase({ userId: userA, hours: 10, clientKey: nextKey(), provider: c.p });
       assert.equal(old.amountAgorot, 55000);
-      await prisma.regularPricing.update({ where: { id: before.id }, data: { package10Agorot: 60000 } });
+      await setCardPrice(10, 60000);
       // אותה רכישה פתוחה (המשך בקישור הקיים): אותו מחיר ואותו קישור
       const resumed = await pkgs.startPackagePurchase({ userId: userA, hours: 10, clientKey: nextKey(), provider: c.p });
       assert.equal(resumed.paymentId, old.paymentId);
@@ -1789,7 +1780,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
       const fresh = await pkgs.startPackagePurchase({ userId: userA, hours: 10, clientKey: nextKey(), provider: c.p });
       assert.equal(fresh.amountAgorot, 60000);
     } finally {
-      await prisma.regularPricing.update({ where: { id: before.id }, data: { package10Agorot: before.package10Agorot } });
+      await setCardPrice(10, 55000);
     }
   });
 
@@ -1955,5 +1946,64 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(card.pricePaidAgorot, five.amountAgorot);
     assert.ok((await prisma.user.findUniqueOrThrow({ where: { id: t.id } })).trialDiscountUsedAt);
     assert.equal((await payOf(ten.paymentId)).failureCode, "superseded_after_paid");
+  });
+
+  // ───────────── קטלוג הכרטיסיות (ניהול) ─────────────
+
+  test("קטלוג: המיגרציה יוצרת את 5/10/20 (רגילות וסדנאות), והנחת ההיכרות רק לכרטיסיית 5 השעות הרגילה", async () => {
+    const cards = await (await import("@/lib/payments/catalog-db")).listCatalog();
+    assert.deepEqual(cards.filter((c) => !c.workshop).map((c) => c.hours), [5, 10, 20]);
+    assert.deepEqual(cards.filter((c) => c.workshop).map((c) => c.hours), [5, 10, 20]);
+    assert.deepEqual(cards.filter((c) => c.trialEligible).map((c) => c.id), ["regular-5"]);
+  });
+
+  test("קטלוג: הוספה, שינוי והשבתה חלים על רכישות חדשות בלבד; רכישה שבתהליך וכרטיסייה שנרכשה אינן משתנות", async () => {
+    const catalog = await import("@/lib/payments/catalog-db");
+    const original = await catalog.listCatalog();
+    const save = (cards: typeof original | (Omit<(typeof original)[number], "id" | "trialEligible"> & { id?: string })[]) => catalog.saveCatalog({ adminId, cards });
+    try {
+      const added = await save([...original, { name: "7 שעות", hours: 7, priceAgorot: 42000, workshop: false, active: true }]);
+      const seven = added.find((c) => c.hours === 7)!;
+      assert.equal(seven.trialEligible, false, "כרטיסייה חדשה אינה מקבלת את הנחת ההיכרות");
+      const key = nextKey();
+      const started = await pkgs.startPackagePurchase({ userId: userA, hours: 7, clientKey: key, provider });
+      assert.equal(started.amountAgorot, 42000);
+
+      // השבתה (שורה שלא נשלחה = מושבתת) ושינוי מחיר
+      await save(added.filter((c) => c.id !== seven.id));
+      assert.equal((await catalog.listCatalog()).find((c) => c.id === seven.id)!.active, false);
+      await assert.rejects(() => pkgs.startPackagePurchase({ userId: userB, hours: 7, clientKey: nextKey(), provider }), { code: "INVALID" });
+
+      // הרכישה שכבר נפתחה: אפשר להמשיך אותה, לשלם ולהפעיל במחיר ובשעות שננעלו
+      const resumed = await pkgs.startPackagePurchase({ userId: userA, hours: 7, clientKey: key, provider });
+      assert.equal(resumed.paymentId, started.paymentId);
+      assert.equal(resumed.amountAgorot, 42000);
+      await provider.completeCheckout(started.providerPaymentId!, "success");
+      const done = await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider });
+      assert.equal(done.outcome, "PACKAGE_ACTIVATED");
+      const card = await prisma.hoursPackage.findUniqueOrThrow({ where: { id: done.packageId } });
+      assert.equal(card.hours, 7);
+      assert.equal(card.pricePaidAgorot, 42000);
+      assert.ok((await prisma.auditLog.count({ where: { entityType: "PackageCatalogItem", entityId: seven.id } })) >= 2);
+    } finally {
+      await prisma.packageCatalogItem.deleteMany({ where: { id: { notIn: original.map((c) => c.id) } } });
+      await save(original);
+    }
+  });
+
+  test("קטלוג: מחיר שאינו חיובי, שעות לא תקינות, שם ריק או שתי כרטיסיות פעילות לאותן שעות נדחים ואינם משנים דבר", async () => {
+    const catalog = await import("@/lib/payments/catalog-db");
+    const original = await catalog.listCatalog();
+    const bad = [
+      { name: "חינם", hours: 3, priceAgorot: 0 },
+      { name: "שעות", hours: 0, priceAgorot: 1000 },
+      { name: "חלקי", hours: 2.5, priceAgorot: 1000 },
+      { name: " ", hours: 3, priceAgorot: 1000 },
+      { name: "כפולה", hours: 5, priceAgorot: 1000 },
+    ];
+    for (const b of bad) {
+      await assert.rejects(() => catalog.saveCatalog({ adminId, cards: [...original, { ...b, workshop: false, active: true }] }), { code: "INVALID" }, b.name);
+    }
+    assert.deepEqual(await catalog.listCatalog(), original);
   });
 });

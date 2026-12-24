@@ -1,8 +1,9 @@
 import { msg } from "@/lib/booking-messages";
 import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { prisma } from "@/lib/prisma";
-import { findHoursPackage, packageExpiry, packageMinutes, trialDiscountAgorot } from "@/lib/payments/pricing";
-import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db";
+import { packageExpiry, packageMinutes, trialDiscountAgorot } from "@/lib/payments/pricing";
+import { getRegularPricing } from "@/lib/payments/pricing-db";
+import { findActiveCard } from "@/lib/payments/catalog-db";
 import { assertOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import { computeAdminPrice, type AdminPricingInput } from "@/lib/payments/admin-pricing";
 import { writeAudit } from "@/lib/finance/audit";
@@ -23,7 +24,7 @@ import {
 
 /**
  * רכישת חבילות שעות. חבילה נוצרת אך ורק ב-finalizePackagePayment, אחרי שהסטטוס נשלף מהספק בצד השרת והסכום אומת
- * מול טבלת המחירים. אין "חבילה ממתינה": תשלום שנכשל או לא הושלם לא יוצר יתרה.
+ * מול המחיר שננעל בפתיחה (מקטלוג הכרטיסיות). אין "חבילה ממתינה": תשלום שנכשל או לא הושלם לא יוצר יתרה.
  */
 
 const CLIENT_KEY = /^[A-Za-z0-9_-]{8,64}$/;
@@ -99,8 +100,17 @@ async function releaseStaleTrialReservation(userId: string, currentKey: string) 
   await releaseTrialCardReservation(held.id);
 }
 
+/** רכישת מחירון שכבר נפתחה (אותו מפתח, או ממתינה לאותה כרטיסייה): השעות והמחיר שלה */
+async function lockedPurchase(userId: string, idempotencyKey: string, hours: number, workshop: boolean) {
+  const p = await prisma.payment.findFirst({
+    where: { userId, purpose: "PACKAGE", packageHours: hours, packageWorkshop: workshop, OR: [{ idempotencyKey }, { status: "PENDING" }] },
+    orderBy: { createdAt: "desc" },
+  });
+  return !p || p.adminPricingMode === CUSTOM_PRICING_MODE ? undefined : { hours, priceAgorot: p.amountAgorot + p.discountAgorot };
+}
+
 /**
- * פותח רכישת חבילה. המחיר נקבע בשרת מטבלת המחירים לפי מספר השעות בלבד (שום סכום מהלקוח).
+ * פותח רכישת חבילה. המחיר נקבע בשרת מקטלוג הכרטיסיות לפי מספר השעות והסוג בלבד (שום סכום מהלקוח).
  * clientKey: מפתח אקראי שהלקוח יוצר פעם אחת לכל "כוונת רכישה". אותו מפתח (לחיצה כפולה, רענון) מחזיר את אותו תשלום;
  * רכישה נוספת מכוונת של אותה חבילה משתמשת במפתח חדש.
  */
@@ -128,23 +138,25 @@ export async function startPackagePurchase(params: {
   }
   // הצהרת 18+ נדרשת לפני רכישה חדשה (גם ממשתמש ותיק שטרם הצהיר). נאכף בשרת
   if (!user.adultDeclaredAt) throw new PaymentFlowError(msg("ADULT_DECLARATION_REQUIRED"), "FORBIDDEN");
-  const pricing = await timeStep("db.pricing", () => getRegularPricing());
   const customPrice = admin?.customPriceAgorot;
   const custom = customPrice !== undefined;
   if (custom) {
     const error = customHoursError(hours) ?? customPriceError(customPrice) ?? (customPrice === 0 ? "אין תשלום באשראי על כרטיסיית מתנה" : null);
     if (error) throw new PaymentFlowError(error, "INVALID");
-    if (workshop && provider.name !== "mock") assertOnlinePackageAllowed(provider, hours, workshop);
+    assertOnlinePackageAllowed(provider, workshop);
   }
-  const option = custom ? { hours, priceAgorot: customPrice } : findHoursPackage(hours, packageOptionsFor(pricing, workshop));
-  if (!option) throw new PaymentFlowError(msg("PACKAGE_UNKNOWN"), "INVALID");
-  if (!custom) assertOnlinePackageAllowed(provider, option.hours, workshop);
   if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
-
   const idempotencyKey = `package:${userId}:${clientKey}`;
+  const card = custom ? undefined : await timeStep("db.catalog", () => findActiveCard(hours, workshop));
+  // כרטיסייה שהושבתה או שונתה אחרי שהרכישה נפתחה: הרכישה שבתהליך ממשיכה בשעות ובמחיר שננעלו בה
+  const locked = custom || card ? undefined : await lockedPurchase(userId, idempotencyKey, hours, workshop);
+  const option = custom ? { hours, priceAgorot: customPrice } : (card ?? locked);
+  if (!option) throw new PaymentFlowError(msg("PACKAGE_UNKNOWN"), "INVALID");
+  if (!custom) assertOnlinePackageAllowed(provider, workshop);
+
   const priced = admin && admin.pricing.mode !== "REGULAR" ? computeAdminPrice(option.priceAgorot, admin.pricing) : null;
   // תמחור מנהל לא מצטבר עם הנחת ההתנסות; רכישה שמנהל פותח במחיר רגיל אינה מנצלת אותה (כמו הפעלה ידנית)
-  const trialOffer = !admin && isTrialCardOffer(option.hours, workshop);
+  const trialOffer = !admin && !!card?.trialEligible && isTrialCardOffer(option.hours, workshop);
   const listOrPriced = priced ? priced.finalAgorot : option.priceAgorot;
   if (admin && admin.expectedFinalAgorot !== listOrPriced) throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
   if (trialOffer) {
@@ -167,6 +179,8 @@ export async function startPackagePurchase(params: {
           if (open.packageHours === option.hours && open.packageWorkshop === workshop && samePrice) return open;
           throw new PaymentFlowError(msg("PACKAGE_PURCHASE_OPEN"), "PURCHASE_OPEN");
         }
+        // אין רכישה להמשיך: כרטיסייה שאינה בקטלוג לא נפתחת מחדש
+        if (!custom && !card) throw new PaymentFlowError(msg("PACKAGE_UNKNOWN"), "INVALID");
         // ההכרעה על הנחת ההתנסות נעשית תחת אותה נעילה: שתי רכישות מקבילות לא יקבלו שתיהן את ההטבה
         let discountAgorot = 0;
         if (trialOffer) {

@@ -2,22 +2,16 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError } from "@/lib/finance/errors";
-import { isWorkshopRoom, roomPriceMultiplier, type HoursPackageOption } from "@/lib/payments/pricing";
+import { isWorkshopRoom, roomPriceMultiplier } from "@/lib/payments/pricing";
 
-/** גישה למסד של התמחור הרגיל (שעה בודדת + כרטיסיות 5/10/20 שעות). שורה בודדת, ניתנת לעריכה ע"י מנהל בלבד (שרת בלבד) */
+/** גישה למסד של מחיר השעה הבודדת. שורה בודדת, ניתנת לעריכה ע"י מנהל בלבד (שרת בלבד). מחירי הכרטיסיות: catalog-db.ts */
 
 const SINGLETON_ID = "default";
 
 export interface RegularPricingDef {
   hourlyAgorot: number;
-  package5Agorot: number;
-  package10Agorot: number;
-  package20Agorot: number;
-  /** חדר סדנאות: שעה בודדת וכרטיסיות (ברירת מחדל כפול מהרגיל, נערך ע"י מנהל) */
+  /** חדר סדנאות: שעה בודדת (ברירת מחדל כפול מהרגיל, נערך ע"י מנהל) */
   workshopHourlyAgorot: number;
-  workshopPackage5Agorot: number;
-  workshopPackage10Agorot: number;
-  workshopPackage20Agorot: number;
   updatedAt: Date;
   updatedById: string | null;
 }
@@ -31,27 +25,6 @@ export async function getRegularPricing(db: Pick<PrismaClient, "regularPricing">
   return row;
 }
 
-export function hoursPackageOptions(
-  p: Pick<RegularPricingDef, "package5Agorot" | "package10Agorot" | "package20Agorot">
-): HoursPackageOption[] {
-  return [
-    { hours: 5, priceAgorot: p.package5Agorot },
-    { hours: 10, priceAgorot: p.package10Agorot },
-    { hours: 20, priceAgorot: p.package20Agorot },
-  ];
-}
-
-/** כרטיסיות חדר סדנאות (5/10/20 שעות), במחירי הסדנאות */
-export function workshopHoursPackageOptions(
-  p: Pick<RegularPricingDef, "workshopPackage5Agorot" | "workshopPackage10Agorot" | "workshopPackage20Agorot">
-): HoursPackageOption[] {
-  return [
-    { hours: 5, priceAgorot: p.workshopPackage5Agorot },
-    { hours: 10, priceAgorot: p.workshopPackage10Agorot },
-    { hours: 20, priceAgorot: p.workshopPackage20Agorot },
-  ];
-}
-
 /**
  * מחיר שעה בודדת לפי סוג החדר: חדר סדנאות במחיר נפרד; קפסולה 1+2 (שני חדרים) במחיר כפול ממחיר חדר רגיל.
  * מקור יחיד לכל מסלולי התמחור (הצעת מחיר, החזקה ותשלום, חוב מנהל, תצוגה), כך שאין כפילות לוגיקה.
@@ -61,20 +34,9 @@ export function hourlyAgorotFor(p: Pick<RegularPricingDef, "hourlyAgorot" | "wor
   return p.hourlyAgorot * roomPriceMultiplier(roomKey);
 }
 
-/** אפשרויות כרטיסייה לפי סוג (רגילה / חדר סדנאות) */
-export function packageOptionsFor(p: RegularPricingDef, workshop: boolean): HoursPackageOption[] {
-  return workshop ? workshopHoursPackageOptions(p) : hoursPackageOptions(p);
-}
-
 export interface RegularPricingInput {
   hourlyAgorot: number;
-  package5Agorot: number;
-  package10Agorot: number;
-  package20Agorot: number;
   workshopHourlyAgorot: number;
-  workshopPackage5Agorot: number;
-  workshopPackage10Agorot: number;
-  workshopPackage20Agorot: number;
 }
 
 function positiveAgorot(value: unknown, label: string): number {
@@ -88,25 +50,13 @@ function positiveAgorot(value: unknown, label: string): number {
 export function validateRegularPricingInput(input: Record<string, unknown>): RegularPricingInput {
   return {
     hourlyAgorot: positiveAgorot(input.hourlyAgorot, "מחיר שעה בודדת"),
-    package5Agorot: positiveAgorot(input.package5Agorot, "מחיר כרטיסיית 5 שעות"),
-    package10Agorot: positiveAgorot(input.package10Agorot, "מחיר כרטיסיית 10 שעות"),
-    package20Agorot: positiveAgorot(input.package20Agorot, "מחיר כרטיסיית 20 שעות"),
     workshopHourlyAgorot: positiveAgorot(input.workshopHourlyAgorot, "מחיר שעה בודדת בחדר סדנאות"),
-    workshopPackage5Agorot: positiveAgorot(input.workshopPackage5Agorot, "מחיר כרטיסיית 5 שעות בחדר סדנאות"),
-    workshopPackage10Agorot: positiveAgorot(input.workshopPackage10Agorot, "מחיר כרטיסיית 10 שעות בחדר סדנאות"),
-    workshopPackage20Agorot: positiveAgorot(input.workshopPackage20Agorot, "מחיר כרטיסיית 20 שעות בחדר סדנאות"),
   };
 }
 
 const pickPricing = (r: RegularPricingInput): Record<string, number> => ({
   hourlyAgorot: r.hourlyAgorot,
-  package5Agorot: r.package5Agorot,
-  package10Agorot: r.package10Agorot,
-  package20Agorot: r.package20Agorot,
   workshopHourlyAgorot: r.workshopHourlyAgorot,
-  workshopPackage5Agorot: r.workshopPackage5Agorot,
-  workshopPackage10Agorot: r.workshopPackage10Agorot,
-  workshopPackage20Agorot: r.workshopPackage20Agorot,
 });
 
 /**
