@@ -569,6 +569,74 @@ describe(
       );
     });
 
+    // ───────────── שמירה קיימת מהאתר ─────────────
+
+    /** שמירה כמו מהאתר: קפסולה 3 (מקש 5), 12:00 */
+    async function webHold(userId: string) {
+      const { createBookingHold } = await import("@/lib/booking");
+      const startTime = new Date(mondayLocal.getFullYear(), mondayLocal.getMonth(), mondayLocal.getDate(), 12, 0);
+      return createBookingHold({ userId, roomKey: "ROOM3", startTime, endTime: new Date(startTime.getTime() + 3600_000), source: "WEB" });
+    }
+    const apptOf = (id: string) => prisma.appointment.findUniqueOrThrow({ where: { id } });
+
+    test("המועד השמור מהאתר: ממשיכים בו בטלפון, ניתוק לא משחרר, ואישור מאשר את אותה הזמנה", async () => {
+      await seedPackage(ids.u1, 300);
+      const held = await webHold(ids.u1);
+      const a = new Session(PHONES.u1);
+      assert.match(await a.toMenu(), /הקפסולה שמורה עבורך/);
+      await a.hangup();
+      await h.sleep(300);
+      assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT", "שמירה שקדמה לשיחה לא משוחררת");
+      assert.equal((await apptOf(held.id)).holdExpiresAt!.getTime(), held.holdExpiresAt!.getTime());
+
+      const cancel = new Session(PHONES.u1);
+      await cancel.toMenu();
+      assert.match(await cancel.answer("2"), /נשארת שמורה/);
+      assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT");
+
+      const b = new Session(PHONES.u1);
+      await b.toPinPrompt();
+      assert.match(await b.answer(PIN), /ההזמנה אושרה/);
+      assert.equal((await apptOf(held.id)).status, "CONFIRMED");
+      assert.equal(await prisma.appointment.count({}), 1);
+    });
+
+    test("מועד אחר בטלפון: מודיעים ומבקשים אישור; 2 משאיר, 1 מחליף", async () => {
+      await seedPackage(ids.u1, 300);
+      const held = await webHold(ids.u1);
+      const a = new Session(PHONES.u1);
+      assert.match(await a.toMenu({ hhmm: "1300" }), /יש לך קליניקה שמורה/);
+      assert.match(await a.answer("2"), /נשארת שמורה/);
+      assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT");
+      assert.equal(await prisma.appointment.count({}), 1);
+
+      const b = new Session(PHONES.u1);
+      await b.toMenu({ hhmm: "1300" });
+      assert.match(await b.answer("1"), /מכסה את כל ההזמנה/);
+      assert.equal((await apptOf(held.id)).status, "CANCELLED");
+      assert.equal((await counts()).holds, 1);
+    });
+
+    test("בלי יתרה למועד החדש, או עם תשלום פתוח: לא מציעים להחליף והשמירה נשארת", async () => {
+      const held = await webHold(ids.u1);
+      const a = new Session(PHONES.u1);
+      await a.toMenu({ hhmm: "1300" }).catch(() => undefined);
+      assert.match(a.last, /אין לך יתרת שעות מספיקה.*נשארת שמורה/);
+      assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT");
+
+      await seedPackage(ids.u1, 300);
+      await prisma.payment.create({
+        data: { userId: ids.u1, appointmentId: held.id, purpose: "BOOKING", amountAgorot: 7500, status: "PENDING", environment: "SANDBOX", provider: "mock", idempotencyKey: `booking:${held.id}:1` },
+      });
+      for (const hhmm of ["1200", "1300"]) {
+        const s = new Session(PHONES.u1);
+        await s.toMenu({ hhmm }).catch(() => undefined);
+        assert.match(s.last, /תשלום שלא הסתיים/);
+      }
+      assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT");
+      assert.equal(await remaining(ids.u1), 300);
+    });
+
     // ───────────── כפילויות ומקביליות ─────────────
 
     test("בקשה חוזרת אחרי אישור מיתרה (אותה שיחה, אותו קלט): אין ניכוי כפול ואין הזמנה כפולה", async () => {
@@ -611,22 +679,23 @@ describe(
       );
     });
 
-    test("שתי שיחות מקבילות של אותו לקוח על אותה יתרה (שני חדרים): רק אחת מנוכה, השנייה נדחית בלי ניכוי חלקי", async () => {
+    test("שתי שיחות מקבילות של אותו לקוח על אותה יתרה (שני חדרים): רק אחת מנוכה, והשמירה שהוחלפה לא מחייבת", async () => {
       await seedPackage(ids.u1, 60);
       const [a, b] = [new Session(PHONES.u1), new Session(PHONES.u1)];
-      await Promise.all([
-        a.toPinPrompt({ room: "5" }),
-        b.toPinPrompt({ room: "6" }),
-      ]);
+      await a.toPinPrompt({ room: "5" });
+      // השיחה השנייה מחליפה את השמירה רק אחרי אישור מפורש
+      assert.match(await b.toMenu({ room: "6" }), /יש לך קליניקה שמורה/);
+      await b.answer("1");
+      await b.answer("1");
       const [fa, fb] = await Promise.all([a.answer(PIN), b.answer(PIN)]);
       const outcomes = [fa, fb].map((t) =>
         /ההזמנה אושרה/.test(t)
           ? "ok"
-          : /יתרת השעות השתנתה ואינה מספיקה/.test(t)
-            ? "insufficient"
+          : /והחדר שוחרר, לא בוצע חיוב/.test(t)
+            ? "released"
             : t,
       );
-      assert.deepEqual(outcomes.sort(), ["insufficient", "ok"]);
+      assert.deepEqual(outcomes, ["released", "ok"]);
       assert.equal(await remaining(ids.u1), 0);
       const c = await counts();
       assert.deepEqual([c.confirmed, c.holds, c.payments], [1, 0, 0]);

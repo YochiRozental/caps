@@ -1,11 +1,11 @@
 import type { Call, Msg } from "yemot-router2";
 import { prisma } from "@/lib/prisma";
-import { createAppointment, BookingError } from "@/lib/booking";
+import { createAppointment, BookingError, findOwnHold, isSameSlot } from "@/lib/booking";
 import { hashPassword } from "@/lib/password";
 import { unusablePasswordHash } from "@/lib/ivr-pin/service";
 import { text } from "@/ivr/messages";
 import { isIvrPaymentsEnabled } from "@/ivr/payments-flag";
-import { runPaidBooking } from "@/ivr/payment-flow";
+import { confirmReplaceHold, runPaidBooking } from "@/ivr/payment-flow";
 import { getRuntimeProvider } from "@/lib/payments/runtime";
 import { identifyCaller, type CallerIdentity } from "@/ivr/identify";
 import { ROOM_DIGIT_MAP, DURATION_DIGIT_MAP } from "@/ivr/ivr-options";
@@ -248,6 +248,14 @@ async function runBookingDialog(
   // כשהוא סגור, ממשיכים בדיוק במסלול הקיים למטה, ללא שינוי.
   if (isIvrPaymentsEnabled() && getRuntimeProvider()) {
     return runPaidBooking(call, user, { roomKey, startTime, endTime });
+  }
+
+  // שמירה קיימת למועד אחר (מהאתר): מודיעים לפני שמשחררים אותה. עם תשלום פתוח createAppointment ידחה
+  const held = await findOwnHold(user.id);
+  if (held && !held.paymentOpen && !isSameSlot(held, { roomKey, startTime, endTime })) {
+    if (!(await confirmReplaceHold(call, held))) {
+      return call.id_list_message([bookingFile(BOOKING_FILES.CANCELLED)]);
+    }
   }
 
   // הודעת אישור זו נכשלה שוב ושוב כשהורכבה משרשור ארוך של 12 קטעי קול נפרדים (קבצים+טקסט מתחלפים).

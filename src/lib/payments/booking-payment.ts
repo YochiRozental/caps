@@ -103,6 +103,13 @@ async function hasBlockingConflict(
   return count > 0;
 }
 
+/** האם יתרת השעות מכסה מועד שעדיין אין לו החזקה (לטלפון: לפני שמציעים להחליף שמירה קיימת) */
+export async function balanceCoversSlot(userId: string, slot: { roomKey: RoomKey; startTime: Date; endTime: Date }, now: Date = new Date()) {
+  const sources = await loadUsableBalances(prisma, userId, now, isWorkshopRoom(slot.roomKey));
+  const available = sources.reduce((n, s) => n + s.minutesRemaining, 0);
+  return available >= balanceMinutesFor(slot.roomKey, durationOf(slot));
+}
+
 // ───────────────────────────── יצירת החזקה ─────────────────────────────
 
 export async function holdRoom(params: {

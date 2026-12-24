@@ -1,8 +1,9 @@
 import type { Call } from "yemot-router2";
 import type { RoomKey } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { BookingError, createBookingHold } from "@/lib/booking";
-import { cancelBooking, quoteHold } from "@/lib/payments/booking-payment";
+import { BookingError, createBookingHold, findOwnHold, isSameSlot } from "@/lib/booking";
+import { renderMessage } from "@/lib/booking-messages";
+import { balanceCoversSlot, cancelBooking, quoteHold } from "@/lib/payments/booking-payment";
 import { authorizeWithPin } from "@/lib/payments/authorization";
 import { executeAuthorizedBooking, type AuthorizedBookingResult } from "@/lib/payments/authorized-actions";
 
@@ -21,6 +22,7 @@ import { spokenMinutes, spokenShekel, spokenWhen } from "@/ivr/spoken";
  * כקוד: לא נבדק, לא נספר כניסיון, והשיחה מסתיימת. הקוד לא נרשם בלוג ולא נשמר במצב השיחה.
  *
  * ניקוי: כל יציאה לא מוצלחת (סירוב, ניתוק, timeout, שגיאה) משחררת את ההחזקה, חוץ ממצב שבו פעולה כספית בדרך.
+ * שמירה שהייתה קיימת לפני השיחה (למשל מהאתר) וממשיכים בה אינה שלנו, ולכן לעולם לא משוחררת כאן.
  */
 
 /** תקרת המתנה לקלט בשלבי התשלום. שיחה נטושה נקטעת (TimeoutError) ואז ההחזקה משוחררת, במקום להישאר תלויה */
@@ -46,7 +48,18 @@ const MSG = {
   tooManyEntries: "לא התקבל קוד תקין, לא בוצעה פעולה והחדר שוחרר",
   pinPrompt: "הקישו את הקוד הטלפוני בן ארבע ספרות",
   genericFailure: "אירעה שגיאה בשמירת החדר, נסו שוב מאוחר יותר",
+  kept: "הקליניקה שהייתה שמורה עבורך נשארת שמורה",
 };
+
+/** לפני שמחליפים שמירה קיימת במועד אחר: מודיעים ומבקשים אישור. true = להמשיך ולשחרר את הקודמת */
+export async function confirmReplaceHold(call: Call, held: { room: { key: RoomKey }; startTime: Date }) {
+  const answer = await call.read(
+    [text(`יש לך קליניקה שמורה, ${ROOM_LABELS[held.room.key]}, ${spokenWhen(held.startTime)}, המשך הזמנת המועד החדש ישחרר אותה, להמשך הקישו 1, להשארת השמירה הקיימת הקישו 2`)],
+    "tap",
+    withTimeout({ max_digits: 1, min_digits: 1, digits_allowed: [1, 2], sec_wait: 15 })
+  );
+  return answer === "1";
+}
 
 /** ההקשה מגיעה רק אם הבקשה האחרונה הייתה POST בלי שום פרמטר ב-query (ערכים רגישים רק בגוף הבקשה) */
 export function secureTransport(call: Call): boolean {
@@ -83,6 +96,8 @@ export async function runPaidBooking(
   if (!provider) throw new Error("payment provider unavailable");
 
   const state = { holdId: undefined as string | undefined, executing: false, finished: false };
+  // ממשיכים בשמירה שקדמה לשיחה: היא לא משוחררת, וההודעות אינן אומרות שהיא שוחררה
+  let resumed = false;
 
   const release = async () => {
     if (!state.holdId) return;
@@ -97,18 +112,41 @@ export async function runPaidBooking(
   const end = async (message: string, opts: { release: boolean }) => {
     if (opts.release) await release();
     state.finished = true;
-    return call.id_list_message([text(message)]);
+    const spoken = resumed && opts.release ? `${message.replace(/,? ו?החדר שוחרר/, "")}, ${MSG.kept}` : message;
+    return call.id_list_message([text(spoken)]);
   };
 
   const flow = async () => {
-    // 1. החזקה ל-10 דקות (אידמפוטנטית: אותה הזמנה בקשה חוזרת מחזירה את אותה החזקה; תקרת 3 החזקות נאכפת בשירות)
+    // 0. שמירה קיימת של המתקשר (מהאתר או מהקו)
+    const held = await findOwnHold(user.id);
+    if (held) {
+      // תשלום פתוח ב-Grow: לא מחליפים ולא מנכים מיתרה במקביל לו
+      if (held.paymentOpen) return end(renderMessage("HOLD_PAYMENT_OPEN", "ivr"), { release: false });
+      if (!isSameSlot(held, details)) {
+        // מציעים להחליף רק כשברור שאפשר יהיה להשלים את ההזמנה החדשה בטלפון
+        const account = await prisma.user.findUnique({ where: { id: user.id }, select: { ivrPinHash: true } });
+        const problem = !account?.ivrPinHash
+          ? MSG.noPin
+          : !secureTransport(call)
+            ? MSG.insecure
+            : !(await balanceCoversSlot(user.id, details))
+              ? MSG.noBalance
+              : null;
+        if (problem) return end(`${problem.replace(/,? ו?החדר שוחרר/, "")}, ${MSG.kept}`, { release: false });
+        if (!(await confirmReplaceHold(call, held))) return end(`לא בוצעה פעולה, ${MSG.kept}`, { release: false });
+      }
+    }
+
+    // 1. החזקה ל-10 דקות. מועד שכבר שמור מוחזר כמות שהוא; מועד אחר מחליף את השמירה הקודמת, רק אם הוא פנוי
     let hold;
     try {
       hold = await createBookingHold({ userId: user.id, ...details, source: "IVR" });
     } catch (err) {
-      return end(err instanceof BookingError ? err.ivrMessage() : MSG.genericFailure, { release: false });
+      const reason = err instanceof BookingError ? err.ivrMessage() : MSG.genericFailure;
+      return end(held ? `${reason} ${MSG.kept}` : reason, { release: false });
     }
-    state.holdId = hold.id;
+    resumed = hold.resumed;
+    if (!resumed) state.holdId = hold.id;
 
     // 2. זכאות: קוד טלפוני מוגדר, ערוץ בטוח, ויתרת שעות שמכסה את כל ההזמנה (אין חיוב בכסף בטלפון)
     const account = await prisma.user.findUnique({ where: { id: user.id }, select: { ivrPinHash: true } });
@@ -124,7 +162,7 @@ export async function runPaidBooking(
 
     // 3. הצגת מחיר ויתרה ובחירה
     const choice = await call.read(
-      [text(`${sandbox}החדר שמור לך לעשר דקות, מחיר ההזמנה ${spokenShekel(price)}, ${plan}, לאישור הקישו 1, לביטול הקישו 2`)],
+      [text(`${sandbox}${resumed ? `${renderMessage("HOLD_RESERVED", "ivr")}, נותרו ${spokenMinutes(Math.ceil((hold.holdExpiresAt!.getTime() - Date.now()) / 60_000))}` : "החדר שמור לך לעשר דקות"}, מחיר ההזמנה ${spokenShekel(price)}, ${plan}, לאישור הקישו 1, לביטול הקישו 2`)],
       "tap",
       withTimeout({ max_digits: 1, min_digits: 1, digits_allowed: [1, 2], sec_wait: 15 })
     );

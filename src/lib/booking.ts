@@ -8,6 +8,7 @@ import {
 } from "@/lib/business-rules";
 import { BookingError } from "@/lib/booking-error";
 import { msg } from "@/lib/booking-messages";
+import { lockAppointmentRow } from "@/lib/payments/shared";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { getRegularPricing } from "@/lib/payments/pricing-db";
 import { createLateCancellationDebt, fullBookingPriceAgorot } from "@/lib/finance/policy-debts";
@@ -55,8 +56,40 @@ export function validateTimeRange(
 
 /** משך החזקת חדר עד השלמת תשלום */
 export const HOLD_DURATION_MINUTES = 10;
-/** תקרה להחזקות פעילות במקביל למשתמש אחד (מניעת חסימת חדרים בהחזקות סרק). לא חל על מנהל */
-export const MAX_ACTIVE_HOLDS_PER_USER = 3;
+/**
+ * מקורות של "שמירה רגילה": החזקה שהלקוח פתח בעצמו, באתר או בטלפון. לכל לקוח לכל היותר אחת כזו, והיא חוסמת אחרים בלבד.
+ * החזקת מנהל (ADMIN) וססיה (SHIFT) אינן כאלה: הן ממשיכות לחסום ואינן משוחררות ע"י הלקוח.
+ */
+export const OWN_HOLD_SOURCES: readonly BookingSource[] = ["WEB", "IVR"];
+
+/** השמירה הרגילה הפעילה של המשתמש (שאילתה) */
+export function ownHoldWhere(userId: string, now: Date): Prisma.AppointmentWhereInput {
+  return { userId, status: "PENDING_PAYMENT", source: { in: [...OWN_HOLD_SOURCES] }, holdExpiresAt: { gt: now } };
+}
+
+/** תשלום שמונע שחרור של שמירה: נפתח ב-Grow (ייתכן שישולם), או הצליח וטרם יושם */
+const openPaymentWhere = { purpose: "BOOKING", status: { in: ["PENDING", "SUCCEEDED"] } } satisfies Prisma.PaymentWhereInput;
+
+export function isSameSlot(
+  hold: { startTime: Date; endTime: Date; room: { key: RoomKey } },
+  slot: { roomKey: RoomKey; startTime: Date; endTime: Date },
+): boolean {
+  return (
+    hold.room.key === slot.roomKey &&
+    hold.startTime.getTime() === slot.startTime.getTime() &&
+    hold.endTime.getTime() === slot.endTime.getTime()
+  );
+}
+
+/** השמירה הפעילה של המשתמש ומצב התשלום שלה, לתצוגה ולשאלה בטלפון. קריאה בלבד; ההכרעה נעשית שוב תחת נעילה */
+export async function findOwnHold(userId: string, now: Date = new Date()) {
+  const hold = await prisma.appointment.findFirst({
+    where: ownHoldWhere(userId, now),
+    orderBy: { createdAt: "desc" },
+    include: { room: true, payments: { where: openPaymentWhere, select: { id: true } } },
+  });
+  return hold && { ...hold, paymentOpen: hold.payments.length > 0 };
+}
 
 /**
  * הזמנה שחוסמת חדר: מאושרת, או החזקה שעדיין לא פגה. החזקה שפגה אינה חוסמת גם אם הניקוי טרם רץ —
@@ -94,6 +127,59 @@ export async function findConflictingAppointments(
 
 /** מרחב השמות של נעילות ה-advisory של יצירת הזמנות (הנעילה היא לפי זוג מספרים: מרחב, אזור) */
 const APPOINTMENT_LOCK_NAMESPACE = 7301;
+/** נעילה לפי משתמש: מסדרת בטור בקשות מקבילות של אותו לקוח, כדי שלא יהיו לו שתי שמירות */
+const USER_HOLD_LOCK_NAMESPACE = 7302;
+
+/**
+ * נועל את כל מה שהזמנה חדשה של לקוח נוגעת בו, ומחזיר את שמירותיו הפעילות. סדר הנעילות: משתמש, אזורי החדרים (בסדר עולה),
+ * שורות ההזמנה. האזור והשורה של השמירה הקודמת ננעלים כדי שאישור או פתיחת תשלום שלה לא יתרחשו תוך כדי שחרורה.
+ */
+async function lockOwnHolds(tx: Prisma.TransactionClient, userId: string, roomKey: RoomKey, now: Date) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${USER_HOLD_LOCK_NAMESPACE}::int, hashtext(${userId}::text))`;
+  const query = { where: ownHoldWhere(userId, now), include: { room: true, user: { select: { id: true, name: true } } } };
+  const before = await tx.appointment.findMany(query);
+  const zones = [...new Set([roomKey, ...before.map((h) => h.room.key)].map((key) => ROOM_LOCK_ZONE[key]))].sort((a, b) => a - b);
+  for (const zone of zones) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${APPOINTMENT_LOCK_NAMESPACE}::int, ${zone}::int)`;
+  }
+  if (before.length === 0) return before;
+  for (const id of before.map((h) => h.id).sort()) await lockAppointmentRow(tx, id);
+  return tx.appointment.findMany(query);
+}
+
+/** ההזמנות שחוסמות את המועד, בלי השמירות של הלקוח עצמו (הן מוחלפות) */
+function findConflictsExcept(
+  tx: Prisma.TransactionClient,
+  slot: { roomKey: RoomKey; startTime: Date; endTime: Date },
+  now: Date,
+  excludeIds: string[],
+) {
+  return tx.appointment.findMany({
+    where: {
+      ...blockingAppointmentWhere(now),
+      id: { notIn: excludeIds },
+      room: { key: { in: CONFLICTING_ROOM_KEYS[slot.roomKey] } },
+      startTime: { lt: slot.endTime },
+      endTime: { gt: slot.startTime },
+    },
+  });
+}
+
+/** משחרר שמירות קודמות, באותה טרנזקציה שמבטיחה את המועד החדש. שמירה עם תשלום פתוח לא משוחררת: רק בביטול מפורש */
+async function releaseOwnHolds(tx: Prisma.TransactionClient, userId: string, ids: string[]) {
+  if (ids.length === 0) return;
+  if ((await tx.payment.count({ where: { appointmentId: { in: ids }, ...openPaymentWhere } })) > 0) {
+    throw new BookingError(msg("HOLD_PAYMENT_OPEN"));
+  }
+  await tx.appointment.updateMany({
+    where: { id: { in: ids }, status: "PENDING_PAYMENT" },
+    data: { status: "CANCELLED", holdExpiresAt: null },
+  });
+  await tx.user.updateMany({
+    where: { id: userId, trialDiscountReservedAppointmentId: { in: ids } },
+    data: { trialDiscountReservedAppointmentId: null },
+  });
+}
 
 
 /**
@@ -133,20 +219,17 @@ export async function createAppointment(params: {
   const snapshot = await agreedPriceSnapshot(roomKey, startTime, endTime);
   return prisma.$transaction(async (tx) => {
     // בלי נעילה שתי בקשות מקבילות יעברו שתיהן את בדיקת החפיפה. הנעילה משתחררת אוטומטית בסיום הטרנזקציה
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${APPOINTMENT_LOCK_NAMESPACE}::int, ${ROOM_LOCK_ZONE[roomKey]}::int)`;
-    const conflictingKeys = CONFLICTING_ROOM_KEYS[roomKey];
-    const conflicts = await tx.appointment.findMany({
-      where: {
-        ...blockingAppointmentWhere(new Date()),
-        room: { key: { in: conflictingKeys } },
-        startTime: { lt: endTime },
-        endTime: { gt: startTime },
-      },
-    });
-
-    if (conflicts.length > 0) {
+    const now = new Date();
+    let own: string[] = [];
+    if (OWN_HOLD_SOURCES.includes(source)) {
+      own = (await lockOwnHolds(tx, userId, roomKey, now)).map((h) => h.id);
+    } else {
+      await lockRoomZone(tx, roomKey);
+    }
+    if ((await findConflictsExcept(tx, { roomKey, startTime, endTime }, now, own)).length > 0) {
       throw new BookingError(msg("ROOM_TAKEN"));
     }
+    await releaseOwnHolds(tx, userId, own);
 
     return tx.appointment.create({
       data: {
@@ -220,7 +303,8 @@ export async function lockRoomZone(
 
 /**
  * יוצר החזקה זמנית (PENDING_PAYMENT) של חדר ל-HOLD_DURATION_MINUTES. אותן בדיקות ואותה נעילה כמו createAppointment.
- * אידמפוטנטי: אם למשתמש כבר יש החזקה פעילה על אותו חדר ואותו טווח (רענון דף, לחיצה כפולה) היא מוחזרת כמות שהיא.
+ * אידמפוטנטי: אם למשתמש כבר יש החזקה פעילה על אותו חדר ואותו טווח (רענון דף, לחיצה כפולה, חזרה למועד) היא מוחזרת
+ * כמות שהיא עם resumed=true. מועד אחר מחליף את השמירה הקודמת (ראו OWN_HOLD_SOURCES), אלא אם יש לה תשלום פתוח.
  */
 export async function createBookingHold(params: {
   userId: string;
@@ -252,6 +336,39 @@ export async function createBookingHold(params: {
 
   const snapshot = await agreedPriceSnapshot(roomKey, startTime, endTime);
   return prisma.$transaction(async (tx) => {
+    const slot = { roomKey, startTime, endTime };
+    const create = async () => ({
+      ...(await tx.appointment.create({
+        data: {
+          userId,
+          roomId: room.id,
+          startTime,
+          endTime,
+          notes,
+          source,
+          status: "PENDING_PAYMENT",
+          paymentStatus: "UNPAID",
+          holdExpiresAt: new Date(now.getTime() + HOLD_DURATION_MINUTES * 60_000),
+          ...snapshot,
+        },
+        include: { room: true, user: { select: { id: true, name: true } } },
+      })),
+      resumed: false,
+    });
+
+    if (OWN_HOLD_SOURCES.includes(source)) {
+      const own = await lockOwnHolds(tx, userId, roomKey, now);
+      // אותו מועד שכבר שמור ללקוח (גם אם נשמר בערוץ השני): ממשיכים בו, בלי הזמנה נוספת ובלי לאפס את הזמן
+      const same = own.find((h) => isSameSlot(h, slot));
+      if (same) return { ...same, resumed: true };
+      const ids = own.map((h) => h.id);
+      // קודם מבטיחים שהמועד החדש פנוי, ורק אז משחררים: כישלון משאיר את השמירה הקודמת כפי שהיא
+      if ((await findConflictsExcept(tx, slot, now, ids)).length > 0) throw new BookingError(msg("ROOM_TAKEN"));
+      await releaseOwnHolds(tx, userId, ids);
+      return create();
+    }
+
+    // החזקת מנהל: כמו קודם. אותה בקשה חוזרת מחזירה את אותה החזקה; כל חפיפה אחרת היא התנגשות
     await lockRoomZone(tx, roomKey);
     const conflicts = await tx.appointment.findMany({
       where: {
@@ -262,51 +379,17 @@ export async function createBookingHold(params: {
       },
       include: { room: true, user: { select: { id: true, name: true } } },
     });
-
     if (conflicts.length > 0) {
       const existing = conflicts[0];
-      const isMyHold =
+      const isSameRequest =
         conflicts.length === 1 &&
         existing.status === "PENDING_PAYMENT" &&
         existing.userId === userId &&
-        // החזקה של מקור אחר (למשל החזקת לקוח מול הזמנת מנהל עבורו) היא התנגשות, לא "אותה בקשה חוזרת"
         existing.source === source &&
-        existing.roomId === room.id &&
-        existing.startTime.getTime() === startTime.getTime() &&
-        existing.endTime.getTime() === endTime.getTime();
-      if (isMyHold) return existing;
+        isSameSlot(existing, slot);
+      if (isSameRequest) return { ...existing, resumed: true };
       throw new BookingError(msg("ROOM_TAKEN"));
     }
-
-    if (source !== "ADMIN") {
-      const active = await tx.appointment.count({
-        where: {
-          userId,
-          status: "PENDING_PAYMENT",
-          // החזקות של ססיה ממתינה לתשלום (12 מפגשים) אינן נספרות במכסת ההחזקות להזמנות בודדות
-          source: { not: "SHIFT" },
-          holdExpiresAt: { gt: now },
-        },
-      });
-      if (active >= MAX_ACTIVE_HOLDS_PER_USER) {
-        throw new BookingError(msg("HOLD_LIMIT", { max: MAX_ACTIVE_HOLDS_PER_USER, minutes: HOLD_DURATION_MINUTES }));
-      }
-    }
-
-    return tx.appointment.create({
-      data: {
-        userId,
-        roomId: room.id,
-        startTime,
-        endTime,
-        notes,
-        source,
-        status: "PENDING_PAYMENT",
-        paymentStatus: "UNPAID",
-        holdExpiresAt: new Date(now.getTime() + HOLD_DURATION_MINUTES * 60_000),
-        ...snapshot,
-      },
-      include: { room: true, user: { select: { id: true, name: true } } },
-    });
+    return create();
   });
 }

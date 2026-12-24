@@ -115,6 +115,14 @@ describe("הרשאה חד-פעמית בטלפון וביצוע מורשה (אי�
   // ───────────── עזרים ─────────────
   const hold = (userId: string, room: RoomKey, hour: number, minutes = 60) =>
     booking.createBookingHold({ userId, roomKey: room, ...slot(hour, minutes), source: "IVR" });
+/**
+   * שמירה נוספת לאותו לקוח. דרך האתר/הטלפון אין יותר מצב כזה (שמירה אחת ללקוח), אבל הוא קיים עבור
+   * שמירות שנוצרו לפני הכלל ועדיין פעילות — ולכן הגנות הכסף/ההנחה חייבות להמשיך לעמוד בו.
+   */
+  const extraHold = async (userId: string, room: RoomKey, hour: number) => {
+    const h = await booking.createBookingHold({ userId, roomKey: room, ...slot(hour), source: "ADMIN" });
+    return prisma.appointment.update({ where: { id: h.id }, data: { source: "IVR" } });
+  };
   const seedPackage = (userId: string, minutes: number, expiresAt = new Date(Date.now() + 300 * DAY)) =>
     prisma.hoursPackage.create({ data: { userId, hours: 5, pricePaidAgorot: 30000, minutesTotal: minutes, minutesRemaining: minutes, expiresAt } });
   const remaining = async (userId: string) =>
@@ -160,7 +168,7 @@ describe("הרשאה חד-פעמית בטלפון וביצוע מורשה (אי�
 
   test("הרשאה חד-פעמית: נצרכת פעם אחת, רק למשתמש ולהזמנה שלה, לפני פקיעה; הרשאה חדשה מבטלת קודמת", async () => {
     const h = await hold(ids.a, "ROOM3", 10);
-    const h2 = await hold(ids.a, "ROOM4", 10);
+    const h2 = await extraHold(ids.a, "ROOM4", 10);
     const id = await authorize(ids.a, h.id);
 
     assert.equal(await authz.consumeAuthorization({ id, userId: ids.b, appointmentId: h.id }), null, "משתמש אחר");
@@ -231,7 +239,7 @@ describe("הרשאה חד-פעמית בטלפון וביצוע מורשה (אי�
   test("שתי הזמנות מקבילות על אותה יתרה, בהרשאות נפרדות: רק אחת מנוכה", async () => {
     await seedPackage(ids.a, 60);
     const h1 = await hold(ids.a, "ROOM3", 10);
-    const h2 = await hold(ids.a, "ROOM4", 10);
+    const h2 = await extraHold(ids.a, "ROOM4", 10);
     const [a1, a2] = [await authorize(ids.a, h1.id), await authorize(ids.a, h2.id)];
     const [r1, r2] = await Promise.all([run(a1, ids.a, h1.id), run(a2, ids.a, h2.id)]);
     assert.deepEqual([r1.status, r2.status].sort(), ["CONFIRMED", "INSUFFICIENT_BALANCE"]);
