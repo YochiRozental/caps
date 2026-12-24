@@ -184,7 +184,7 @@ export function CustomerFinance({ id }: { id: string }) {
           <ul className="card divide-y divide-cream-100 mt-3 text-sm">
             {card.packages.map((p) => (
               <li key={p.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
-                <span>{p.workshop ? "כרטיסיית סדנאות" : "חבילת"} {p.hours} שעות · נותרו {p.minutesRemaining}/{p.minutesTotal} דק׳ · עד {fmtDate(p.expiresAt)}{p.source === "TRANSFER" ? " · התקבלה בהעברה" : p.source.startsWith("MANUAL") ? " · רכישה ידנית" : ""}</span>
+                <span>{p.workshop ? "כרטיסיית סדנאות" : "חבילת"} {p.hours} שעות · נותרו {p.minutesRemaining}/{p.minutesTotal} דק׳ · עד {fmtDate(p.expiresAt)}{p.source === "TRANSFER" ? " · התקבלה בהעברה" : p.source === "GIFT" ? " · מתנה" : p.source.startsWith("MANUAL") ? " · רכישה ידנית" : ""}</span>
                 <span className="flex items-center gap-2">
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPkgOpen(p)}>פעולות והיסטוריה</button>
                   <Money agorot={p.pricePaidAgorot} />

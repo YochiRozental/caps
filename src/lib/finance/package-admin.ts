@@ -7,6 +7,7 @@ import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError, requireAgorot, requireClientKey, requireReason } from "@/lib/finance/errors";
 import { refundableAgorot } from "@/lib/finance/refunds";
 import { MANUAL_METHODS, MANUAL_PROVIDER } from "@/lib/finance/manual-payment";
+import { CUSTOM_PRICING_MODE, customHoursError, customPriceError, refundHourlyAgorot } from "@/lib/payments/custom-package";
 import type { AdminPriceResult } from "@/lib/payments/admin-pricing";
 
 /**
@@ -120,6 +121,21 @@ async function transferredOutMinutes(db: Pick<Tx, "packageAdjustment">, packageI
 // ───────────────────────────── רכישה ידנית ─────────────────────────────
 
 /**
+ * הכרטיסייה שמופעלת: מהמחירון לפי מספר השעות, או מותאמת אישית (ממשק הניהול בלבד) עם השעות והמחיר שהמנהל קבע.
+ * priceAgorot של מותאמת אישית הוא הסכום שנרשם
+ */
+function resolvePackageOption(hours: unknown, workshop: boolean, pricing: Awaited<ReturnType<typeof getRegularPricing>>, custom: boolean, priceAgorot: number) {
+  if (custom) {
+    const error = customHoursError(hours) ?? customPriceError(priceAgorot);
+    if (error) throw new FinanceError(error, "INVALID");
+    return { hours: hours as number, priceAgorot };
+  }
+  const option = typeof hours === "number" ? findHoursPackage(hours, packageOptionsFor(pricing, workshop)) : undefined;
+  if (!option) throw new FinanceError("כרטיסייה לא קיימת במחירון", "INVALID");
+  return option;
+}
+
+/**
  * הפעלת כרטיסייה אחרי תשלום במזומן או בהעברה בנקאית. דורש אישור מפורש שהתשלום התקבל, ומתעד סכום, אמצעי, מועד ומנהל
  * על Payment בתשתית הקיימת (provider = "manual", ללא עסקת Grow וללא קריאה לספק). המחיר המוצע נלקח מהמחירון; סכום אחר
  * מותר (למשל הנחה שסוכמה) ונרשם. אידמפוטנטי לפי clientKey.
@@ -138,6 +154,8 @@ export async function activateManualPurchase(input: {
   environment?: "SANDBOX" | "LIVE";
   now?: Date;
   priced?: AdminPriceResult | null;
+  /** כרטיסייה מותאמת אישית: hours ו-amountAgorot כפי שהמנהל קבע */
+  custom?: boolean;
 }) {
   if (input.confirmReceived !== true) throw new FinanceError("יש לאשר במפורש שהתשלום התקבל", "INVALID");
   const clientKey = requireClientKey(input.clientKey);
@@ -153,14 +171,16 @@ export async function activateManualPurchase(input: {
   const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { role: true } });
   if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
   const pricing = await getRegularPricing();
-  const option = typeof input.hours === "number" ? findHoursPackage(input.hours, packageOptionsFor(pricing, workshop)) : undefined;
-  if (!option) throw new FinanceError("כרטיסייה לא קיימת במחירון", "INVALID");
+  const option = resolvePackageOption(input.hours, workshop, pricing, input.custom === true, amountAgorot);
+  const regularHourly = workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot;
 
   const idempotencyKey = `manual-package:${input.userId}:${clientKey}`;
   // תמחור מנהל (מחיר ידני / הנחה): נשמר על התשלום כמו בהזמנה
   const priced = input.priced
     ? { adminPricingMode: input.priced.mode, adminListPriceAgorot: input.priced.listAgorot, adminDiscountAgorot: input.priced.discountAgorot, adminDiscountBp: input.priced.discountBp, adminPricedById: input.adminId }
-    : {};
+    : input.custom
+      ? { adminPricingMode: CUSTOM_PRICING_MODE, adminListPriceAgorot: amountAgorot, adminPricedById: input.adminId }
+      : {};
   const existing = await prisma.payment.findUnique({ where: { idempotencyKey }, include: { hoursPackage: true } });
   if (existing?.hoursPackage) return { paymentId: existing.id, packageId: existing.hoursPackage.id, replayed: true, listPriceAgorot: option.priceAgorot };
 
@@ -197,12 +217,12 @@ export async function activateManualPurchase(input: {
           purchasedAt: now,
           expiresAt: packageExpiry(now),
           paymentId: payment.id,
-          regularHourlyAgorotAtPurchase: workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot,
+          regularHourlyAgorotAtPurchase: refundHourlyAgorot(regularHourly, amountAgorot, option.hours),
         },
       });
       const reason = `${input.method}${reference ? ` ${reference}` : ""} (${paidOn})`;
       await tx.packageAdjustment.create({ data: { packageId: pkg.id, kind: "MANUAL_ACTIVATION", adminId: input.adminId, reason } });
-      await writeAudit(tx, { action: "PACKAGE_MANUAL_PURCHASE", adminId: input.adminId, userId: input.userId, entityType: "HoursPackage", entityId: pkg.id, paymentId: payment.id, outcome: "ok", reason, after: { hours: option.hours, workshop, amountAgorot, listPriceAgorot: option.priceAgorot, method: input.method as string, paidOn } });
+      await writeAudit(tx, { action: "PACKAGE_MANUAL_PURCHASE", adminId: input.adminId, userId: input.userId, entityType: "HoursPackage", entityId: pkg.id, paymentId: payment.id, outcome: "ok", reason, after: { hours: option.hours, workshop, amountAgorot, listPriceAgorot: option.priceAgorot, method: input.method as string, paidOn, ...(input.custom ? { custom: true } : {}) } });
       return { paymentId: payment.id, packageId: pkg.id, replayed: false, listPriceAgorot: option.priceAgorot };
     });
   } catch (err) {
@@ -214,14 +234,21 @@ export async function activateManualPurchase(input: {
 
 // ───────────────────────────── תשלום דחוי: כסף וחוב של כרטיסייה ─────────────────────────────
 
+/** כרטיסיית מתנה: בלי תשלום, במחיר 0, ולא התקבלה בהעברה. (במסד אסור Payment בסכום 0, ולכן אין לה רשומת תשלום) */
+function isGiftPackage(pkg: { paymentId: string | null; pricePaidAgorot?: number; transferredFromPackageId?: string | null }): boolean {
+  return !pkg.paymentId && pkg.pricePaidAgorot === 0 && pkg.transferredFromPackageId === null;
+}
+
 /** מה שולם בפועל על כרטיסייה ומאילו תשלומים: התשלום הישיר, או הסדרות החוב של תשלום דחוי */
-async function packageMoney(db: Pick<Tx, "payment" | "debt">, pkg: { id: string; paymentId: string | null }) {
+async function packageMoney(db: Pick<Tx, "payment" | "debt">, pkg: { id: string; paymentId: string | null; pricePaidAgorot?: number; transferredFromPackageId?: string | null }) {
   if (pkg.paymentId) {
     const payment = await db.payment.findUniqueOrThrow({ where: { id: pkg.paymentId }, include: { refunds: true } });
     if (payment.status !== "SUCCEEDED") throw new FinanceError("התשלום על הכרטיסייה לא הושלם", "INVALID");
     return { paidAgorot: payment.amountAgorot, payments: [payment] };
   }
   const debt = await db.debt.findUnique({ where: { packageId: pkg.id }, include: { payments: { where: { status: "SUCCEEDED" }, include: { refunds: true }, orderBy: { createdAt: "asc" } } } });
+  // כרטיסיית מתנה: לא שולם עליה דבר, ולכן ביטול אפשרי ואין מה להחזיר
+  if (!debt && isGiftPackage(pkg)) return { paidAgorot: 0, payments: [] };
   if (!debt) throw new FinanceError("לכרטיסייה זו אין תשלום משויך (למשל התקבלה בהעברה). ההחזר מחושב על כרטיסיית המקור", "INVALID");
   return { paidAgorot: debt.paidAgorot, payments: debt.payments };
 }
@@ -263,7 +290,7 @@ export async function settleDeferredPackageDebt(tx: Tx, packageId: string, p: { 
 }
 
 /** הפעלת כרטיסייה בתשלום דחוי: פעילה מיד, בלי תשלום, עם חוב פתוח. אידמפוטנטי לפי clientKey */
-export async function activateDeferredPackage(input: { userId: string; adminId: string; hours: unknown; workshop?: unknown; amountAgorot: number; clientKey: unknown; now?: Date }) {
+export async function activateDeferredPackage(input: { userId: string; adminId: string; hours: unknown; workshop?: unknown; amountAgorot: number; clientKey: unknown; now?: Date; custom?: boolean }) {
   const clientKey = requireClientKey(input.clientKey);
   const amountAgorot = requireAgorot(input.amountAgorot);
   const now = input.now ?? new Date();
@@ -272,8 +299,7 @@ export async function activateDeferredPackage(input: { userId: string; adminId: 
   if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
   if (user.status !== "APPROVED") throw new FinanceError("תשלום דחוי אפשרי רק ללקוח מאושר", "INVALID");
   const pricing = await getRegularPricing();
-  const option = typeof input.hours === "number" ? findHoursPackage(input.hours, packageOptionsFor(pricing, workshop)) : undefined;
-  if (!option) throw new FinanceError("כרטיסייה לא קיימת במחירון", "INVALID");
+  const option = resolvePackageOption(input.hours, workshop, pricing, input.custom === true, amountAgorot);
 
   const marker = `deferred-package:${input.userId}:${clientKey}`;
   return prisma.$transaction(async (tx) => {
@@ -290,12 +316,50 @@ export async function activateDeferredPackage(input: { userId: string; adminId: 
         minutesRemaining: packageMinutes(option.hours),
         purchasedAt: now,
         expiresAt: packageExpiry(now),
-        regularHourlyAgorotAtPurchase: workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot,
+        regularHourlyAgorotAtPurchase: refundHourlyAgorot(workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot, amountAgorot, option.hours),
       },
     });
     await tx.debt.create({ data: { userId: input.userId, packageId: pkg.id, kind: "PACKAGE_PURCHASE", amountAgorot, reason: "כרטיסייה בתשלום דחוי", createdById: input.adminId } });
     await tx.packageAdjustment.create({ data: { packageId: pkg.id, kind: "MANUAL_ACTIVATION", adminId: input.adminId, reason: "תשלום דחוי: טרם שולם" } });
-    await writeAudit(tx, { action: "PACKAGE_DEFERRED_PURCHASE", adminId: input.adminId, userId: input.userId, entityType: "HoursPackage", entityId: pkg.id, outcome: "ok", reason: marker, after: { hours: option.hours, workshop, amountAgorot, listPriceAgorot: option.priceAgorot } });
+    await writeAudit(tx, { action: "PACKAGE_DEFERRED_PURCHASE", adminId: input.adminId, userId: input.userId, entityType: "HoursPackage", entityId: pkg.id, outcome: "ok", reason: marker, after: { hours: option.hours, workshop, amountAgorot, listPriceAgorot: option.priceAgorot, ...(input.custom ? { custom: true } : {}) } });
+    return { packageId: pkg.id, replayed: false };
+  });
+}
+
+/**
+ * כרטיסיית מתנה (מותאמת אישית במחיר 0): פעילה מיד, בלי תשלום ובלי חוב. מתנהגת ככל כרטיסייה (יתרה, מימוש, ביטולים).
+ * אידמפוטנטי לפי clientKey
+ */
+export async function grantGiftPackage(input: { userId: string; adminId: string; hours: unknown; workshop?: unknown; clientKey: unknown; now?: Date }) {
+  const clientKey = requireClientKey(input.clientKey);
+  const now = input.now ?? new Date();
+  const workshop = input.workshop === true;
+  const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { role: true, status: true } });
+  if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
+  if (user.status !== "APPROVED") throw new FinanceError("הענקת שעות אפשרית רק ללקוח מאושר", "INVALID");
+  const pricing = await getRegularPricing();
+  const { hours } = resolvePackageOption(input.hours, workshop, pricing, true, 0);
+
+  const marker = `gift-package:${input.userId}:${clientKey}`;
+  return prisma.$transaction(async (tx) => {
+    await lockUserBalances(tx, input.userId);
+    const replay = await tx.auditLog.findFirst({ where: { action: "PACKAGE_GIFT_GRANTED", userId: input.userId, reason: marker } });
+    if (replay?.entityId) return { packageId: replay.entityId, replayed: true };
+    const pkg = await tx.hoursPackage.create({
+      data: {
+        userId: input.userId,
+        hours,
+        workshop,
+        pricePaidAgorot: 0,
+        minutesTotal: packageMinutes(hours),
+        minutesRemaining: packageMinutes(hours),
+        purchasedAt: now,
+        expiresAt: packageExpiry(now),
+        regularHourlyAgorotAtPurchase: workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot,
+      },
+    });
+    await tx.packageAdjustment.create({ data: { packageId: pkg.id, kind: "MANUAL_ACTIVATION", adminId: input.adminId, reason: "שעות במתנה" } });
+    await writeAudit(tx, { action: "PACKAGE_GIFT_GRANTED", adminId: input.adminId, userId: input.userId, entityType: "HoursPackage", entityId: pkg.id, outcome: "ok", reason: marker, after: { hours, workshop, amountAgorot: 0 } });
     return { packageId: pkg.id, replayed: false };
   });
 }

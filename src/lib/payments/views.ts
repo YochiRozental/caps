@@ -248,7 +248,7 @@ const HISTORY_LIMIT = 200;
 
 /** היסטוריית תשלומים וניצול של המשתמש בלבד: רכישות, תשלומי הזמנה, תנועות דקות, זיכויים והחזרים */
 export async function getPaymentHistory(userId: string): Promise<HistoryEntry[]> {
-  const [payments, refunds, pkgUsage, creditUsage, credits] = await Promise.all([
+  const [payments, refunds, pkgUsage, creditUsage, credits, gifts] = await Promise.all([
     prisma.payment.findMany({
       where: { userId, purpose: { in: ["BOOKING", "PACKAGE"] } },
       orderBy: { createdAt: "desc" },
@@ -264,6 +264,8 @@ export async function getPaymentHistory(userId: string): Promise<HistoryEntry[]>
     prisma.packageUsage.findMany({ where: { package: { userId } }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT }),
     prisma.creditUsage.findMany({ where: { credit: { userId } }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT }),
     prisma.credit.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT }),
+    // כרטיסיות מתנה: אין להן תשלום, ולכן נוספות להיסטוריית הרכישות מהכרטיסיות עצמן
+    prisma.hoursPackage.findMany({ where: { userId, paymentId: null, pricePaidAgorot: 0, transferredFromPackageId: null, debt: { is: null } }, orderBy: { purchasedAt: "desc" }, take: HISTORY_LIMIT }),
   ]);
 
   const apptIds = [...new Set([...pkgUsage, ...creditUsage].map((u) => u.appointmentId).filter((x): x is string => !!x))];
@@ -289,6 +291,9 @@ export async function getPaymentHistory(userId: string): Promise<HistoryEntry[]>
       roomName: p.appointment?.room.name,
       startTime: p.appointment?.startTime.toISOString(),
     });
+  }
+  for (const g of gifts) {
+    entries.push({ id: `gift:${g.id}`, kind: "PACKAGE_PURCHASE", at: g.purchasedAt.toISOString(), amountAgorot: 0, hours: g.hours });
   }
   for (const r of refunds) {
     entries.push({
