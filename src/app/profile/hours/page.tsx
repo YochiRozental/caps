@@ -9,7 +9,8 @@ import { isPackagePingAvailable } from "@/lib/payments/make-diagnostics";
 import { packageSavingsAgorot } from "@/lib/payments/pricing";
 import { isOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import { isTrialCardOffer, previewTrialCardDiscount } from "@/lib/payments/packages";
-import { getRegularPricing, hourlyAgorotFor, packageOptionsFor } from "@/lib/payments/pricing-db";
+import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
+import { listCatalog } from "@/lib/payments/catalog-db";
 import { purchaseIdFromSearch, purchaseStatusHref } from "@/lib/payments/embedded-checkout";
 
 /**
@@ -35,20 +36,22 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
 
   const pricing = await getRegularPricing();
   const provider = getFlowProvider();
-  // מוצגות לרכישה רק כרטיסיות שבהיקף התשלום המקוון (כרטיסיות רגילות של 5/10/20 שעות). השרת אוכף שוב בכל רכישה
-  const packages = [false, true].flatMap((workshop) =>
-    packageOptionsFor(pricing, workshop).filter((p) => !provider || isOnlinePackageAllowed(provider, p.hours, workshop)).map((p) => ({
-      ...p,
-      workshop,
-      savingsAgorot: packageSavingsAgorot(p, hourlyAgorotFor(pricing, workshop ? "WORKSHOP" : "ROOM1")),
-    }))
-  );
+  // כרטיסיות פעילות מהקטלוג, בהיקף התשלום המקוון. השרת אוכף שוב בכל רכישה
+  const cards = (await listCatalog({ activeOnly: true })).filter((c) => !provider || isOnlinePackageAllowed(provider, c.workshop));
+  const packages = cards.map((c) => ({
+    name: c.name,
+    hours: c.hours,
+    priceAgorot: c.priceAgorot,
+    workshop: c.workshop,
+    savingsAgorot: packageSavingsAgorot(c, hourlyAgorotFor(pricing, c.workshop ? "WORKSHOP" : "ROOM1")),
+    trialDiscountAgorot: undefined as number | undefined,
+  }));
 
-  // הנחת התנסות לכרטיסייה רגילה ראשונה של 5 שעות (תצוגה; השרת אוכף את הזכאות שוב ברכישה)
-  for (const p of packages) {
-    if (isTrialCardOffer(p.hours, p.workshop) && user.role === "CLIENT") {
-      const discount = await previewTrialCardDiscount(session.user.id, p.priceAgorot);
-      if (discount > 0) Object.assign(p, { trialDiscountAgorot: discount });
+  // הנחת התנסות לכרטיסיית 5 השעות (תצוגה; השרת אוכף את הזכאות שוב ברכישה)
+  for (const [i, c] of cards.entries()) {
+    if (c.trialEligible && isTrialCardOffer(c.hours, c.workshop) && user.role === "CLIENT") {
+      const discount = await previewTrialCardDiscount(session.user.id, c.priceAgorot);
+      if (discount > 0) packages[i].trialDiscountAgorot = discount;
     }
   }
 

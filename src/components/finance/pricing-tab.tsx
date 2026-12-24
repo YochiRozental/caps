@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Alert, Loading, SectionTitle } from "@/components/ui";
 import { api, useSingleFlight } from "@/lib/payments/client";
 import { fmtDateTime } from "@/components/finance/bits";
@@ -8,13 +9,7 @@ import { WindowsTab } from "@/components/shifts/windows-tab";
 
 interface PricingDto {
   hourlyAgorot: number;
-  package5Agorot: number;
-  package10Agorot: number;
-  package20Agorot: number;
   workshopHourlyAgorot: number;
-  workshopPackage5Agorot: number;
-  workshopPackage10Agorot: number;
-  workshopPackage20Agorot: number;
   updatedAt: string;
   updatedByName: string | null;
 }
@@ -27,15 +22,7 @@ function toAgorot(value: string): number | null {
   return Math.round(Number(value) * 100);
 }
 
-type PriceKey =
-  | "hourlyAgorot"
-  | "package5Agorot"
-  | "package10Agorot"
-  | "package20Agorot"
-  | "workshopHourlyAgorot"
-  | "workshopPackage5Agorot"
-  | "workshopPackage10Agorot"
-  | "workshopPackage20Agorot";
+type PriceKey = "hourlyAgorot" | "workshopHourlyAgorot";
 
 interface Row {
   key: PriceKey;
@@ -43,28 +30,17 @@ interface Row {
   hint: string;
 }
 
-const ROWS: Row[] = [
+const ALL_ROWS: Row[] = [
   { key: "hourlyAgorot", label: "מחיר שעה בודדת", hint: "הזמנה חד-פעמית, ללא כרטיסייה" },
-  { key: "package5Agorot", label: "כרטיסיית 5 שעות", hint: "תוקף שנה מיום הרכישה" },
-  { key: "package10Agorot", label: "כרטיסיית 10 שעות", hint: "תוקף שנה מיום הרכישה" },
-  { key: "package20Agorot", label: "כרטיסיית 20 שעות", hint: "תוקף שנה מיום הרכישה" },
-];
-
-/** חדר סדנאות: מחירים נפרדים (ברירת מחדל כפול מהחדרים הרגילים). כרטיסיית סדנאות מנוצלת רק בחדר סדנאות */
-const WORKSHOP_ROWS: Row[] = [
+  /* חדר סדנאות: מחיר נפרד (ברירת מחדל כפול מהחדרים הרגילים) */
   { key: "workshopHourlyAgorot", label: "חדר סדנאות: מחיר שעה בודדת", hint: "הזמנה חד-פעמית בחדר סדנאות" },
-  { key: "workshopPackage5Agorot", label: "חדר סדנאות: כרטיסיית 5 שעות", hint: "מנוצלת רק בחדר סדנאות" },
-  { key: "workshopPackage10Agorot", label: "חדר סדנאות: כרטיסיית 10 שעות", hint: "מנוצלת רק בחדר סדנאות" },
-  { key: "workshopPackage20Agorot", label: "חדר סדנאות: כרטיסיית 20 שעות", hint: "מנוצלת רק בחדר סדנאות" },
 ];
-
-const ALL_ROWS: Row[] = [...ROWS, ...WORKSHOP_ROWS];
 
 const toFields = (p: PricingDto): Record<PriceKey, string> =>
   Object.fromEntries(ALL_ROWS.map((r) => [r.key, String(p[r.key] / 100)])) as Record<PriceKey, string>;
 
 /**
- * עריכת מחיר שעה בודדת וכרטיסיות השעות (5/10/20). שמירה מעדכנת את מקור האמת במסד ומשפיעה מיידית על
+ * עריכת מחיר שעה בודדת (הכרטיסיות נערכות בניהול כרטיסיות). שמירה מעדכנת את מקור האמת במסד ומשפיעה מיידית על
  * המחירון הציבורי, רכישות חדשות והזמנות חדשות. תשלומים וחבילות שכבר נרכשו שומרים את המחיר שנקבע להם בזמן
  * הרכישה ואינם משתנים. מחירי המשמרות החודשיות נערכים למטה, באותו מנגנון הקיים (יצירת משבצת חדשה והשבתת הישנה).
  */
@@ -112,7 +88,10 @@ export function PricingTab({ onChanged, tell }: { onChanged: () => void; tell: (
   return (
     <section className="space-y-8">
       <div className="space-y-4">
-        <SectionTitle hint="מחיר שעה בודדת וכרטיסיות השעות. תשלומים וחבילות שכבר נרכשו אינם משתנים">מחיר שעה וכרטיסיות</SectionTitle>
+        <SectionTitle hint="תשלומים והזמנות שכבר בוצעו אינם משתנים">מחיר שעה בודדת</SectionTitle>
+        <p className="text-sm text-stone-600">
+          מחירי הכרטיסיות נערכים ב<Link className="text-brand-700 underline" href="/admin/cards">ניהול כרטיסיות</Link>, בלשונית &quot;כרטיסיות ומחירים&quot;.
+        </p>
         <p className="text-xs text-stone-500">
           עודכן לאחרונה: {fmtDateTime(pricing.updatedAt)}
           {pricing.updatedByName && <> על ידי {pricing.updatedByName}</>}

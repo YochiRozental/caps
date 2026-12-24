@@ -118,7 +118,7 @@ export const BOOKING_MESSAGES = {
   BALANCE_CHANGED: def("packages", "היתרה השתנתה. יש לבדוק את היתרה ולנסות שוב."),
   BALANCE_COVERS_ORDER: def("packages", "היתרה מכסה את ההזמנה במלואה. יש לאשר את ההזמנה מהיתרה, ללא תשלום."),
   PACKAGE_UNKNOWN: def("packages", "הכרטיסייה שנבחרה אינה קיימת. יש לבחור מחדש."),
-  PACKAGE_NOT_AVAILABLE_ONLINE: def("packages", (p) => `בשלב זה אפשר לרכוש באתר כרטיסייה רגילה של ${p.hours ?? ""} שעות בלבד.`),
+  PACKAGE_NOT_AVAILABLE_ONLINE: def("packages", "כרטיסיית חדר סדנאות אינה זמינה לרכישה עצמאית."),
   PACKAGE_PURCHASE_OPEN: def("packages", "יש רכישת כרטיסייה פתוחה. יש להמשיך אותה או לבדוק את מצבה לפני רכישה חדשה."),
   CASH_BOOKING_NOT_AVAILABLE: def(
     "packages",
