@@ -16,7 +16,6 @@ import {
   DEFAULT_WEB_DURATION_MINUTES,
   isWebDuration,
   todayIsoDate,
-  WEB_DURATION_OPTIONS,
 } from "@/lib/slots";
 import {
   activeRoomsBusy,
@@ -122,6 +121,8 @@ export default function BookingPage() {
   const [time, setTime] = useState({ value: INITIAL_START_TIME, chosen: false });
   const startTime = time.value;
   const [durationMinutes, setDurationMinutes] = useState(DEFAULT_WEB_DURATION_MINUTES);
+  // איזה משני שדות הטווח השעון עורך כרגע
+  const [activeField, setActiveField] = useState<"start" | "end">("start");
   // מחיר מחירון לשעה לכל קליניקה; עד הטעינה (או בכשל) לא מוצג מחיר
   const [hourlyAgorot, setHourlyAgorot] = useState<Partial<Record<RoomKey, number>>>({});
   useEffect(() => {
@@ -287,8 +288,15 @@ export default function BookingPage() {
     activityMatches(w.activity, track ?? undefined),
   );
 
-  // שעת הסיום נגזרת משעת ההתחלה ומהמשך (תצוגה בלבד, ללא שדה עריכה). חצות מוצגת 24:00
+  // שעת הסיום נגזרת משעת ההתחלה ומהמשך. חצות מוצגת 24:00 (ובשעון היא 00)
   const endTime = formatMinutes(((startMinutes + durationMinutes - 1) % (24 * 60)) + 1);
+  const endClockValue = formatMinutes((startMinutes + durationMinutes) % (24 * 60));
+  const durationToEnd = (clockMinutes: number) => (clockMinutes || 24 * 60) - startMinutes;
+  // שעת התחלה חדשה מתחילה תמיד משעה אחת
+  function pickStart(value: string) {
+    if (value !== startTime) setDuration(DEFAULT_WEB_DURATION_MINUTES);
+    setStartTime(value);
+  }
   const rangeError: string | null = isValidStart(startTime) ? null : renderMessage("SELECT_VALID_START");
   const autoSig = `${date}|${startTime}|${endTime}`;
   // בחירה אוטומטית שהתאריך/השעות שלה השתנו מאז: אינה מאומתת עוד, וההזמנה נחסמת עד לחיפוש מחדש
@@ -687,7 +695,7 @@ export default function BookingPage() {
                   )
                 }
               >
-                שעת התחלה ומשך
+                שעות ההזמנה
               </SectionTitle>
               {(!dayHours || availableWindows.length > 0) && (
                 <div
@@ -720,43 +728,58 @@ export default function BookingPage() {
                   )}
                 </div>
               )}
+              <div className="grid grid-cols-2 gap-3 mb-4" role="group" aria-label="טווח שעות ההזמנה">
+                {(
+                  [
+                    ["start", "שעת התחלה", startTime],
+                    ["end", "שעת סיום", endTime],
+                  ] as const
+                ).map(([field, label, value]) => (
+                  <button
+                    key={field}
+                    type="button"
+                    onClick={() => setActiveField(field)}
+                    aria-pressed={activeField === field}
+                    data-testid={`time-field-${field}`}
+                    className={`rounded-2xl px-3 py-2.5 text-center cursor-pointer transition-colors ${
+                      activeField === field
+                        ? "bg-brand-50 ring-2 ring-brand-600"
+                        : "bg-white ring-1 ring-cream-300 hover:ring-bronze-300"
+                    }`}
+                  >
+                    <span className={`block text-xs font-semibold ${activeField === field ? "text-brand-700" : "text-stone-500"}`}>
+                      {label}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className={`block font-display text-2xl font-bold tabular-nums ${activeField === field ? "text-brand-700" : "text-stone-700"}`}
+                    >
+                      {value}
+                    </span>
+                  </button>
+                ))}
+              </div>
               <ClockTimePicker
                 id="booking-time"
                 inline
-                label="בחירת שעת התחלה"
-                value={startTime}
-                onChange={setStartTime}
-                minMinutes={MIN_START_MINUTES}
-                maxMinutes={MAX_START_MINUTES}
+                label={activeField === "start" ? "בחירת שעת התחלה" : "בחירת שעת סיום"}
+                value={activeField === "start" ? startTime : endClockValue}
+                onChange={activeField === "start" ? pickStart : (v) => setDuration(durationToEnd(parseTimeOption(v)))}
+                onCommit={activeField === "start" ? () => setActiveField("end") : undefined}
+                endOfDay={activeField === "end"}
+                minMinutes={activeField === "start" ? MIN_START_MINUTES : 0}
+                maxMinutes={activeField === "start" ? MAX_START_MINUTES : 23 * 60}
                 stepMinutes={CLOCK_STEP_MINUTES}
                 hoursOnly
-                unavailable={(m) => unavailableReason(m) !== null}
+                unavailable={
+                  activeField === "start"
+                    ? (m) => unavailableReason(m) !== null
+                    : (m) => !durations.includes(durationToEnd(m))
+                }
               />
-              <fieldset className="mt-5">
-                <legend className="field-label">משך ההזמנה</legend>
-                <div className="grid grid-cols-4 gap-2">
-                  {WEB_DURATION_OPTIONS.map((o) => (
-                    <button
-                      key={o.minutes}
-                      type="button"
-                      onClick={() => setDuration(o.minutes)}
-                      aria-pressed={durationMinutes === o.minutes}
-                      disabled={!durations.includes(o.minutes)}
-                      data-testid={`duration-${o.minutes}`}
-                      className={`rounded-xl px-2 py-2.5 text-sm font-semibold ring-1 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
-                        durationMinutes === o.minutes
-                          ? "bg-brand-600 text-white ring-brand-600"
-                          : "bg-white text-stone-700 ring-cream-300 hover:ring-bronze-300"
-                      }`}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-2 text-sm text-stone-600" data-testid="duration-summary">
-                  שעת סיום: <span dir="ltr" className="font-semibold tabular-nums">{endTime}</span>
-                </p>
-              </fieldset>
+              <p className="mt-4 text-center text-sm text-stone-600" data-testid="duration-summary">
+                משך ההזמנה: <span className="font-semibold text-stone-800">{durationText(durationMinutes)}</span>
+              </p>
             </section>
           </div>
         </div>
