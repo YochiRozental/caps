@@ -1013,7 +1013,7 @@ function describe(e: HistoryEntry): { title: string; detail?: string; icon: Icon
   const where = e.roomName && e.startTime ? `${e.roomName} · ${dateTimeText(e.startTime)}` : undefined;
   switch (e.kind) {
     case "PACKAGE_PURCHASE":
-      return { title: `רכישת חבילת ${e.hours ?? ""} שעות`, icon: "card" };
+      return { title: e.amountAgorot === 0 ? `קבלת ${e.hours ?? ""} שעות במתנה` : `רכישת חבילת ${e.hours ?? ""} שעות`, icon: "card" };
     case "BOOKING_PAYMENT":
       return {
         title: "תשלום על הזמנה",

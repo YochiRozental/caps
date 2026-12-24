@@ -53,6 +53,7 @@ export function packagePaymentState(source: string, refundPending: boolean, debt
   if (source === "MANUAL_BANK_TRANSFER") return { label: "שולם בהעברה בנקאית", tone: "ok" };
   if (source.startsWith("MANUAL")) return { label: "שולם ידנית", tone: "ok" };
   if (source === "TRANSFER") return { label: "התקבלה בהעברה", tone: "neutral" };
+  if (source === "GIFT") return { label: "שעות במתנה", tone: "neutral" };
   return { label: "שולם באתר", tone: "ok" };
 }
 

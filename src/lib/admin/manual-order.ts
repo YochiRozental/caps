@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import type { RoomKey } from "@/generated/prisma/client";
 import { msg } from "@/lib/booking-messages";
-import { activateManualPurchase, activateDeferredPackage } from "@/lib/finance/package-admin";
+import { activateManualPurchase, activateDeferredPackage, grantGiftPackage } from "@/lib/finance/package-admin";
 import { FinanceError } from "@/lib/finance/errors";
 import { isFinanceAdminEnabled } from "@/lib/finance/flag";
 import { isManualMethod } from "@/lib/finance/manual-payment";
 import { AdminPricingError, computeAdminPrice, parseAdminPricing } from "@/lib/payments/admin-pricing";
+import { customHoursError, customPriceError } from "@/lib/payments/custom-package";
 import { isOnlinePackageAllowed, isOnlineShiftPurchaseAvailable } from "@/lib/payments/online-scope";
 import { startPackagePurchase } from "@/lib/payments/packages";
 import { findHoursPackage } from "@/lib/payments/pricing";
@@ -38,12 +39,22 @@ async function packageOption(hours: unknown, workshop: boolean) {
   return option;
 }
 
+/** כרטיסייה מותאמת אישית: מחירה הוא מה שהמנהל קבע. הנתיבים למנהל בלבד, והערכים נבדקים כאן בשרת */
+function customOption(body: Record<string, unknown>) {
+  const error = customHoursError(body.hours) ?? customPriceError(body.priceAgorot);
+  if (error) throw new FinanceError(error, "INVALID");
+  return { hours: body.hours as number, priceAgorot: body.priceAgorot as number };
+}
+
 export async function quoteManualOrder(body: Record<string, unknown>, provider: PaymentProvider) {
   const userId = text(body.userId);
   if (body.kind === "PACKAGE") {
     const workshop = body.workshop === true;
-    const option = await packageOption(body.hours, workshop);
-    return { listAgorot: option.priceAgorot, cardAvailable: isOnlinePackageAllowed(provider, option.hours, workshop), manualAvailable: isFinanceAdminEnabled() };
+    const custom = body.custom === true;
+    const option = custom ? customOption(body) : await packageOption(body.hours, workshop);
+    // מותאמת אישית באשראי: כרטיסייה רגילה בלבד (כמו במחירון, סדנאות אינן משולמות באשראי) ובמחיר חיובי
+    const cardAvailable = custom ? option.priceAgorot > 0 && (!workshop || provider.name === "mock") : isOnlinePackageAllowed(provider, option.hours, workshop);
+    return { listAgorot: option.priceAgorot, cardAvailable, manualAvailable: isFinanceAdminEnabled() };
   }
   if (body.kind === "SHIFT") {
     const quote = await quoteShiftPurchase({ userId, roomKey: text(body.roomKey) as RoomKey, windowId: text(body.windowId), startDate: text(body.startDate) });
@@ -57,12 +68,22 @@ export async function createManualOrder(body: Record<string, unknown>, ctx: { ad
   const userId = text(body.userId);
   const clientKey = text(body.clientKey);
   const method = body.method;
-  if (method !== "CARD" && method !== "DEFERRED" && !isManualMethod(method)) throw new FinanceError("יש לבחור אמצעי תשלום", "INVALID");
+  if (method !== "CARD" && method !== "DEFERRED" && method !== "GIFT" && !isManualMethod(method)) throw new FinanceError("יש לבחור אמצעי תשלום", "INVALID");
   if (method !== "CARD") assertFinance();
+  if (method === "GIFT" && body.kind !== "PACKAGE") throw new FinanceError("יש לבחור אמצעי תשלום", "INVALID");
   const manual = { paidOn: body.paidOn, reference: body.reference, confirmReceived: body.confirmReceived };
 
   if (body.kind === "PACKAGE") {
     const workshop = body.workshop === true;
+    const custom = body.custom === true;
+    // מחיר 0 = מתנה, ורק כך: אין אמצעי תשלום, ואין הפעלת מתנה בכרטיסייה שיש לה מחיר
+    const gift = custom && customOption(body).priceAgorot === 0;
+    if (gift !== (method === "GIFT")) throw new FinanceError(gift ? "כרטיסיית מתנה מופעלת ללא תשלום" : "יש לבחור אמצעי תשלום", "INVALID");
+    if (gift) {
+      if (body.expectedAgorot !== 0) throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
+      const r = await grantGiftPackage({ userId, adminId: ctx.adminId, hours: body.hours, workshop, clientKey });
+      return { status: "ACTIVE" as const, packageId: r.packageId, amountAgorot: 0 };
+    }
     let pricing;
     try {
       pricing = parseAdminPricing(body.pricing);
@@ -70,19 +91,21 @@ export async function createManualOrder(body: Record<string, unknown>, ctx: { ad
       if (err instanceof AdminPricingError) throw new FinanceError(err.message, "INVALID");
       throw err;
     }
+    // למותאמת אישית אין מחיר מחירון שאפשר להנחות ממנו
+    if (custom && pricing.mode !== "REGULAR") throw new FinanceError("בכרטיסייה מותאמת אישית קובעים מחיר כולל, בלי הנחה נוספת", "INVALID");
     if (method === "CARD") {
-      const started = await startPackagePurchase({ userId, hours: body.hours as number, workshop, clientKey, provider: ctx.provider, admin: { adminId: ctx.adminId, pricing, expectedFinalAgorot: body.expectedAgorot } });
+      const started = await startPackagePurchase({ userId, hours: body.hours as number, workshop, clientKey, provider: ctx.provider, admin: { adminId: ctx.adminId, pricing, expectedFinalAgorot: body.expectedAgorot, ...(custom ? { customPriceAgorot: body.priceAgorot as number } : {}) } });
       return { status: "AWAITING_PAYMENT" as const, paymentId: started.paymentId, checkoutUrl: started.checkoutUrl, amountAgorot: started.amountAgorot };
     }
-    const option = await packageOption(body.hours, workshop);
+    const option = custom ? customOption(body) : await packageOption(body.hours, workshop);
     const priced = pricing.mode === "REGULAR" ? null : computeAdminPrice(option.priceAgorot, pricing);
     const amountAgorot = priced ? priced.finalAgorot : option.priceAgorot;
     if (body.expectedAgorot !== amountAgorot) throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
     if (method === "DEFERRED") {
-      const r = await activateDeferredPackage({ userId, adminId: ctx.adminId, hours: body.hours, workshop, amountAgorot, clientKey });
+      const r = await activateDeferredPackage({ userId, adminId: ctx.adminId, hours: body.hours, workshop, amountAgorot, clientKey, custom });
       return { status: "ACTIVE" as const, packageId: r.packageId, amountAgorot };
     }
-    const r = await activateManualPurchase({ userId, adminId: ctx.adminId, hours: body.hours, workshop, amountAgorot, method, ...manual, clientKey, environment: environmentOf(ctx.provider), priced });
+    const r = await activateManualPurchase({ userId, adminId: ctx.adminId, hours: body.hours, workshop, amountAgorot, method, ...manual, clientKey, environment: environmentOf(ctx.provider), priced, custom });
     return { status: "ACTIVE" as const, packageId: r.packageId, amountAgorot };
   }
 

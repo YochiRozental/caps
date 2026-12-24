@@ -19,6 +19,7 @@ function stateWhere(state: string, now: Date): Prisma.HoursPackageWhereInput | n
 function sourceWhere(source: string): Prisma.HoursPackageWhereInput | null {
   if (source === "TRANSFER") return { transferredFromPackageId: { not: null } };
   if (source === "DEFERRED") return { debt: { isNot: null } };
+  if (source === "GIFT") return { transferredFromPackageId: null, paymentId: null, pricePaidAgorot: 0, debt: { is: null } };
   if (source === "MANUAL") return { transferredFromPackageId: null, payment: { is: { provider: "manual" } } };
   if (source === "ONLINE") return { transferredFromPackageId: null, payment: { is: { provider: { not: "manual" } } } };
   return null;
