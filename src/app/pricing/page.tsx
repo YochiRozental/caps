@@ -109,7 +109,7 @@ export default async function PricingPage() {
 
       {/* הזמנה בודדת */}
       <section className="mb-10">
-        <SectionTitle index="3" hint="הזמנת שעה בודדת, ללא רכישת כרטיסייה או משמרת">
+        <SectionTitle index="3" hint="תשלום לפי שעה: 1 עד 4 שעות רצופות, ללא רכישת כרטיסייה או משמרת">
           הזמנה בודדת
         </SectionTitle>
         <div className="grid sm:grid-cols-2 gap-4 max-w-2xl">

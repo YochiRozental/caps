@@ -107,6 +107,7 @@ export default function MyAppointmentsPage() {
       {new Date(a.endTime).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
     </span>
   );
+  const duration = (a: Appointment) => durationText((Date.parse(a.endTime) - Date.parse(a.startTime)) / 60000);
 
   return (
     <div className="w-full">
@@ -158,6 +159,8 @@ export default function MyAppointmentsPage() {
                         {new Date(a.startTime).toLocaleDateString("he-IL")}
                         {" · "}
                         {timeRange(a)}
+                        {" · "}
+                        {duration(a)}
                       </p>
                       {a.notes && (
                         <p className="text-sm text-stone-400 mt-1">{a.notes}</p>
@@ -199,10 +202,7 @@ export default function MyAppointmentsPage() {
                         {ROOM_LABELS[a.room.key]}
                       </span>{" "}
                       · {new Date(a.startTime).toLocaleDateString("he-IL")}{" "}
-                      {new Date(a.startTime).toLocaleTimeString("he-IL", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {timeRange(a)} · {duration(a)}
                     </span>
                     <span
                       className={`badge ${
