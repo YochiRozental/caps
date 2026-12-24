@@ -128,15 +128,17 @@ export default async function AdminDashboardPage() {
                     </p>
                   </div>
                   <span className="badge bg-bronze-50 text-bronze-700 ring-1 ring-bronze-200 tabular-nums">
-                    {a.startTime.toLocaleTimeString("he-IL", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                    {" – "}
-                    {a.endTime.toLocaleTimeString("he-IL", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    <span dir="ltr">
+                      {a.startTime.toLocaleTimeString("he-IL", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                      {" – "}
+                      {a.endTime.toLocaleTimeString("he-IL", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
                   </span>
                 </li>
               ))}

@@ -101,10 +101,12 @@ export default function MyAppointmentsPage() {
       a.status === "CANCELLED" || new Date(a.endTime).getTime() < (now ?? 0),
   );
 
-  const timeRange = (a: Appointment) =>
-    `${new Date(a.startTime).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })} – ${new Date(
-      a.endTime,
-    ).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}`;
+  const timeRange = (a: Appointment) => (
+    <span dir="ltr">
+      {new Date(a.startTime).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })} –{" "}
+      {new Date(a.endTime).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
+    </span>
+  );
 
   return (
     <div className="w-full">

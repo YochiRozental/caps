@@ -738,7 +738,9 @@ export default function BookingPage() {
                 })}
               </p>
               <p className="font-display text-2xl font-bold tabular-nums">
-                {startTime} – {endTimeLabel}
+                <span dir="ltr">
+                  {startTime} – {endTimeLabel}
+                </span>
               </p>
               {resumeHold && (
                 <p className="mt-2 text-sm font-semibold text-bronze-200" data-testid="resume-hold">
