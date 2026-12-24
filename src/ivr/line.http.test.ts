@@ -327,6 +327,56 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await remaining(), 300);
   });
 
+  test("שמירה קיימת: ממשיכים בה בלי לאפס, מועד אחר רק באישור, ותשלום פתוח אינו משוחרר", async () => {
+    const { createBookingHold } = await import("@/lib/booking");
+    const { jerusalemWallInstant } = await import("@/lib/jerusalem-time");
+    const startTime = jerusalemWallInstant(bookingDate, 9 * 60);
+    const hold = (source: "WEB" | "IVR") => createBookingHold({ userId, roomKey: "ROOM3", startTime, endTime: new Date(startTime.getTime() + 3_600_000), source });
+    const apptOf = (id: string) => prisma.appointment.findUniqueOrThrow({ where: { id } });
+    const held = await hold("WEB");
+
+    // אותו מועד: אותה הזמנה, וניתוק לא משחרר ולא מאריך
+    const same = await dial();
+    await same.press(PASSWORD, "1", "4", ddmm(), "09", "3");
+    assert.match(same.reply, /הקפסולה שמורה עבורך, נותרו/, same.reply);
+    await same.hangup();
+    assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT");
+    assert.equal((await apptOf(held.id)).holdExpiresAt!.getTime(), held.holdExpiresAt!.getTime());
+
+    // מועד אחר: 2 משאיר
+    const keep = await dial();
+    await keep.press(PASSWORD, "1", "4", ddmm(), "10", "3");
+    assert.match(keep.reply, /יש לך קליניקה שמורה/, keep.reply);
+    await keep.press("2");
+    assert.match(keep.reply, /נשארת שמורה/, keep.reply);
+    assert.equal((await appointments("PENDING_PAYMENT")).length, 1);
+    await keep.hangup();
+
+    // תשלום פתוח מהאתר: לא משוחררת, לא במועד אחר ולא בשאריות של שיחה קודמת
+    const payment = await prisma.payment.create({
+      data: { userId, appointmentId: held.id, purpose: "BOOKING", amountAgorot: 7500, status: "PENDING", environment: "SANDBOX", provider: "mock", idempotencyKey: `booking:${held.id}:1` },
+    });
+    await prisma.appointment.update({ where: { id: held.id }, data: { source: "IVR" } });
+    for (const hour of ["09", "10"]) {
+      const paying = await dial();
+      await paying.press(PASSWORD, "1", "4", ddmm(), hour, "3");
+      assert.match(paying.reply, /תשלום שלא הסתיים/, paying.reply);
+      await paying.hangup();
+    }
+    assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT");
+    await prisma.payment.delete({ where: { id: payment.id } });
+    await prisma.appointment.update({ where: { id: held.id }, data: { source: "WEB" } });
+
+    // 1 מחליף, ורק את ההחזקה שנוצרה בשיחה משחררים בניתוק
+    const replace = await dial();
+    await replace.press(PASSWORD, "1", "4", ddmm(), "10", "3", "1");
+    assert.match(replace.reply, /לאישור לפי התקנון והמדיניות 1/, replace.reply);
+    assert.equal((await apptOf(held.id)).status, "CANCELLED");
+    await replace.hangup();
+    assert.equal((await appointments("PENDING_PAYMENT")).length, 0);
+    assert.equal(await remaining(), 300);
+  });
+
   test("הזמנה מהיתרה לקפסולה 3, בשעה הנכונה לפי ירושלים", async () => {
     const call = await dial();
     await call.press(PASSWORD, "1", "4", ddmm(), "09", "3", "1");

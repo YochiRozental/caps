@@ -403,7 +403,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
       >
         <span className="flex items-center gap-2 text-sm font-semibold">
           <Icon name="hourglass" className="w-5 h-5" />
-          החדר שמור עבורכם
+          {renderMessage("HOLD_RESERVED")}
         </span>
         <span
           className="font-display text-2xl font-bold tabular-nums"

@@ -10,6 +10,11 @@ export async function releaseHold(s: Session, appointmentId: string) {
   try {
     const row = await prisma.appointment.findUnique({ where: { id: appointmentId }, select: { status: true } });
     if (row?.status !== "PENDING_PAYMENT") return;
+    // תשלום אמיתי פתוח (נפתח באתר): לא משחררים. מנגנון התשלומים והשחזור מטפל בו. תשלומי בדיקה של הקו כן מבוטלים
+    const paying = await prisma.payment.count({
+      where: { appointmentId, purpose: "BOOKING", status: { in: ["PENDING", "SUCCEEDED"] }, ...(s.payments.sim && { provider: { not: s.payments.sim.name } }) },
+    });
+    if (paying > 0) return;
     await cancelBooking({ appointmentId, requester: { id: s.userId, role: "CLIENT" }, provider: s.payments.provider });
   } catch (err) {
     console.error(`[ivr] hold release failed: ${errorKind(err)}`);

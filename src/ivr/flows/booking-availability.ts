@@ -1,6 +1,6 @@
 import type { RoomKey } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { blockingAppointmentWhere, validateTimeRange } from "@/lib/booking";
+import { blockingAppointmentWhere, ownHoldWhere, validateTimeRange } from "@/lib/booking";
 import { loadWindows, trackForUser } from "@/lib/opening-hours-db";
 import { closedDayViolation, hoursRejection } from "@/lib/opening-hours";
 import { jerusalemWallInstant } from "@/lib/jerusalem-time";
@@ -48,7 +48,8 @@ export async function loadAvailability(s: Session, fromIso: string, days: number
     prisma.room.findMany({ where: { active: true }, select: { key: true } }),
     s.payments.cashBooking ? null : balanceMinutes(s),
     prisma.appointment.findMany({
-      where: { ...blockingAppointmentWhere(new Date()), startTime: { lt: new Date(from.getTime() + (days + 1) * DAY) }, endTime: { gt: from } },
+      // השמירה הזמנית של הלקוח עצמו אינה תופסת מקום עבורו
+      where: { ...blockingAppointmentWhere(new Date()), NOT: ownHoldWhere(s.userId, new Date()), startTime: { lt: new Date(from.getTime() + (days + 1) * DAY) }, endTime: { gt: from } },
       select: { startTime: true, endTime: true, room: { select: { key: true } } },
     }),
   ]);

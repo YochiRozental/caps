@@ -90,18 +90,11 @@ export const BOOKING_MESSAGES = {
   ),
   NO_CLINIC_AVAILABLE: def("rooms", "אין קליניקה פנויה במועד שנבחר. יש לבחור מועד אחר."),
   AUTO_PICK_STALE: def("rooms", "המועד השתנה. יש לבצע בחירת קליניקה מחדש."),
-  HOLD_LIMIT: def(
+  HOLD_RESERVED: def("rooms", "הקפסולה שמורה עבורך"),
+  HOLD_PAYMENT_OPEN: def(
     "rooms",
-    (p) => {
-      const max = num(p.max);
-      const minutes = num(p.minutes);
-      return `הגעת למכסת ההזמנות הממתינות לתשלום${max !== undefined ? ` (${max})` : ""}. יש להשלים תשלום באחת מהן או להמתין לפקיעת תוקפן${minutes !== undefined ? ` (עד ${minutes} דקות)` : ""}.`;
-    },
-    (p) => {
-      const max = num(p.max);
-      const minutes = num(p.minutes);
-      return `הגעת למכסת ההזמנות הממתינות לתשלום${max !== undefined ? `, שהיא ${max}` : ""}. יש להשלים תשלום באחת מהן או להמתין לפקיעת תוקפן${minutes !== undefined ? `, עד ${minutes} דקות` : ""}.`;
-    },
+    "יש לך קפסולה שמורה עם תשלום פתוח. יש להשלים את התשלום, או לבטל את השמירה, ורק אז להזמין שעה אחרת.",
+    "יש לכם קליניקה שמורה עם תשלום שלא הסתיים. אפשר להזמין שעה אחרת רק אחרי שיושלם או יבוטל.",
   ),
 
   // ───────────── כרטיסיות ויתרות ─────────────

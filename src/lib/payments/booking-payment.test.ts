@@ -1,4 +1,4 @@
-import { after, before, beforeEach, describe, test } from "node:test";
+import { after, before, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import type { RoomKey } from "@/generated/prisma/client";
 import type { PaymentProvider } from "@/lib/payments/provider";
@@ -16,6 +16,10 @@ function assertLocalTestDatabase(url: string) {
     throw new Error("PAYMENTS_TEST_DATABASE_URL חייב להצביע על מסד מקומי ששמו מסתיים ב-_test");
   }
 }
+
+// משתמש מחובר לנתיבים ציבוריים שמזהים אותו (תפוסת היום)
+let session: { user: { id: string } } | null = null;
+mock.module("@/auth", { namedExports: { auth: async () => session } });
 
 const SECRET = "integration-test-secret-0123456789";
 const MIN = 60_000;
@@ -113,6 +117,16 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
   const hold = (userId: string, roomKey: RoomKey, hour: number, extra: { now?: Date } = {}) =>
     svc.holdRoom({ userId, roomKey, ...slot(hour), source: "WEB", ...extra });
 
+
+  /**
+   * שמירה נוספת לאותו לקוח. דרך האתר/הטלפון אין יותר מצב כזה (שמירה אחת ללקוח), אבל הוא קיים עבור
+   * שמירות שנוצרו לפני הכלל ועדיין פעילות — ולכן הגנות הכסף/ההנחה חייבות להמשיך לעמוד בו.
+   */
+  async function extraHold(userId: string, roomKey: RoomKey, hour: number) {
+    const h = await svc.holdRoom({ userId, roomKey, ...slot(hour), source: "ADMIN" });
+    return prisma.appointment.update({ where: { id: h.id }, data: { source: "WEB" } });
+  }
+
   /** מסלול מלא עד תשלום ממתין אצל הספק */
   async function holdAndStart(userId: string, roomKey: RoomKey, hour: number) {
     const h = await hold(userId, roomKey, hour);
@@ -207,16 +221,176 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     }
   });
 
-  test("לחיצה כפולה/רענון: אותה החזקה מוחזרת ואין כפילות; תקרת החזקות למשתמש", async () => {
+  test("לחיצה כפולה/רענון: אותה החזקה מוחזרת ואין כפילות", async () => {
     const results = await Promise.all(Array.from({ length: 6 }, () => hold(userA, "ROOM3", 9)));
     assert.equal(new Set(results.map((r) => r.id)).size, 1);
     assert.equal(await prisma.appointment.count({}), 1);
 
+  });
+
+  // ───────────── שמירה זמנית אחת ללקוח ─────────────
+
+  const activeHolds = (userId: string) =>
+    prisma.appointment.findMany({ where: { userId, status: "PENDING_PAYMENT", holdExpiresAt: { gt: new Date() } }, include: { room: true } });
+
+  test("חזרה לשעה השמורה: אותה הזמנה, בלי איפוס הזמן, גם מהערוץ השני; לאחרים היא תפוסה", async () => {
+    const first = await hold(userA, "ROOM3", 10);
+    assert.equal(first.resumed, false);
+    // בדיקת מועדים אחרים אינה כתיבה, והשמירה נשארת
+    const later = new Date(Date.now() + 4 * MIN);
+    for (const source of ["WEB", "IVR"] as const) {
+      const again = await svc.holdRoom({ userId: userA, roomKey: "ROOM3", ...slot(10), source, now: later });
+      assert.equal(again.id, first.id);
+      assert.equal(again.resumed, true);
+      assert.equal(again.holdExpiresAt!.getTime(), first.holdExpiresAt!.getTime(), "הזמן לא מתאפס");
+    }
+    assert.equal(await prisma.appointment.count({}), 1);
+    await assert.rejects(() => hold(userB, "ROOM3", 10), { code: "ROOM_TAKEN" });
+    await assert.rejects(() => svc.holdRoom({ userId: userB, roomKey: "ROOM3", ...slot(10), source: "IVR" }), { code: "ROOM_TAKEN" });
+  });
+
+  test("מעבר לשעה אחרת משחרר את הקודמת, ורק כשהחדשה פנויה", async () => {
+    const first = await hold(userA, "ROOM3", 10);
+    await hold(userB, "ROOM3", 11);
+    await assert.rejects(() => hold(userA, "ROOM3", 11), { code: "ROOM_TAKEN" });
+    assert.equal((await apptOf(first.id)).status, "PENDING_PAYMENT", "כישלון משאיר את השמירה הקודמת");
+    assert.equal((await apptOf(first.id)).holdExpiresAt!.getTime(), first.holdExpiresAt!.getTime());
+
+    const next = await hold(userA, "ROOM3", 12);
+    assert.equal((await apptOf(first.id)).status, "CANCELLED");
+    assert.deepEqual((await activeHolds(userA)).map((h) => h.id), [next.id]);
+    assert.equal((await hold(userB, "ROOM3", 10)).status, "PENDING_PAYMENT", "השעה ששוחררה פנויה לאחרים");
+  });
+
+  test("חדר משולב וחדר סדנאות: חפיפה עם השמירה של עצמי אינה חוסמת, של אחרים כן", async () => {
+    const single = await hold(userA, "ROOM1", 10);
+    const combo = await hold(userA, "ROOM1_2", 10);
+    assert.equal((await apptOf(single.id)).status, "CANCELLED");
+    const back = await hold(userA, "ROOM2", 10);
+    assert.equal((await apptOf(combo.id)).status, "CANCELLED");
+
+    await hold(userB, "ROOM1", 10);
+    await assert.rejects(() => hold(userA, "ROOM1_2", 10), { code: "ROOM_TAKEN" });
+    assert.equal((await apptOf(back.id)).status, "PENDING_PAYMENT");
+
+    const workshop = await hold(userA, "WORKSHOP", 10);
+    assert.equal((await apptOf(back.id)).status, "CANCELLED");
+    assert.deepEqual((await activeHolds(userA)).map((h) => h.id), [workshop.id]);
+  });
+
+  test("תשלום פתוח ב-GROW: השמירה לא משוחררת, גם אם שולם וטרם אומת; אחרי כישלון או ביטול מפורש כן", async () => {
+    const { hold: h, started } = await holdAndStart(userA, "ROOM3", 10);
+    await assert.rejects(() => hold(userA, "ROOM3", 11), { code: "HOLD_PAYMENT_OPEN" });
+    await assert.rejects(() => booking.createAppointment({ userId: userA, roomKey: "ROOM3", ...slot(11), source: "IVR" }), { code: "HOLD_PAYMENT_OPEN" });
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    await assert.rejects(() => hold(userA, "ROOM4", 10), { code: "HOLD_PAYMENT_OPEN" });
+    assert.equal((await apptOf(h.id)).status, "PENDING_PAYMENT");
+    assert.equal((await payOf(started.paymentId)).status, "PENDING");
+    assert.equal((await hold(userA, "ROOM3", 10)).id, h.id, "המשך באותה הזמנה מותר");
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider })).outcome, "CONFIRMED");
+
+    const failed = await holdAndStart(userA, "ROOM4", 12);
+    await provider.completeCheckout(failed.started.providerPaymentId, "failure");
+    await svc.finalizeBookingPayment({ paymentId: failed.started.paymentId, provider });
+    await hold(userA, "ROOM4", 13);
+    assert.equal((await apptOf(failed.hold.id)).status, "CANCELLED");
+
+    const cancelled = await holdAndStart(userA, "ROOM4", 14);
+    await svc.cancelBooking({ appointmentId: cancelled.hold.id, requester: { id: userA, role: "CLIENT" }, provider });
+    await hold(userA, "ROOM4", 15);
+  });
+
+  test("שחרור שמירה קודמת משחרר גם את הנחת ההתנסות שנשמרה לה", async () => {
+    const user = await mkEligibleUser();
+    const h = await hold(user, "ROOM3", 10);
+    await prisma.user.update({ where: { id: user }, data: { trialDiscountReservedAppointmentId: h.id } });
+    await hold(user, "ROOM3", 11);
+    assert.equal((await userOf(user)).trialDiscountReservedAppointmentId, null);
+  });
+
+  test("מקביליות: אותו לקוח מבקש במקביל שעות שונות, נשארת שמירה אחת", async () => {
+    for (let round = 0; round < 5; round++) {
+      await wipe();
+      const results = await Promise.allSettled([9, 10, 11, 12, 13, 14].map((h, i) => hold(userA, i % 2 ? "ROOM3" : "ROOM4", h)));
+      const other = results.filter((r) => r.status === "rejected" && !(r.reason instanceof booking.BookingError));
+      assert.deepEqual(other.map((r) => String((r as PromiseRejectedResult).reason)), []);
+      assert.equal((await activeHolds(userA)).length, 1, `סבב ${round}`);
+    }
+  });
+
+  test("מקביליות: החלפת שמירה מול פתיחת תשלום עליה, לעולם לא תשלום פתוח על שמירה ששוחררה", async () => {
+    for (let round = 0; round < 10; round++) {
+      await wipe();
+      provider = newProvider();
+      const h = await hold(userA, "ROOM3", 10);
+      const [pay, move] = await Promise.allSettled([
+        svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider }),
+        hold(userA, "ROOM4", 11),
+      ]);
+      const old = await apptOf(h.id);
+      const open = await prisma.payment.count({ where: { appointmentId: h.id, status: "PENDING" } });
+      if (old.status === "CANCELLED") assert.equal(open, 0, `סבב ${round}: ${pay.status}/${move.status}`);
+      else assert.equal(open, 1, `סבב ${round}: ${pay.status}/${move.status}`);
+      assert.equal((await activeHolds(userA)).length, 1);
+    }
+  });
+
+  test("מקביליות: החלפת שמירה מול אישורה מהיתרה, בלי ניכוי על הזמנה ששוחררה", async () => {
+    for (let round = 0; round < 10; round++) {
+      await wipe();
+      const pack = await prisma.hoursPackage.create({
+        data: { userId: userA, hours: 5, pricePaidAgorot: 30000, minutesTotal: 300, minutesRemaining: 300, expiresAt: new Date(Date.now() + 300 * 24 * 60 * MIN) },
+      });
+      const h = await hold(userA, "ROOM3", 10);
+      await Promise.allSettled([svc.confirmBookingFromBalance({ appointmentId: h.id, userId: userA, provider }), hold(userA, "ROOM4", 11)]);
+      const old = await apptOf(h.id);
+      const left = (await prisma.hoursPackage.findUniqueOrThrow({ where: { id: pack.id } })).minutesRemaining;
+      assert.ok(old.status === "CONFIRMED" || old.status === "CANCELLED", old.status);
+      assert.equal(left, old.status === "CONFIRMED" ? 240 : 300, `סבב ${round}`);
+    }
+  });
+
+  test("החזקת מנהל אינה השמירה של הלקוח: לא משוחררת ועדיין חוסמת; שמירה שפגה אינה נספרת", async () => {
+    const admin = await svc.holdRoom({ userId: userA, roomKey: "ROOM3", ...slot(10), source: "ADMIN" });
+    await assert.rejects(() => hold(userA, "ROOM3", 10), { code: "ROOM_TAKEN" });
+    await hold(userA, "ROOM4", 11);
+    assert.equal((await apptOf(admin.id)).status, "PENDING_PAYMENT");
+
+    const after = new Date(Date.now() + 11 * MIN);
+    assert.equal(await booking.findOwnHold(userA, after), null);
+    const fresh = await hold(userA, "ROOM4", 11, { now: after });
+    assert.equal(fresh.resumed, false);
+  });
+
+  test("הזמנה ישירה (בלי תשלום) לשעה השמורה שלי מצליחה ומשחררת את השמירה, פעם אחת בלבד", async () => {
+    const h = await hold(userA, "ROOM3", 10);
+    const direct = await booking.createAppointment({ userId: userA, roomKey: "ROOM3", ...slot(10), source: "IVR" });
+    assert.equal(direct.status, "CONFIRMED");
+    assert.equal((await apptOf(h.id)).status, "CANCELLED");
+    await assert.rejects(() => booking.createAppointment({ userId: userA, roomKey: "ROOM3", ...slot(10), source: "WEB" }), { code: "ROOM_TAKEN" });
+  });
+
+  test("בחירה אוטומטית: בשעה השמורה מוצעת הקליניקה השמורה, ובשעה אחרת השמירה שלי אינה תפוסה", async () => {
+    const { findAutoClinic } = await import("@/lib/auto-clinic");
     await hold(userA, "ROOM3", 10);
-    await hold(userA, "ROOM3", 11);
-    await assert.rejects(() => hold(userA, "ROOM3", 12), { code: "HOLD_LIMIT" });
-    // מנהל פטור מהתקרה
-    for (const h of [9, 10, 11, 12]) await svc.holdRoom({ userId: adminId, roomKey: "ROOM4", ...slot(h), source: "ADMIN" });
+    assert.equal(await findAutoClinic({ userId: userA, ...slot(10) }), "ROOM3");
+    assert.notEqual(await findAutoClinic({ userId: userB, ...slot(10) }), "ROOM3");
+  });
+
+  test("נתיבי האתר: התפוסה מסתירה את השמירה שלי בלבד, ו-GET holds מחזיר אותה", async () => {
+    const { GET: day } = await import("@/app/api/appointments/day/route");
+    const h = await hold(userA, "ROOM3", 10);
+    const date = new Date(mondayMs).toISOString().slice(0, 10);
+    const busy = async () => (await (await day(new Request(`http://x/api/appointments/day?date=${date}&roomKey=ROOM3`))).json()).length;
+    session = null;
+    assert.equal(await busy(), 1);
+    session = { user: { id: userB } };
+    assert.equal(await busy(), 1);
+    session = { user: { id: userA } };
+    assert.equal(await busy(), 0);
+    const held = await booking.findOwnHold(userA);
+    assert.equal(held!.id, h.id);
+    assert.equal(held!.paymentOpen, false);
   });
 
   // ───────────── תשלום ואישור ─────────────
@@ -610,7 +784,7 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     const a = await holdAndStart(userA, "ROOM3", 10);
     const b = await holdAndStart(userB, "ROOM4", 10);
     await provider.completeCheckout(b.started.providerPaymentId, "success"); // הצליח אך לא אומת עדיין
-    const live = await hold(userA, "ROOM3", 11); // לא פגה
+    const live = await extraHold(userA, "ROOM3", 11); // לא פגה
     await prisma.appointment.updateMany({
       where: { id: { in: [a.hold.id, b.hold.id] } },
       data: { holdExpiresAt: new Date(Date.now() - 1000) },
@@ -728,7 +902,7 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
       await wipe();
       const u = await mkEligibleUser();
       const h1 = await hold(u, "ROOM3", 10);
-      const h2 = await hold(u, "ROOM4", 10);
+      const h2 = await extraHold(u, "ROOM4", 10);
       const [s1, s2] = await Promise.all([
         svc.startBookingPayment({ appointmentId: h1.id, userId: u, provider }),
         svc.startBookingPayment({ appointmentId: h2.id, userId: u, provider }),
@@ -908,7 +1082,7 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
   test("expireStaleHolds משחרר את הנחת ההתנסות של ההזמנה שפקעה בלבד, גם בלי תשלום ממתין, ולא של הזמנה אחרת פעילה", async () => {
     const u = await mkEligibleUser();
     const expired = await hold(u, "ROOM3", 10);
-    const live = await hold(u, "ROOM4", 10);
+    const live = await extraHold(u, "ROOM4", 10);
     await prisma.user.update({ where: { id: u }, data: { trialDiscountReservedAppointmentId: expired.id } });
     await prisma.appointment.update({ where: { id: expired.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
     await svc.expireStaleHolds({ provider });
@@ -982,9 +1156,10 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
   test("הנחה ששמורה להחזקה פעילה אינה משתחררת בניסיון רכישה נוסף (אין ניצול כפול)", async () => {
     const u = await mkEligibleUser();
     const a = await holdAndStart(u, "ROOM3", 10);
-    const b = await holdAndStart(u, "ROOM4", 10);
+    const second = await extraHold(u, "ROOM4", 10);
+    const b = await svc.startBookingPayment({ appointmentId: second.id, userId: u, provider });
     assert.equal(a.started.amountAgorot, 5625);
-    assert.equal(b.started.amountAgorot, 7500);
+    assert.equal(b.amountAgorot, 7500);
     assert.equal((await userOf(u)).trialDiscountReservedAppointmentId, a.hold.id);
   });
 

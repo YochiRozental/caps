@@ -70,15 +70,13 @@ test("אין דליפת מידע פנימי או טכני בהודעות (מסל
 });
 
 test("ערכים כמו מכסת החזקות, זמן פקיעה ומכסת ססיות מגיעים מפרמטרים ולא נכתבים בהודעה", () => {
-  for (const code of ["HOLD_LIMIT", "SESSION_LIMIT", "DURATION_TOO_SHORT", "DURATION_TOO_LONG", "DURATION_STEP"] as const) {
+  for (const code of ["SESSION_LIMIT", "DURATION_TOO_SHORT", "DURATION_TOO_LONG", "DURATION_STEP"] as const) {
     assert.doesNotMatch(renderMessage(code), /\d/, `${code} מכיל מספר קשיח`);
   }
-  assert.match(renderMessage("HOLD_LIMIT", "client", { max: 7, minutes: 33 }), /7.*33/);
   assert.match(renderMessage("SESSION_LIMIT", "client", { max: 9 }), /9/);
   assert.match(renderMessage("DURATION_TOO_SHORT", "client", { min: 45 }), /45/);
   // המקורות בקוד מעבירים את הקבועים הקיימים
   const booking = read("lib/booking.ts");
-  assert.match(booking, /HOLD_LIMIT", \{ max: MAX_ACTIVE_HOLDS_PER_USER, minutes: HOLD_DURATION_MINUTES \}/);
   assert.match(booking, /DURATION_TOO_SHORT", \{ min: MIN_DURATION_MINUTES \}/);
   assert.match(booking, /DURATION_TOO_LONG", \{ max: MAX_DURATION_MINUTES \}/);
   assert.match(read("lib/shifts/purchase.ts"), /SESSION_LIMIT", \{ max: MAX_OPEN_SHIFTS_PER_USER \}/);
@@ -86,7 +84,7 @@ test("ערכים כמו מכסת החזקות, זמן פקיעה ומכסת סס
 
 test("ניסוח טלפוני נפרד קיים רק כשיש בו צורך, ואינו מפנה למסך או לכפתור", () => {
   const withIvr = MESSAGE_CODES.filter((c) => (BOOKING_MESSAGES[c] as { ivr?: unknown }).ivr !== undefined);
-  assert.deepEqual(withIvr.sort(), ["DAY_CLOSED", "HOLD_LIMIT", "OUTSIDE_HOURS", "ROOM_TAKEN"]);
+  assert.deepEqual(withIvr.sort(), ["DAY_CLOSED", "HOLD_PAYMENT_OPEN", "OUTSIDE_HOURS", "ROOM_TAKEN"]);
   for (const code of withIvr) {
     const ivr = renderMessage(code, "ivr", SAMPLE_PARAMS);
     assert.notEqual(ivr, renderMessage(code, "client", SAMPLE_PARAMS));
@@ -268,7 +266,7 @@ test("הקפסולה: המונח 'המכון' אינו מופיע בהודעות
 test("טלפון: הודעות שמגיעות ל-IVR אינן מפנות למסכים, לכפתורים או לאתר, וה-IVR משתמש בניסוח הטלפוני", () => {
   const reachable: MessageCode[] = [
     "INVALID_DATETIME", "END_BEFORE_START", "START_NOT_ON_HOUR", "DURATION_TOO_SHORT", "DURATION_TOO_LONG", "PAST_TIME",
-    "SHABBAT_CLOSED", "DAY_CLOSED", "OUTSIDE_HOURS", "ACCOUNT_SETUP_PENDING", "ROOM_UNAVAILABLE", "ROOM_TAKEN", "HOLD_LIMIT",
+    "SHABBAT_CLOSED", "DAY_CLOSED", "OUTSIDE_HOURS", "ACCOUNT_SETUP_PENDING", "ROOM_UNAVAILABLE", "ROOM_TAKEN", "HOLD_PAYMENT_OPEN",
   ];
   for (const code of reachable) {
     const text = renderMessage(code, "ivr", SAMPLE_PARAMS);

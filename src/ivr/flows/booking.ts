@@ -8,7 +8,8 @@ import { ROOM_LABELS } from "@/lib/rooms";
 import { findAutoClinic } from "@/lib/auto-clinic";
 import { bookingBlockBody } from "@/lib/profile";
 import { mustVerifyEmail } from "@/lib/email-verification-policy";
-import { holdRoom, quoteHold, confirmBookingFromBalance, startBookingPayment, finalizeBookingPayment } from "@/lib/payments/booking-payment";
+import { findOwnHold, isSameSlot } from "@/lib/booking";
+import { balanceCoversSlot, holdRoom, quoteHold, confirmBookingFromBalance, startBookingPayment, finalizeBookingPayment } from "@/lib/payments/booking-payment";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { Nav } from "@/ivr/engine";
@@ -170,12 +171,46 @@ function roomMenu(s: Session, start: Date, back: Step, days: Step, dateStep: Ste
   });
 }
 
+const KEPT = "הקפסולה שהייתה שמורה עבורך נשארת שמורה";
+
+/**
+ * לפני החזקה חדשה: ללקוח שמירה זמנית אחת. שמירה עם תשלום פתוח אינה משוחררת, ומועד אחר מחליף אותה רק אחרי
+ * אישור מפורש וכשאפשר להשלים את ההזמנה החדשה בקו. לאותו מועד ממשיכים בה בלי שאלה.
+ */
+async function confirmReplaceHold(s: Session, roomKey: RoomKey, startTime: Date, endTime: Date): Promise<void> {
+  const own = await findOwnHold(s.userId);
+  if (!own) return;
+  if (own.paymentOpen) {
+    s.d.say(renderMessage("HOLD_PAYMENT_OPEN", "ivr"));
+    throw new Nav("main");
+  }
+  if (isSameSlot(own, { roomKey, startTime, endTime })) return;
+  if (!s.payments.cashBooking && !(await balanceCoversSlot(s.userId, { roomKey, startTime, endTime }))) {
+    s.d.say(`${renderMessage(msg("INSUFFICIENT_BALANCE", { workshop: isWorkshopRoom(roomKey) }), "ivr")}, ${KEPT}`);
+    throw new Nav("main");
+  }
+  const key = await s.d.menu(
+    `יש לך קליניקה שמורה, ${roomName(own.room.key)}, ${spokenDay(own.startTime)}, משעה ${say.clock(own.startTime)}, המשך להזמנה החדשה ישחרר אותה, להמשך 1, להשארת השמורה 2`,
+    ["1", "2"],
+  );
+  if (key === "2") {
+    s.d.say(KEPT);
+    throw new Nav("main");
+  }
+}
+
 /** החזקה, סיכום, אישור ותשלום. change = השלב של "לשינוי" (הקשת שעה) */
 function summary(s: Session, start: Date, roomKey: RoomKey, back: Step, change: Step): Step {
   return step(back, async () => {
+    const end = new Date(start.getTime() + HOUR);
     let holdId: string;
+    // שמירה שקדמה לשלב הזה (מהאתר או מהקו): ממשיכים בה, והיא לא משוחררת ביציאה
+    let resumed: Date | null = null;
     try {
-      holdId = (await holdRoom({ userId: s.userId, roomKey, startTime: start, endTime: new Date(start.getTime() + HOUR), source: "IVR" })).id;
+      await confirmReplaceHold(s, roomKey, start, end);
+      const held = await holdRoom({ userId: s.userId, roomKey, startTime: start, endTime: end, source: "IVR" });
+      holdId = held.id;
+      if (held.resumed) resumed = held.holdExpiresAt;
     } catch (err) {
       // נתפסה בינתיים: אומרים, ומציעים את מה שנשאר. שאר השגיאות (למשל מגבלת החזקות) מטופלות בתפריט הראשי
       if (!(err instanceof BookingError) || err.code !== "ROOM_TAKEN") throw err;
@@ -184,19 +219,19 @@ function summary(s: Session, start: Date, roomKey: RoomKey, back: Step, change: 
     }
     let confirmed = false;
     try {
-      const outcome = await summarizeAndConfirm(s, holdId, roomKey, start);
+      const outcome = await summarizeAndConfirm(s, holdId, roomKey, start, resumed);
       if (outcome === "room") return back;
       if (outcome === "change") return change;
       confirmed = true;
     } finally {
-      // כל יציאה בלי אישור (כולל כוכבית וניתוק) משחררת את ההחזקה
-      if (!confirmed) await releaseHold(s, holdId);
+      // כל יציאה בלי אישור (כולל כוכבית וניתוק) משחררת את ההחזקה שנוצרה כאן
+      if (!confirmed && !resumed) await releaseHold(s, holdId);
     }
     return success(s, roomKey, start);
   });
 }
 
-async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: RoomKey, start: Date): Promise<"confirmed" | "room" | "change"> {
+async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: RoomKey, start: Date, resumed: Date | null): Promise<"confirmed" | "room" | "change"> {
   const { d } = s;
   const provider = s.payments.provider!;
   let useBalance = true;
@@ -226,7 +261,7 @@ async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: R
     let key: string;
     try {
       key = await d.menu(
-        `${roomName(roomKey)}, ${spokenDay(start)}, ${timeRange(start)}, ${payment}${warning}, לאישור לפי התקנון והמדיניות 1, לשינוי 3, לביטול 4, למדיניות 2${cashOption ? `, ${cashOption}` : ""}`,
+        `${resumed ? `${renderMessage("HOLD_RESERVED", "ivr")}, נותרו ${say.duration(Math.max(1, Math.ceil((resumed.getTime() - Date.now()) / 60_000)))} להשלמת ההזמנה, ` : ""}${roomName(roomKey)}, ${spokenDay(start)}, ${timeRange(start)}, ${payment}${warning}, לאישור לפי התקנון והמדיניות 1, לשינוי 3, לביטול 4, למדיניות 2${cashOption ? `, ${cashOption}` : ""}`,
         cashOption ? ["1", "2", "3", "4", "5"] : ["1", "2", "3", "4"],
       );
     } catch (err) {
@@ -245,7 +280,7 @@ async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: R
     }
     if (key === "3") return "change";
     if (key === "4") {
-      d.say("לא בוצעה הזמנה");
+      d.say(resumed ? `לא בוצעה הזמנה, ${KEPT}` : "לא בוצעה הזמנה");
       throw new Nav("main");
     }
     if (key === "5") {
