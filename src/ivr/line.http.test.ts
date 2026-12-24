@@ -594,6 +594,20 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /לשעה, סך הכל/);
   });
 
+  test("שלוחה 8: כרטיסייה שנוספה או הושבתה בקטלוג משתקפת מיד בקו", async () => {
+    await prisma.packageCatalogItem.create({ data: { id: "line-7", name: "שבע", hours: 7, priceAgorot: 42000 } });
+    await prisma.packageCatalogItem.update({ where: { id: "regular-20" }, data: { active: false } });
+    try {
+      const call = await dial(STRANGER);
+      await call.press("8", "2", "1");
+      assert.match(call.reply, /7 שעות, 60 שקלים לשעה, סך הכל 420 שקלים/, call.reply);
+      assert.doesNotMatch(call.reply, /20 שעות/, call.reply);
+    } finally {
+      await prisma.packageCatalogItem.delete({ where: { id: "line-7" } });
+      await prisma.packageCatalogItem.update({ where: { id: "regular-20" }, data: { active: true } });
+    }
+  });
+
   test("שלוחה 9: הודעה נשמרת כפנייה רק אחרי אישור שליחה", async () => {
     await prisma.lineInquiry.deleteMany({});
     const dropped = await dial(STRANGER);

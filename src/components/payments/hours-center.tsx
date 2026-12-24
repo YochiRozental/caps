@@ -38,6 +38,7 @@ import {
 export interface PackageOfferView {
   /** כרטיסיית חדר סדנאות (מחיר נפרד, מנוצלת רק בחדר סדנאות) */
   workshop: boolean;
+  name: string;
   hours: number;
   priceAgorot: number;
   savingsAgorot: number;
@@ -925,7 +926,8 @@ function BuyTab({
               .filter((p) => p.workshop === workshop)
               .map((p) => (
                 <li key={p.hours} className="card card-hover p-5 flex flex-col gap-3" data-testid={workshop ? "workshop-package-offer" : "package-offer"}>
-                  <p className="font-display text-3xl font-bold text-stone-900">{p.hours} שעות</p>
+                  <p className="font-display text-3xl font-bold text-stone-900">{p.name}</p>
+                  {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
                   {p.trialDiscountAgorot ? (
                     <div data-testid="trial-card-price">
                       <p className="text-sm text-stone-500">
@@ -939,7 +941,7 @@ function BuyTab({
                   )}
                   <ul className="text-sm text-stone-500 space-y-1">
                     <li>{shekel(Math.round(p.priceAgorot / p.hours))} לשעה</li>
-                    <li>חיסכון של {shekel(p.savingsAgorot)} לעומת מחיר רגיל</li>
+                    {p.savingsAgorot > 0 && <li>חיסכון של {shekel(p.savingsAgorot)} לעומת מחיר רגיל</li>}
                     <li>תוקף: שנה מיום הרכישה</li>
                     <li data-testid="package-installments">{installmentsText(maxPaymentsForAmount(p.priceAgorot - (p.trialDiscountAgorot ?? 0)))}</li>
                   </ul>

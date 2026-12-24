@@ -74,7 +74,8 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     await wipe();
     await prisma.user.deleteMany({ where: { name: { startsWith: "pol " } } });
     // תעריף ידוע לבדיקות: 75 ש"ח לשעה, כרטיסיית 5 שעות ב-300 ש"ח
-    await prisma.regularPricing.update({ where: { id: "default" }, data: { hourlyAgorot: 7500, package5Agorot: 30000 } });
+    await prisma.regularPricing.update({ where: { id: "default" }, data: { hourlyAgorot: 7500 } });
+    await prisma.packageCatalogItem.update({ where: { id: "regular-5" }, data: { priceAgorot: 30000 } });
   });
 
   beforeEach(async () => {

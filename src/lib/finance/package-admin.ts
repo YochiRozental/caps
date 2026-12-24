@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { lockPaymentRow, lockUserBalances, isUniqueViolation } from "@/lib/payments/shared";
-import { packageExpiry, packageMinutes, findHoursPackage } from "@/lib/payments/pricing";
-import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db";
+import { packageExpiry, packageMinutes } from "@/lib/payments/pricing";
+import { getRegularPricing } from "@/lib/payments/pricing-db";
+import { findActiveCard } from "@/lib/payments/catalog-db";
 import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError, requireAgorot, requireClientKey, requireReason } from "@/lib/finance/errors";
 import { refundableAgorot } from "@/lib/finance/refunds";
@@ -121,16 +122,16 @@ async function transferredOutMinutes(db: Pick<Tx, "packageAdjustment">, packageI
 // ───────────────────────────── רכישה ידנית ─────────────────────────────
 
 /**
- * הכרטיסייה שמופעלת: מהמחירון לפי מספר השעות, או מותאמת אישית (ממשק הניהול בלבד) עם השעות והמחיר שהמנהל קבע.
+ * הכרטיסייה שמופעלת: מקטלוג הכרטיסיות לפי מספר השעות, או מותאמת אישית (ממשק הניהול בלבד) עם השעות והמחיר שהמנהל קבע.
  * priceAgorot של מותאמת אישית הוא הסכום שנרשם
  */
-function resolvePackageOption(hours: unknown, workshop: boolean, pricing: Awaited<ReturnType<typeof getRegularPricing>>, custom: boolean, priceAgorot: number) {
+async function resolvePackageOption(hours: unknown, workshop: boolean, custom: boolean, priceAgorot: number) {
   if (custom) {
     const error = customHoursError(hours) ?? customPriceError(priceAgorot);
     if (error) throw new FinanceError(error, "INVALID");
     return { hours: hours as number, priceAgorot };
   }
-  const option = typeof hours === "number" ? findHoursPackage(hours, packageOptionsFor(pricing, workshop)) : undefined;
+  const option = await findActiveCard(hours, workshop);
   if (!option) throw new FinanceError("כרטיסייה לא קיימת במחירון", "INVALID");
   return option;
 }
@@ -171,19 +172,18 @@ export async function activateManualPurchase(input: {
   const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { role: true } });
   if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
   const pricing = await getRegularPricing();
-  const option = resolvePackageOption(input.hours, workshop, pricing, input.custom === true, amountAgorot);
+  const idempotencyKey = `manual-package:${input.userId}:${clientKey}`;
+  const existing = await prisma.payment.findUnique({ where: { idempotencyKey }, include: { hoursPackage: true } });
+  if (existing?.hoursPackage) return { paymentId: existing.id, packageId: existing.hoursPackage.id, replayed: true, listPriceAgorot: existing.amountAgorot + existing.adminDiscountAgorot };
+  const option = await resolvePackageOption(input.hours, workshop, input.custom === true, amountAgorot);
   const regularHourly = workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot;
 
-  const idempotencyKey = `manual-package:${input.userId}:${clientKey}`;
   // תמחור מנהל (מחיר ידני / הנחה): נשמר על התשלום כמו בהזמנה
   const priced = input.priced
     ? { adminPricingMode: input.priced.mode, adminListPriceAgorot: input.priced.listAgorot, adminDiscountAgorot: input.priced.discountAgorot, adminDiscountBp: input.priced.discountBp, adminPricedById: input.adminId }
     : input.custom
       ? { adminPricingMode: CUSTOM_PRICING_MODE, adminListPriceAgorot: amountAgorot, adminPricedById: input.adminId }
       : {};
-  const existing = await prisma.payment.findUnique({ where: { idempotencyKey }, include: { hoursPackage: true } });
-  if (existing?.hoursPackage) return { paymentId: existing.id, packageId: existing.hoursPackage.id, replayed: true, listPriceAgorot: option.priceAgorot };
-
   try {
     return await prisma.$transaction(async (tx) => {
       await lockUserBalances(tx, input.userId);
@@ -299,9 +299,11 @@ export async function activateDeferredPackage(input: { userId: string; adminId: 
   if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
   if (user.status !== "APPROVED") throw new FinanceError("תשלום דחוי אפשרי רק ללקוח מאושר", "INVALID");
   const pricing = await getRegularPricing();
-  const option = resolvePackageOption(input.hours, workshop, pricing, input.custom === true, amountAgorot);
-
   const marker = `deferred-package:${input.userId}:${clientKey}`;
+  const done = await prisma.auditLog.findFirst({ where: { action: "PACKAGE_DEFERRED_PURCHASE", userId: input.userId, reason: marker } });
+  if (done?.entityId) return { packageId: done.entityId, replayed: true };
+  const option = await resolvePackageOption(input.hours, workshop, input.custom === true, amountAgorot);
+
   return prisma.$transaction(async (tx) => {
     await lockUserBalances(tx, input.userId);
     const replay = await tx.auditLog.findFirst({ where: { action: "PACKAGE_DEFERRED_PURCHASE", userId: input.userId, reason: marker } });
@@ -338,7 +340,7 @@ export async function grantGiftPackage(input: { userId: string; adminId: string;
   if (!user || user.role !== "CLIENT") throw new FinanceError("הלקוח לא נמצא", "NOT_FOUND");
   if (user.status !== "APPROVED") throw new FinanceError("הענקת שעות אפשרית רק ללקוח מאושר", "INVALID");
   const pricing = await getRegularPricing();
-  const { hours } = resolvePackageOption(input.hours, workshop, pricing, true, 0);
+  const { hours } = await resolvePackageOption(input.hours, workshop, true, 0);
 
   const marker = `gift-package:${input.userId}:${clientKey}`;
   return prisma.$transaction(async (tx) => {

@@ -1,4 +1,5 @@
-import { getRegularPricing, hoursPackageOptions, workshopHoursPackageOptions } from "@/lib/payments/pricing-db";
+import { getRegularPricing } from "@/lib/payments/pricing-db";
+import { listCatalog } from "@/lib/payments/catalog-db";
 import { TRIAL_DISCOUNT_PERCENT, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
 import { isShiftsEnabled } from "@/lib/shifts/flag";
@@ -31,8 +32,11 @@ async function single() {
 
 async function cards(d: Dialog) {
   const kind = await d.menu("לקפסולות 1, לסדנאות 2", ["1", "2"]);
-  const p = await getRegularPricing();
-  const options = kind === "1" ? hoursPackageOptions(p) : workshopHoursPackageOptions(p);
+  const options = await listCatalog({ activeOnly: true, workshop: kind === "2" });
+  if (!options.length) {
+    await repeatable(d, "המחירון אינו זמין כרגע");
+    return;
+  }
   const lines = options.map((o) => `${o.hours} שעות, ${say.money(Math.round(o.priceAgorot / o.hours))} לשעה, סך הכל ${say.money(o.priceAgorot)}`);
   await repeatable(d, `${lines.join(", ")}${kind === "2" ? ", כרטיסיית סדנאות מנוצלת רק בחדר הסדנאות" : ""}`);
 }
@@ -48,7 +52,10 @@ async function sessions(d: Dialog) {
 
 async function trial() {
   const p = await getRegularPricing();
-  return `${TRIAL_DISCOUNT_PERCENT} אחוז הנחה להזמנה הראשונה או לכרטיסיית 5 שעות הראשונה, אחת מהן בלבד, שעה בקפסולה ${say.money(p.hourlyAgorot - trialDiscountAgorot(p.hourlyAgorot))} במקום ${say.money(p.hourlyAgorot)}`;
+  // הנחת הכרטיסייה מוזכרת רק כשכרטיסיית 5 השעות המקורית נמכרת
+  const withCard = (await listCatalog({ activeOnly: true, workshop: false })).some((c) => c.trialEligible && c.hours === 5);
+  const scope = withCard ? "להזמנה הראשונה או לכרטיסיית 5 שעות הראשונה, אחת מהן בלבד" : "להזמנה הראשונה";
+  return `${TRIAL_DISCOUNT_PERCENT} אחוז הנחה ${scope}, שעה בקפסולה ${say.money(p.hourlyAgorot - trialDiscountAgorot(p.hourlyAgorot))} במקום ${say.money(p.hourlyAgorot)}`;
 }
 
 /** שלוחה 8 */

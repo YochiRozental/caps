@@ -6,8 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { startPackagePurchase } from "@/lib/payments/packages";
 import { errorResponse, getFlowProvider, notFound, withoutProviderInternals } from "@/lib/payments/flow";
 import { handlePackagePing, isPackagePingAvailable, type PackagePingEnv } from "@/lib/payments/make-diagnostics";
-import { findHoursPackage } from "@/lib/payments/pricing";
-import { getRegularPricing, hoursPackageOptions } from "@/lib/payments/pricing-db";
+import { findActiveCard } from "@/lib/payments/catalog-db";
 import { framingHostConfigFromEnv, resolveCheckoutEmbeddable } from "@/lib/payments/frame-policy";
 import { TimingRecorder } from "@/lib/payments/timing";
 
@@ -40,7 +39,7 @@ export async function POST(request: Request) {
       env: process.env as PackagePingEnv,
       userId: session?.user?.id ?? null,
       loadUser: (id) => prisma.user.findUnique({ where: { id }, select: { role: true, status: true } }),
-      loadPackagePriceAgorot: async (hours) => findHoursPackage(hours, hoursPackageOptions(await getRegularPricing()))?.priceAgorot ?? null,
+      loadPackagePriceAgorot: async (hours) => (await findActiveCard(hours, false))?.priceAgorot ?? null,
     });
     if (ping) return NextResponse.json(ping.body, { status: ping.status, headers: { "Cache-Control": "no-store" } });
   }

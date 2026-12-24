@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getBalanceView, type PackageView } from "@/lib/payments/views";
-import { getRegularPricing, hoursPackageOptions } from "@/lib/payments/pricing-db";
+import { listCatalog } from "@/lib/payments/catalog-db";
 import {
   finalizePackagePayment,
   isTrialCardOffer,
@@ -178,10 +178,10 @@ async function buy(s: Session) {
     return;
   }
 
-  const options = hoursPackageOptions(await getRegularPricing()).filter((o) => isOnlinePackageAllowed(provider, o.hours, false));
+  const options = (await listCatalog({ activeOnly: true, workshop: false })).filter((o) => isOnlinePackageAllowed(provider, o.workshop));
   const spoken: string[] = [];
   for (const [i, o] of options.entries()) {
-    const discount = isTrialCardOffer(o.hours, false) ? await previewTrialCardDiscount(s.userId, o.priceAgorot) : 0;
+    const discount = o.trialEligible && isTrialCardOffer(o.hours, false) ? await previewTrialCardDiscount(s.userId, o.priceAgorot) : 0;
     spoken.push(
       discount
         ? `ל${o.hours} שעות עם הנחת התנסות, ${say.money(o.priceAgorot - discount)} במקום ${say.money(o.priceAgorot)}, הקישו ${i + 1}`

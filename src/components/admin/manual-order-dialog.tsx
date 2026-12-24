@@ -12,6 +12,7 @@ import type { CustomerRef } from "@/components/admin/shared";
 import { CommonMethods, ManualReceiptFields, emptyReceipt, isManualPay, receiptReady, type PayMethod } from "@/components/admin/payment-options";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { customHoursError, customPriceError } from "@/lib/payments/custom-package";
+import type { CatalogCard } from "@/lib/payments/catalog";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { buildTimeOptions, combineDateAndTime, todayIsoDate, ADMIN_DURATION_OPTIONS } from "@/lib/slots";
 import { fitsOpening, isClosedDate, parseTimeOption } from "@/lib/opening-hours";
@@ -218,7 +219,8 @@ interface Created {
 }
 
 function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAGE" | "SHIFT"; userId: string; name: string; onDone: (t: string) => void; onChanged?: () => void }) {
-  const [hours, setHours] = useState(5);
+  const [chosenHours, setHours] = useState(5);
+  const [catalog, setCatalog] = useState<CatalogCard[] | null>(null);
   const [workshop, setWorkshop] = useState(false);
   // כרטיסייה מותאמת אישית: הערכים כפי שהוקלדו (מחיר בשקלים)
   const [custom, setCustom] = useState(false);
@@ -241,14 +243,24 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
 
   const weekday = parseIso(startDate) ? weekdayOf(startDate) : null;
   const dayError = kind !== "SHIFT" ? null : weekday === null ? "יש לבחור תאריך התחלה" : weekday === 6 ? "אין משמרות בשבת: יש לבחור יום אחר" : null;
+  const cards = (catalog ?? []).filter((c) => c.active && c.workshop === workshop);
+  const hours = cards.some((c) => c.hours === chosenHours) ? chosenHours : (cards[0]?.hours ?? chosenHours);
   const customHours = /^\d+$/.test(hoursText.trim()) ? Number(hoursText.trim()) : null;
   const customPrice = /^\d+(\.\d{1,2})?$/.test(priceText.trim()) ? Math.round(Number(priceText.trim()) * 100) : null;
   const customError = kind !== "PACKAGE" || !custom ? null : (customHoursError(customHours) ?? customPriceError(customPrice));
   const selection = kind === "PACKAGE" ? (custom ? { kind, userId, workshop, custom: true, hours: customHours, priceAgorot: customPrice } : { kind, userId, hours, workshop }) : { kind, userId, roomKey, windowId, startDate };
   const selectionKey = JSON.stringify(selection);
-  const ready = kind === "PACKAGE" ? !customError : !!windowId && !dayError;
+  const ready = kind === "PACKAGE" ? !customError && (custom || cards.length > 0) : !!windowId && !dayError;
   const current = ready && quoted?.for === selectionKey ? quoted : null;
   const quote = current?.quote;
+
+  useEffect(() => {
+    if (kind !== "PACKAGE") return;
+    api<{ cards: CatalogCard[] }>("/api/admin/packages/catalog").then((res) => {
+      if (!res.ok) return setError(res.data.error ?? "לא ניתן לטעון את הכרטיסיות");
+      setCatalog((res.data as { cards: CatalogCard[] }).cards);
+    });
+  }, [kind]);
 
   useEffect(() => {
     if (kind !== "SHIFT") return;
@@ -348,9 +360,9 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
                 if (e.target.value !== "custom") setHours(Number(e.target.value));
               }}
             >
-              <option value={5}>5 שעות</option>
-              <option value={10}>10 שעות</option>
-              <option value={20}>20 שעות</option>
+              {cards.map((c) => (
+                <option key={c.id} value={c.hours}>{c.name === `${c.hours} שעות` ? c.name : `${c.name} (${c.hours} שעות)`}</option>
+              ))}
               <option value="custom">כרטיסייה מותאמת אישית</option>
             </select>
           </div>
@@ -405,6 +417,8 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
       )}
 
       {dayError && <Alert tone="error">{dayError}</Alert>}
+      {kind === "PACKAGE" && !custom && catalog && cards.length === 0 && <Alert tone="error">אין כרטיסייה פעילה מסוג זה. אפשר להגדיר בלשונית &quot;כרטיסיות ומחירים&quot;, או לבחור כרטיסייה מותאמת אישית.</Alert>}
+      {kind === "PACKAGE" && !custom && !catalog && <Loading />}
       {current?.error && <Alert tone="error">{current.error}</Alert>}
       {ready && !current && <Loading />}
 
