@@ -19,6 +19,7 @@ import {
 import {
   activeRoomsBusy,
   bookingBlockReason,
+  defaultStartMinutes,
   hasBookableStart,
   overlapsBusy,
   startTimeReason,
@@ -52,7 +53,8 @@ const durationMinutes = WEB_BOOKING_DURATION_MINUTES;
 const CLOCK_STEP_MINUTES = 60;
 const MIN_START_MINUTES = 0;
 const MAX_START_MINUTES = 24 * 60 - durationMinutes;
-const DEFAULT_START_TIME = formatMinutes(8 * 60);
+// ערך זמני לרינדור הראשון בלבד (בזמן הבנייה אין "שעה נוכחית"); מוחלף מיד בברירת המחדל לפי שעון ישראל
+const INITIAL_START_TIME = formatMinutes(8 * 60);
 function isValidStart(t: string) {
   const total = parseTimeOption(t);
   return (
@@ -84,6 +86,8 @@ type StoredSelection = {
   date: string;
   roomKey: RoomKey;
   startTime: string;
+  /** true רק כשהמשתמש בחר את השעה בעצמו; ברירת מחדל שנשמרה אינה משוחזרת */
+  timeChosen?: boolean;
   notes?: string;
 };
 
@@ -108,7 +112,8 @@ export default function BookingPage() {
   }, []);
   const [roomKey, setRoomKeyState] = useState<RoomKey>("ROOM1");
   const [date, setDate] = useState(todayIsoDate());
-  const [startTime, setStartTimeState] = useState(DEFAULT_START_TIME);
+  const [time, setTime] = useState({ value: INITIAL_START_TIME, chosen: false });
+  const startTime = time.value;
   // בחירת קליניקה אוטומטית: sig = התאריך והשעות שעבורם אומתה הבחירה; שינוי בהם מבטל את תוקפה
   const [autoPick, setAutoPick] = useState<{ roomKey: RoomKey; sig: string; stale?: boolean } | null>(null);
   const [autoSearching, setAutoSearching] = useState(false);
@@ -116,7 +121,7 @@ export default function BookingPage() {
   const autoRequestRef = useRef(0);
 
   function setStartTime(value: string) {
-    setStartTimeState(value);
+    setTime({ value, chosen: true });
   }
   // בחירה ידנית של קליניקה גוברת על הבחירה האוטומטית ומנקה את מצבה
   function setRoomKey(key: RoomKey) {
@@ -149,8 +154,15 @@ export default function BookingPage() {
       if (stored.date && stored.date >= todayIsoDate()) setDate(stored.date);
       if (stored.roomKey && ROOM_KEYS.includes(stored.roomKey))
         setRoomKeyState(stored.roomKey);
-      if (stored.startTime && isValidStart(stored.startTime))
-        setStartTimeState(stored.startTime);
+      // משוחזרת רק שעה שהמשתמש בחר, שטרם עברה בתאריך שנשמר (למשל בחזרה ממסך ההתחברות)
+      if (
+        stored.timeChosen &&
+        stored.date &&
+        stored.startTime &&
+        isValidStart(stored.startTime) &&
+        combineDateAndTime(stored.date, stored.startTime) > new Date()
+      )
+        setTime({ value: stored.startTime, chosen: true });
       if (stored.notes) setNotes(stored.notes);
       /* eslint-enable react-hooks/set-state-in-effect */
     } catch {
@@ -167,9 +179,9 @@ export default function BookingPage() {
       hasMountedRef.current = true;
       return;
     }
-    const selection: StoredSelection = { date, roomKey, startTime, notes };
+    const selection: StoredSelection = { date, roomKey, startTime: time.value, timeChosen: time.chosen, notes };
     window.localStorage.setItem(LAST_SELECTION_KEY, JSON.stringify(selection));
-  }, [date, roomKey, startTime, notes]);
+  }, [date, roomKey, time, notes]);
 
   useEffect(() => {
     let cancelled = false;
@@ -191,6 +203,16 @@ export default function BookingPage() {
   const { day: dayHours, userTrack } = useDayHours(date);
 
   const track = userTrack; // מסלול המשתמש המחובר (לפי המגדר שלו); בלעדיו מוצגים כל החלונות
+
+  // ברירת המחדל נקבעת רק בכניסה, בהחלפת תאריך ובטעינת שעות הפעילות — כדי שהשעה לא תזוז מעצמה בזמן מילוי הטופס.
+  // אחרי בחירה ידנית אינה נקבעת עוד
+  useEffect(() => {
+    const value = formatMinutes(
+      defaultStartMinutes({ date, day: dayHours, track: track ?? undefined, now: new Date() }),
+    );
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- depends on the current time, which must not be read while prerendering
+    setTime((current) => (current.chosen || current.value === value ? current : { value, chosen: false }));
+  }, [date, dayHours, track]);
   const dayContext = { date, day: dayHours, track: track ?? undefined, now: new Date() };
   const unavailableReason = (startMinutes: number) => startTimeReason(dayContext, startMinutes);
   const selectedKey = `${date}|${roomKey}`;
