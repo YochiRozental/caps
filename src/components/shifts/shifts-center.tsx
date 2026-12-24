@@ -189,7 +189,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
           <ul className="mt-2 text-sm text-stone-600 space-y-1">
             {shift.upcoming.map((o) => (
               <li key={o.date} className="tabular-nums">
-                {dateLabel(o.date)} · {jerusalemTime(o.startTime)}–{jerusalemTime(o.endTime)}
+                {dateLabel(o.date)} · <span dir="ltr">{jerusalemTime(o.startTime)}–{jerusalemTime(o.endTime)}</span>
               </li>
             ))}
           </ul>

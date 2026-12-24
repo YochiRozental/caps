@@ -260,7 +260,14 @@ export function AdminCheckout({
     );
   }
 
-  const when = `${dateText(details.startTime)} · ${timeText(details.startTime)} – ${timeText(details.endTime)}`;
+  const when = (
+    <>
+      {dateText(details.startTime)} ·{" "}
+      <span dir="ltr">
+        {timeText(details.startTime)} – {timeText(details.endTime)}
+      </span>
+    </>
+  );
 
   /**
    * פתיחת תשלום. useBalance=false: תשלום מלא באשראי, ואז אפשר גם תמחור מנהל (pricing). הסכום שנחייב נקבע בשרת בלבד;

@@ -249,15 +249,17 @@ export default function AdminCalendarPage() {
                                 {a.user.name}
                               </p>
                               <p className="text-[11px] opacity-75 tabular-nums truncate">
-                                {start.toLocaleTimeString("he-IL", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
-                                {"–"}
-                                {end.toLocaleTimeString("he-IL", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
+                                <span dir="ltr">
+                                  {start.toLocaleTimeString("he-IL", {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                  {"–"}
+                                  {end.toLocaleTimeString("he-IL", {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </span>
                               </p>
                             </button>
                           );
