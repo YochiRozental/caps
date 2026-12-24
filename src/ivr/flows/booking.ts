@@ -190,7 +190,7 @@ async function confirmReplaceHold(s: Session, roomKey: RoomKey, startTime: Date,
     throw new Nav("main");
   }
   const key = await s.d.menu(
-    `יש לך קליניקה שמורה, ${roomName(own.room.key)}, ${spokenDay(own.startTime)}, משעה ${say.clock(own.startTime)}, המשך להזמנה החדשה ישחרר אותה, להמשך 1, להשארת השמורה 2`,
+    `יש לך קליניקה שמורה, ${roomName(own.room.key)}, ${spokenDay(own.startTime)}, משעה ${say.clock(own.startTime)} עד ${say.clock(own.endTime)}, המשך להזמנה החדשה ישחרר אותה, להמשך 1, להשארת השמורה 2`,
     ["1", "2"],
   );
   if (key === "2") {

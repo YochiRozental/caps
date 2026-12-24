@@ -377,6 +377,25 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await remaining(), 300);
   });
 
+  test("שמירה של כמה שעות מהאתר: ההקראה כוללת את שעת הסיום בפועל, ו-2 משאיר אותה כמו שהיא", async () => {
+    const { createBookingHold } = await import("@/lib/booking");
+    const { jerusalemWallInstant } = await import("@/lib/jerusalem-time");
+    const startTime = jerusalemWallInstant(bookingDate, 9 * 60);
+    const endTime = new Date(startTime.getTime() + 3 * 3_600_000);
+    const held = await createBookingHold({ userId, roomKey: "ROOM3", startTime, endTime, source: "WEB" });
+
+    const call = await dial();
+    await call.press(PASSWORD, "1", "4", ddmm(), "13", "3");
+    assert.match(call.reply, /יש לך קליניקה שמורה, [^=]*משעה 9 עד 12, המשך להזמנה החדשה/, call.reply);
+    await call.press("2");
+    await call.hangup();
+    const after = await prisma.appointment.findUniqueOrThrow({ where: { id: held.id } });
+    assert.equal(after.status, "PENDING_PAYMENT");
+    assert.equal(after.endTime.getTime(), endTime.getTime());
+    assert.equal((await appointments("PENDING_PAYMENT")).length, 1);
+    await prisma.appointment.delete({ where: { id: held.id } });
+  });
+
   test("הזמנה מהיתרה לקפסולה 3, בשעה הנכונה לפי ירושלים", async () => {
     const call = await dial();
     await call.press(PASSWORD, "1", "4", ddmm(), "09", "3", "1");
