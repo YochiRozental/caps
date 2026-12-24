@@ -13,22 +13,24 @@ import {
 } from "@/lib/opening-hours";
 import {
   combineDateAndTime,
+  DEFAULT_WEB_DURATION_MINUTES,
+  isWebDuration,
   todayIsoDate,
-  WEB_BOOKING_DURATION_MINUTES,
 } from "@/lib/slots";
 import {
   activeRoomsBusy,
+  availableDurations,
   bookingBlockReason,
   defaultStartMinutes,
-  hasBookableStart,
   overlapsBusy,
+  roomBusyOf,
   startTimeReason,
   timeBlockReason,
 } from "@/lib/booking-availability";
 import { MonthCalendar } from "@/components/month-calendar";
 import { ClockTimePicker } from "@/components/clock-time-picker";
 import { useDayHours } from "@/lib/use-day-hours";
-import { probeGate, usePaymentsGate } from "@/lib/payments/client";
+import { durationText, probeGate, shekel, usePaymentsGate } from "@/lib/payments/client";
 import { OwnHoldCard, useOwnHold } from "@/components/payments/own-hold";
 import {
   Alert,
@@ -49,11 +51,10 @@ type BusyInterval = {
   room: { key: RoomKey; name: string };
 };
 
-const durationMinutes = WEB_BOOKING_DURATION_MINUTES;
 // בשעון מוצגות שעות עגולות בלבד (בלי דקות); אלו שאינן זמינות לפי שעות הפעילות של המסלול מוצגות מוחלשות
 const CLOCK_STEP_MINUTES = 60;
 const MIN_START_MINUTES = 0;
-const MAX_START_MINUTES = 24 * 60 - durationMinutes;
+const MAX_START_MINUTES = 24 * 60 - DEFAULT_WEB_DURATION_MINUTES;
 // ערך זמני לרינדור הראשון בלבד (בזמן הבנייה אין "שעה נוכחית"); מוחלף מיד בברירת המחדל לפי שעון ישראל
 const INITIAL_START_TIME = formatMinutes(8 * 60);
 function isValidStart(t: string) {
@@ -66,10 +67,12 @@ function isValidStart(t: string) {
   );
 }
 const LAST_SELECTION_KEY = "booking:lastSelection";
+// המשך נשמר רק לכרטיסייה הנוכחית בדפדפן (חזרה מהתחברות או מדף התשלום): ביקור חדש מתחיל תמיד משעה
+const DURATION_KEY = "booking:duration";
 
-/** ההזמנות שחוסמות את החדר בתאריך; בכשל — רשימה ריקה (השרת מאמת שוב בעת ההזמנה) */
-function fetchBusy(date: string, roomKey: RoomKey): Promise<BusyInterval[]> {
-  return fetch(`/api/appointments/day?date=${date}&roomKey=${roomKey}`)
+/** ההזמנות שחוסמות קליניקות בתאריך (כל הקליניקות); בכשל — רשימה ריקה (השרת מאמת שוב בעת ההזמנה) */
+function fetchBusy(date: string): Promise<BusyInterval[]> {
+  return fetch(`/api/appointments/day?date=${date}`)
     .then((res) => res.json())
     .then((data) => (Array.isArray(data) ? (data as BusyInterval[]) : []))
     .catch(() => []);
@@ -117,6 +120,23 @@ export default function BookingPage() {
   const [date, setDate] = useState(todayIsoDate());
   const [time, setTime] = useState({ value: INITIAL_START_TIME, chosen: false });
   const startTime = time.value;
+  const [durationMinutes, setDurationMinutes] = useState(DEFAULT_WEB_DURATION_MINUTES);
+  // איזה משני שדות הטווח השעון עורך כרגע
+  const [activeField, setActiveField] = useState<"start" | "end">("start");
+  // מחיר מחירון לשעה לכל קליניקה; עד הטעינה (או בכשל) לא מוצג מחיר
+  const [hourlyAgorot, setHourlyAgorot] = useState<Partial<Record<RoomKey, number>>>({});
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/appointments/prices", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.hourlyAgorot) setHourlyAgorot(data.hourlyAgorot);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   // בחירת קליניקה אוטומטית: sig = התאריך והשעות שעבורם אומתה הבחירה; שינוי בהם מבטל את תוקפה
   const [autoPick, setAutoPick] = useState<{ roomKey: RoomKey; sig: string; stale?: boolean } | null>(null);
   const [autoSearching, setAutoSearching] = useState(false);
@@ -125,6 +145,11 @@ export default function BookingPage() {
 
   function setStartTime(value: string) {
     setTime({ value, chosen: true });
+  }
+  function setDuration(minutes: number) {
+    setDurationMinutes(minutes);
+    setError(null);
+    window.sessionStorage.setItem(DURATION_KEY, String(minutes));
   }
   // בחירה ידנית של קליניקה גוברת על הבחירה האוטומטית ומנקה את מצבה
   function setRoomKey(key: RoomKey) {
@@ -136,10 +161,10 @@ export default function BookingPage() {
   // ערכים גולמיים של הזנה ידנית; null = מציגים את הבחירה הנוכחית (מהלוח / מהרשת)
   const [dateDraft, setDateDraft] = useState<string | null>(null);
 
-  const [busy, setBusy] = useState<BusyInterval[]>([]);
-  // לאיזה תאריך וחדר שייכת התפוסה שנטענה; עד אז אין לדעת אם נשארה שעה
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [otherRooms, setOtherRooms] = useState<{ key: string; rooms: { key: RoomKey; busy: BusyInterval[] }[] } | null>(null);
+  // תפוסת כל הקליניקות, יחד עם התאריך שאליו היא שייכת; עד שנטענה אין לדעת אם נשאר מקום
+  const [dayBusy, setDayBusy] = useState<{ date: string; list: BusyInterval[] } | null>(null);
+  // עולה אחרי שהשרת דחה הזמנה, כדי לטעון תפוסה מעודכנת
+  const [busyVersion, setBusyVersion] = useState(0);
   const [loadingBusy, setLoadingBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,11 +174,13 @@ export default function BookingPage() {
 
   // restore the last date/room/time the user had selected, instead of always resetting to today
   useEffect(() => {
+    const storedDuration = Number(window.sessionStorage.getItem(DURATION_KEY));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from storage after mount
+    if (isWebDuration(storedDuration)) setDurationMinutes(storedDuration);
     const raw = window.localStorage.getItem(LAST_SELECTION_KEY);
     if (!raw) return;
     try {
       const stored = JSON.parse(raw) as Partial<StoredSelection>;
-      /* eslint-disable react-hooks/set-state-in-effect -- one-time restore from localStorage after mount; reading storage during render would break SSR hydration */
       if (stored.date && stored.date >= todayIsoDate()) setDate(stored.date);
       if (stored.roomKey && ROOM_KEYS.includes(stored.roomKey))
         setRoomKeyState(stored.roomKey);
@@ -167,7 +194,6 @@ export default function BookingPage() {
       )
         setTime({ value: stored.startTime, chosen: true });
       if (stored.notes) setNotes(stored.notes);
-      /* eslint-enable react-hooks/set-state-in-effect */
     } catch {
       // ignore corrupt storage
     }
@@ -190,16 +216,17 @@ export default function BookingPage() {
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading flag for a client-side fetch triggered by date/room changes
     setLoadingBusy(true);
-    setError(null);
-    fetchBusy(date, roomKey).then((data) => {
+    fetchBusy(date).then((data) => {
       if (cancelled) return;
-      setBusy(data);
-      setBusyKey(`${date}|${roomKey}`);
+      setDayBusy({ date, list: data });
       setLoadingBusy(false);
     });
     return () => {
       cancelled = true;
     };
+  }, [date, roomKey, holdVersion, busyVersion]);
+  useEffect(() => {
+    setError(null);
   }, [date, roomKey, holdVersion]);
 
   // שעות הפעילות ליום הנבחר — אותו מקור נתונים שבו משתמש השרת לאימות
@@ -217,24 +244,12 @@ export default function BookingPage() {
     setTime((current) => (current.chosen || current.value === value ? current : { value, chosen: false }));
   }, [date, dayHours, track]);
   const dayContext = { date, day: dayHours, track: track ?? undefined, now: new Date() };
+  // השעון מציג שעות התחלה שאפשר להזמין לשעה לפחות; המשכים הארוכים נבדקים בבורר המשך
   const unavailableReason = (startMinutes: number) => startTimeReason(dayContext, startMinutes);
-  const selectedKey = `${date}|${roomKey}`;
-  const roomBusy = busyKey === selectedKey ? busy : null;
-  // תפוסת שאר החדרים נטענת רק כשבחדר הנבחר לא נשארה שעה בגלל תפוסה: כדי לדעת אם להפנות לחדר אחר או לתאריך אחר
-  const needOtherRooms =
-    roomBusy !== null && !hasBookableStart(dayContext, roomBusy) && hasBookableStart(dayContext, []);
-  useEffect(() => {
-    if (!needOtherRooms) return;
-    let cancelled = false;
-    Promise.all(
-      ROOM_KEYS.filter((key) => key !== roomKey).map(async (key) => ({ key, busy: await fetchBusy(date, key) })),
-    ).then((rooms) => {
-      if (!cancelled) setOtherRooms({ key: `${date}|${roomKey}`, rooms });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [needOtherRooms, date, roomKey]);
+  const slotContext = { ...dayContext, durationMinutes };
+  const startMinutes = parseTimeOption(startTime);
+  const loadedBusy = dayBusy?.date === date ? dayBusy.list : null;
+  const roomBusy = loadedBusy && roomBusyOf(loadedBusy, roomKey);
   // סטטוס הקליניקות נטען מחדש בכל החלפת קליניקה או תאריך, ואחרי שהשרת דחה הזמנה כי הקליניקה אינה זמינה
   const [inactiveRooms, setInactiveRooms] = useState<RoomKey[]>([]);
   const [roomStatusVersion, setRoomStatusVersion] = useState(0);
@@ -248,22 +263,40 @@ export default function BookingPage() {
     };
   }, [date, roomKey, roomStatusVersion]);
   const roomInactive = inactiveRooms.includes(roomKey);
+  const roomsBusy = loadedBusy && ROOM_KEYS.map((key) => ({ key, busy: roomBusyOf(loadedBusy, key) }));
 
-  const selectedReason = timeBlockReason({
-    ...dayContext,
-    startMinutes: parseTimeOption(startTime),
+  const blockReason = timeBlockReason({
+    ...slotContext,
+    startMinutes,
     roomBusy,
-    otherRoomsBusy: otherRooms?.key === selectedKey ? activeRoomsBusy(otherRooms.rooms, inactiveRooms) : null,
+    otherRoomsBusy: roomsBusy && activeRoomsBusy(roomsBusy.filter((r) => r.key !== roomKey), inactiveRooms),
   });
+  // משך שאפשר לבחור: בשעות הפעילות והמסלול, ויש קליניקה פעילה אחת לפחות פנויה לכל אורכו
+  const durations = availableDurations(dayContext, startMinutes, roomsBusy && activeRoomsBusy(roomsBusy, inactiveRooms));
+  // בשעה הזו יש מקום לשעה אבל לא למשך שנבחר: מפנים לקיצור המשך
+  const selectedReason =
+    durationMinutes > DEFAULT_WEB_DURATION_MINUTES && !durations.includes(durationMinutes) && durations.includes(DEFAULT_WEB_DURATION_MINUTES)
+      ? renderMessage("DURATION_UNAVAILABLE")
+      : blockReason;
+  const takenRooms = new Set(
+    (roomsBusy ?? []).filter((r) => overlapsBusy(date, startMinutes, r.busy, durationMinutes)).map((r) => r.key),
+  );
+  const listPrice = hourlyAgorot[roomKey] === undefined ? null : (hourlyAgorot[roomKey] * durationMinutes) / 60;
   const dayWindows = dayHours?.windows ?? [];
   // רק המועדים הפנויים עבור המשתמש (לפי המסלול שלו) — בלי לחשוף את החלוקה הפנימית
   const availableWindows = dayWindows.filter((w) =>
     activityMatches(w.activity, track ?? undefined),
   );
 
-  // ההזמנה באתר היא לשעה אחת, ולכן שעת הסיום נגזרת משעת ההתחלה (תצוגה בלבד, ללא שדה עריכה)
-  const endTime = formatMinutes(parseTimeOption(startTime) + durationMinutes);
-  const endTimeLabel = endTime;
+  // שעת הסיום נגזרת משעת ההתחלה ומהמשך. חצות מוצגת 24:00 (ובשעון היא 00)
+  const endTime = formatMinutes(((startMinutes + durationMinutes - 1) % (24 * 60)) + 1);
+  const endClockValue = formatMinutes((startMinutes + durationMinutes) % (24 * 60));
+  const durationToEnd = (clockMinutes: number) => (clockMinutes || 24 * 60) - startMinutes;
+  // שעת התחלה חדשה מתחילה תמיד משעה אחת
+  function pickStart(value: string) {
+    if (value !== startTime) setDuration(DEFAULT_WEB_DURATION_MINUTES);
+    setStartTime(value);
+  }
   const rangeError: string | null = isValidStart(startTime) ? null : renderMessage("SELECT_VALID_START");
   const autoSig = `${date}|${startTime}|${endTime}`;
   // בחירה אוטומטית שהתאריך/השעות שלה השתנו מאז: אינה מאומתת עוד, וההזמנה נחסמת עד לחיפוש מחדש
@@ -274,8 +307,8 @@ export default function BookingPage() {
   }
   const autoHintId = "auto-clinic-hint";
   const conflict = useMemo(
-    () => overlapsBusy(date, parseTimeOption(startTime), busy),
-    [busy, date, startTime],
+    () => overlapsBusy(date, parseTimeOption(startTime), dayBusy?.date === date ? roomBusyOf(dayBusy.list, roomKey) : [], durationMinutes),
+    [dayBusy, date, roomKey, startTime, durationMinutes],
   );
 
   const dateDraftInvalid =
@@ -291,7 +324,8 @@ export default function BookingPage() {
     ownHold.room === roomKey &&
     !dateDraftInvalid &&
     rangeError === null &&
-    combineDateAndTime(date, startTime).getTime() === Date.parse(ownHold.startTime)
+    combineDateAndTime(date, startTime).getTime() === Date.parse(ownHold.startTime) &&
+    Date.parse(ownHold.endTime) - Date.parse(ownHold.startTime) === durationMinutes * 60000
       ? ownHold
       : null;
   // כל הודעות מניעת ההזמנה מוצגות במקום אחד: הסרגל התחתון (ומקושרות אליו ב-aria-describedby). סדר הקדימויות: bookingBlockReason
@@ -325,7 +359,7 @@ export default function BookingPage() {
     setError(null);
     try {
       const start = combineDateAndTime(date, startTime);
-      const end = combineDateAndTime(date, endTime);
+      const end = new Date(start.getTime() + durationMinutes * 60000);
       const res = await fetch("/api/appointments/auto-clinic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -428,6 +462,7 @@ export default function BookingPage() {
         if (data.code === "ROOM_UNAVAILABLE") setRoomStatusVersion((v) => v + 1);
         setError(data.error ?? renderMessage("GENERIC_ERROR"));
         setSubmitting(false);
+        setBusyVersion((v) => v + 1);
         if (paymentsOn) void reloadHold();
         return;
       }
@@ -588,6 +623,11 @@ export default function BookingPage() {
                       className={`w-2 h-2 rounded-full shrink-0 ${ROOM_ACCENTS[key].dot}`}
                     />
                   </span>
+                  {takenRooms.has(key) && !inactiveRooms.includes(key) && (
+                    <span className="block px-4 pb-2.5 -mt-2 text-xs text-stone-500" data-testid={`room-taken-${key}`}>
+                      תפוסה בשעות שנבחרו
+                    </span>
+                  )}
                   <span
                     className={`absolute inset-x-0 bottom-0 h-0.5 transition-opacity ${
                       active
@@ -645,7 +685,7 @@ export default function BookingPage() {
             <section className="card p-5 sm:p-8">
               <SectionTitle
                 index="03"
-                hint="ההזמנה היא לשעה אחת · התנגשות עם הזמנה קיימת תוצג בסיכום למטה"
+                hint="שעה עד 4 שעות רצופות באותה קליניקה · התנגשות תוצג בסיכום למטה"
                 aside={
                   loadingBusy && (
                     <span role="status" className="flex items-center gap-1.5 text-xs text-stone-400">
@@ -655,7 +695,7 @@ export default function BookingPage() {
                   )
                 }
               >
-                שעת התחלה
+                שעות ההזמנה
               </SectionTitle>
               {(!dayHours || availableWindows.length > 0) && (
                 <div
@@ -688,18 +728,58 @@ export default function BookingPage() {
                   )}
                 </div>
               )}
+              <div className="grid grid-cols-2 gap-3 mb-4" role="group" aria-label="טווח שעות ההזמנה">
+                {(
+                  [
+                    ["start", "שעת התחלה", startTime],
+                    ["end", "שעת סיום", endTime],
+                  ] as const
+                ).map(([field, label, value]) => (
+                  <button
+                    key={field}
+                    type="button"
+                    onClick={() => setActiveField(field)}
+                    aria-pressed={activeField === field}
+                    data-testid={`time-field-${field}`}
+                    className={`rounded-2xl px-3 py-2.5 text-center cursor-pointer transition-colors ${
+                      activeField === field
+                        ? "bg-brand-50 ring-2 ring-brand-600"
+                        : "bg-white ring-1 ring-cream-300 hover:ring-bronze-300"
+                    }`}
+                  >
+                    <span className={`block text-xs font-semibold ${activeField === field ? "text-brand-700" : "text-stone-500"}`}>
+                      {label}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className={`block font-display text-2xl font-bold tabular-nums ${activeField === field ? "text-brand-700" : "text-stone-700"}`}
+                    >
+                      {value}
+                    </span>
+                  </button>
+                ))}
+              </div>
               <ClockTimePicker
                 id="booking-time"
                 inline
-                label="בחירת שעת התחלה"
-                value={startTime}
-                onChange={setStartTime}
-                minMinutes={MIN_START_MINUTES}
-                maxMinutes={MAX_START_MINUTES}
+                label={activeField === "start" ? "בחירת שעת התחלה" : "בחירת שעת סיום"}
+                value={activeField === "start" ? startTime : endClockValue}
+                onChange={activeField === "start" ? pickStart : (v) => setDuration(durationToEnd(parseTimeOption(v)))}
+                onCommit={activeField === "start" ? () => setActiveField("end") : undefined}
+                endOfDay={activeField === "end"}
+                minMinutes={activeField === "start" ? MIN_START_MINUTES : 0}
+                maxMinutes={activeField === "start" ? MAX_START_MINUTES : 23 * 60}
                 stepMinutes={CLOCK_STEP_MINUTES}
                 hoursOnly
-                unavailable={(m) => unavailableReason(m) !== null}
+                unavailable={
+                  activeField === "start"
+                    ? (m) => unavailableReason(m) !== null
+                    : (m) => !durations.includes(durationToEnd(m))
+                }
               />
+              <p className="mt-4 text-center text-sm text-stone-600" data-testid="duration-summary">
+                משך ההזמנה: <span className="font-semibold text-stone-800">{durationText(durationMinutes)}</span>
+              </p>
             </section>
           </div>
         </div>
@@ -721,7 +801,7 @@ export default function BookingPage() {
 
         {success && (
           <Alert tone="success">
-            ההזמנה נקבעה בהצלחה! מעביר אותך להזמנות שלי...
+            ההזמנה ל{durationText(durationMinutes)}, בין {startTime} ל-{endTime}, נקבעה בהצלחה! מעביר אותך להזמנות שלי...
           </Alert>
         )}
 
@@ -739,9 +819,16 @@ export default function BookingPage() {
               </p>
               <p className="font-display text-2xl font-bold tabular-nums">
                 <span dir="ltr">
-                  {startTime} – {endTimeLabel}
+                  {startTime} – {endTime}
                 </span>
               </p>
+              <p className="text-sm text-white/80" data-testid="booking-summary">
+                {durationText(durationMinutes)}
+                {listPrice !== null && <> · מחיר מחירון {shekel(listPrice)}</>}
+              </p>
+              {listPrice !== null && paymentsGate.enabled && (
+                <p className="text-xs text-white/60">הנחות וניצול כרטיסייה מחושבים בשלב התשלום</p>
+              )}
               {resumeHold && (
                 <p className="mt-2 text-sm font-semibold text-bronze-200" data-testid="resume-hold">
                   {renderMessage("HOLD_RESERVED")}

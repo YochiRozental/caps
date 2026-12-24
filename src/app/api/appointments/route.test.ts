@@ -9,7 +9,10 @@ import assert from "node:assert/strict";
 let provider: { name: string } | null = null;
 let session: { user: { id: string; role: string } } | null = { user: { id: "u1", role: "CLIENT" } };
 let created = 0;
-const USER = { id: "u1", role: "CLIENT", email: "a@b.c", status: "APPROVED" };
+const USER = {
+  id: "u1", role: "CLIENT", email: "a@b.c", status: "APPROVED",
+  firstName: "א", lastName: "ב", phone: "0501234567", idNumber: "000000018", gender: "MALE", adultDeclaredAt: new Date(),
+};
 
 class FakeBookingError extends Error {}
 
@@ -42,13 +45,17 @@ after(() => {
   }
 });
 
-async function post() {
+async function post(hours = 1) {
   const { POST } = await import("@/app/api/appointments/route");
   const res = await POST(
     new Request("http://localhost/api/appointments", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ roomKey: "ROOM1", startTime: "2030-01-01T10:00:00Z" }),
+      body: JSON.stringify({
+        roomKey: "ROOM1",
+        startTime: "2030-01-01T10:00:00Z",
+        endTime: new Date(Date.parse("2030-01-01T10:00:00Z") + hours * 3600_000).toISOString(),
+      }),
     })
   );
   return { status: res.status, body: (await res.json()) as { code?: string } };
@@ -97,4 +104,15 @@ test("בלי ספק מוגדר כלל (none/ריק): ההזמנה הרגילה �
   provider = null;
   const r = await post();
   assert.notEqual(r.status, 503);
+});
+
+test("משך ההזמנה: 1 עד 4 שעות שלמות מתקבלות, וכל משך אחר נדחה ואינו יוצר הזמנה", async () => {
+  for (const hours of [1, 2, 3, 4]) assert.equal((await post(hours)).status, 201, String(hours));
+  assert.equal(created, 4);
+  for (const hours of [0.5, 1.5, 5]) {
+    const r = await post(hours);
+    assert.equal(r.status, 400, String(hours));
+    assert.equal(r.body.code, "DURATION_WHOLE_HOURS");
+  }
+  assert.equal(created, 4);
 });

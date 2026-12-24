@@ -7,7 +7,7 @@ import { createAppointment, BookingError } from "@/lib/booking";
 import type { RoomKey } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { bookingBlockBody } from "@/lib/profile";
-import { WEB_BOOKING_DURATION_MINUTES } from "@/lib/slots";
+import { isWebDuration } from "@/lib/slots";
 import { bookingErrorBody, messageBody } from "@/lib/booking-messages";
 
 export async function GET() {
@@ -62,8 +62,8 @@ export async function POST(request: Request) {
 
   const durationMinutes =
     (new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000;
-  if (durationMinutes !== WEB_BOOKING_DURATION_MINUTES) {
-    return NextResponse.json(messageBody("DURATION_ONE_HOUR"), { status: 400 });
+  if (!isWebDuration(durationMinutes)) {
+    return NextResponse.json(messageBody("DURATION_WHOLE_HOURS"), { status: 400 });
   }
 
   try {

@@ -12,7 +12,8 @@ export async function GET(request: Request) {
   const date = searchParams.get("date");
   const roomKey = searchParams.get("roomKey") as RoomKey | null;
 
-  if (!date || !roomKey || !CONFLICTING_ROOM_KEYS[roomKey]) {
+  // בלי roomKey: תפוסת כל הקליניקות באותו יום (מסך ההזמנה בודק כך משכים בכל החדרים בבקשה אחת)
+  if (!date || (roomKey !== null && !CONFLICTING_ROOM_KEYS[roomKey])) {
     return NextResponse.json(messageBody("BAD_REQUEST"), { status: 400 });
   }
 
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
     where: {
       ...blockingAppointmentWhere(now),
       NOT: userId ? ownHoldWhere(userId, now) : undefined,
-      room: { key: { in: CONFLICTING_ROOM_KEYS[roomKey] } },
+      room: roomKey ? { key: { in: CONFLICTING_ROOM_KEYS[roomKey] } } : undefined,
       startTime: { lte: dayEnd },
       endTime: { gte: dayStart },
     },

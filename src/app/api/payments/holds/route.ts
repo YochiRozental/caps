@@ -4,7 +4,7 @@ import { holdRoom } from "@/lib/payments/booking-payment";
 import { errorResponse, getFlowProvider, notFound, requireBookingUser } from "@/lib/payments/flow";
 import { findOwnHold } from "@/lib/booking";
 import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
-import { WEB_BOOKING_DURATION_MINUTES } from "@/lib/slots";
+import { isWebDuration } from "@/lib/slots";
 import { messageBody } from "@/lib/booking-messages";
 
 /** השמירה הזמנית הפעילה של המשתמש, אם יש, להצגה במסך ההזמנה. קריאה בלבד */
@@ -48,8 +48,8 @@ export async function POST(request: Request) {
   if (!roomKey || !CONFLICTING_ROOM_KEYS[roomKey] || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
     return NextResponse.json(messageBody("MISSING_DETAILS"), { status: 400 });
   }
-  if ((end.getTime() - start.getTime()) / 60000 !== WEB_BOOKING_DURATION_MINUTES) {
-    return NextResponse.json(messageBody("DURATION_ONE_HOUR"), { status: 400 });
+  if (!isWebDuration((end.getTime() - start.getTime()) / 60000)) {
+    return NextResponse.json(messageBody("DURATION_WHOLE_HOURS"), { status: 400 });
   }
 
   try {

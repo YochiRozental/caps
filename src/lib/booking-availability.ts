@@ -12,7 +12,9 @@ import {
   type BookingTrack,
   type ResolvedDay,
 } from "@/lib/opening-hours";
-import { combineDateAndTime, WEB_BOOKING_DURATION_MINUTES } from "@/lib/slots";
+import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
+import { combineDateAndTime, DEFAULT_WEB_DURATION_MINUTES, WEB_DURATION_OPTIONS } from "@/lib/slots";
+import type { RoomKey } from "@/generated/prisma/client";
 
 export type BusyRange = { startTime: string; endTime: string };
 
@@ -22,22 +24,32 @@ type DayContext = {
   day: ResolvedDay | null;
   track?: BookingTrack;
   now: Date;
+  /** משך ההזמנה שנבחר; בלעדיו — שעה */
+  durationMinutes?: number;
 };
+
+const durationOf = (context: { durationMinutes?: number }) => context.durationMinutes ?? DEFAULT_WEB_DURATION_MINUTES;
 
 const startOf = (date: string, startMinutes: number) => combineDateAndTime(date, formatMinutes(startMinutes));
 
-export function overlapsBusy(date: string, startMinutes: number, busy: BusyRange[]): boolean {
+export function overlapsBusy(
+  date: string,
+  startMinutes: number,
+  busy: BusyRange[],
+  durationMinutes: number = DEFAULT_WEB_DURATION_MINUTES,
+): boolean {
   const start = startOf(date, startMinutes);
-  const end = new Date(start.getTime() + WEB_BOOKING_DURATION_MINUTES * 60000);
+  const end = new Date(start.getTime() + durationMinutes * 60000);
   return busy.some((b) => start < new Date(b.endTime) && end > new Date(b.startTime));
 }
 
 /** מדוע שעת התחלה אינה זמינה בתאריך הנבחר (בלי תפוסה), או null */
-export function startTimeReason({ date, day, track, now }: DayContext, startMinutes: number): string | null {
+export function startTimeReason(context: DayContext, startMinutes: number): string | null {
+  const { date, day, track, now } = context;
   if (!day) return renderMessage("HOURS_LOADING");
   // כמו בשרת (validateTimeRange): שעה שתחילתה כבר חלפה
   if (startOf(date, startMinutes).getTime() < now.getTime()) return renderMessage("PAST_TIME");
-  if (!explainUnavailable(day, startMinutes, startMinutes + WEB_BOOKING_DURATION_MINUTES, track)) return null;
+  if (!explainUnavailable(day, startMinutes, startMinutes + durationOf(context), track)) return null;
   // ההסבר הפנימי (כולל המסלול) אינו מוצג: מציגים רק את ההודעה המרכזית המתאימה
   return dayClosedReason(date, day) ?? renderMessage(day.windows.length === 0 ? "NO_ACTIVITY_DAY" : "OUTSIDE_HOURS");
 }
@@ -52,8 +64,9 @@ function dayClosedReason(date: string, day: ResolvedDay): string | null {
 /** האם יש בחדר לפחות שעה עגולה אחת בתאריך שאפשר להזמין בפועל: לא עברה, בתוך שעות המסלול ולא תפוסה */
 export function hasBookableStart(context: DayContext, busy: BusyRange[]): boolean {
   if (!context.day?.windows.some((w) => activityMatches(w.activity, context.track))) return false;
-  for (let minutes = 0; minutes + WEB_BOOKING_DURATION_MINUTES <= 24 * 60; minutes += 60) {
-    if (startTimeReason(context, minutes) === null && !overlapsBusy(context.date, minutes, busy)) return true;
+  const duration = durationOf(context);
+  for (let minutes = 0; minutes + duration <= 24 * 60; minutes += 60) {
+    if (startTimeReason(context, minutes) === null && !overlapsBusy(context.date, minutes, busy, duration)) return true;
   }
   return false;
 }
@@ -72,12 +85,30 @@ function nextFullHour(now: Date): number {
  */
 export function defaultStartMinutes(context: DayContext): number {
   const preferred = nextFullHour(context.now);
+  const duration = durationOf(context);
   let nearest: number | null = null;
-  for (let minutes = 0; minutes + WEB_BOOKING_DURATION_MINUTES <= 24 * 60; minutes += 60) {
+  for (let minutes = 0; minutes + duration <= 24 * 60; minutes += 60) {
     if (startTimeReason(context, minutes) !== null) continue;
     if (nearest === null || Math.abs(minutes - preferred) <= Math.abs(nearest - preferred)) nearest = minutes;
   }
-  return nearest ?? Math.min(preferred, 24 * 60 - WEB_BOOKING_DURATION_MINUTES);
+  return nearest ?? Math.min(preferred, 24 * 60 - duration);
+}
+
+/** ההזמנות שחוסמות קליניקה מתוך תפוסת היום כולו (כולל החדר המשולב, לפי CONFLICTING_ROOM_KEYS) */
+export function roomBusyOf<T extends BusyRange & { room: { key: RoomKey } }>(dayBusy: T[], roomKey: RoomKey): T[] {
+  return dayBusy.filter((b) => CONFLICTING_ROOM_KEYS[roomKey].includes(b.room.key));
+}
+
+/**
+ * המשכים שאפשר להזמין משעת ההתחלה שנבחרה: בתוך שעות הפעילות והמסלול, ויש לפחות קליניקה פעילה אחת פנויה לכל אורכם.
+ * roomsBusy = תפוסת כל אחת מהקליניקות הפעילות; null כל עוד היא נטענת (אז נבדקות רק שעות הפעילות).
+ */
+export function availableDurations(context: DayContext, startMinutes: number, roomsBusy: BusyRange[][] | null): number[] {
+  return WEB_DURATION_OPTIONS.map((o) => o.minutes).filter(
+    (durationMinutes) =>
+      startTimeReason({ ...context, durationMinutes }, startMinutes) === null &&
+      (roomsBusy === null || roomsBusy.some((busy) => !overlapsBusy(context.date, startMinutes, busy, durationMinutes))),
+  );
 }
 
 /** תפוסת הקליניקות החלופיות שאפשר להמליץ עליהן: קליניקה מושבתת אינה חלופה */
@@ -105,10 +136,15 @@ export function timeBlockReason(
   // לפני שהתפוסה נטענה אין לדעת אם נשארה שעה: לא ממליצים על שעה אחרת
   if (!roomBusy) return selected === null ? null : renderMessage("HOURS_LOADING");
   if (hasBookableStart(context, roomBusy)) return selected;
+  // אין שעה למשך הזה: אם לשעה בודדת עוד יש מקום, ההמלצה היא משך קצר יותר ולא תאריך אחר
+  const oneHour = { ...context, durationMinutes: DEFAULT_WEB_DURATION_MINUTES };
+  const longer = durationOf(context) > DEFAULT_WEB_DURATION_MINUTES;
+  const nothing = (rooms: BusyRange[][]) =>
+    renderMessage(longer && rooms.some((busy) => hasBookableStart(oneHour, busy)) ? "DURATION_UNAVAILABLE" : "NO_ACTIVITY_DAY");
   // אין שעה אפילו בלי תפוסה (הכול עבר או מחוץ לפעילות): אין צורך לבדוק חדרים אחרים
-  if (!hasBookableStart(context, [])) return renderMessage("NO_ACTIVITY_DAY");
+  if (!hasBookableStart(context, [])) return nothing([[]]);
   if (!otherRoomsBusy) return renderMessage("HOURS_LOADING");
-  if (!otherRoomsBusy.some((busy) => hasBookableStart(context, busy))) return renderMessage("NO_ACTIVITY_DAY");
+  if (!otherRoomsBusy.some((busy) => hasBookableStart(context, busy))) return nothing([roomBusy, ...otherRoomsBusy]);
   // יש שעות רק בקליניקה אחרת: בחירת שעה אחרת בחדר הזה לא תועיל. תפוסה של השעה שנבחרה מוצגת כ-ROOM_TAKEN
   return selected === null ? null : renderMessage("ROOM_UNAVAILABLE");
 }
