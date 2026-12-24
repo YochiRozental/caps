@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeRoomsBusy, bookingBlockReason, hasBookableStart, timeBlockReason, type BusyRange } from "@/lib/booking-availability";
+import { activeRoomsBusy, bookingBlockReason, defaultStartMinutes, hasBookableStart, timeBlockReason, type BusyRange } from "@/lib/booking-availability";
 import { renderMessage } from "@/lib/booking-messages";
 import type { ResolvedDay } from "@/lib/opening-hours";
 import { combineDateAndTime } from "@/lib/slots";
@@ -168,4 +168,52 @@ test("חלופות: רק קליניקה פעילה נחשבת; כשהפנויו�
   assert.equal(reason({ roomBusy: FULL, otherRoomsBusy: activeRoomsBusy(rooms, []) }), OTHER_ROOM);
   assert.equal(pick(["ROOM2"]), OTHER_DATE);
   assert.equal(pick(["ROOM2", "ROOM3"]), OTHER_DATE);
+});
+
+// ברירת המחדל של שעת ההתחלה. הרגעים נתונים בהיסט מפורש של ישראל (חורף +02:00, קיץ +03:00),
+// והתאריך הנבחר עתידי ולכן אף שעה בו אינה "עברה" — נבדק העיגול עצמו
+const preferredAt = (instant: string, day: ResolvedDay | null = open(0, 24), date = DATE) =>
+  defaultStartMinutes({ date, day, track: "BOYS", now: new Date(instant) }) / 60;
+
+test("ברירת מחדל: השעה הנוכחית בשעון ישראל, בעיגול כלפי מעלה", () => {
+  assert.equal(preferredAt("2029-12-20T09:43:00+02:00"), 10);
+  assert.equal(preferredAt("2029-12-20T14:05:00+02:00"), 15);
+  assert.equal(preferredAt("2029-12-20T16:00:00+02:00"), 16);
+  assert.equal(preferredAt("2029-12-20T16:00:01+02:00"), 17);
+});
+
+test("ברירת מחדל: שעון קיץ וחורף, כולל יום המעבר", () => {
+  assert.equal(preferredAt("2029-07-10T06:43:00Z"), 10); // 09:43 בקיץ
+  assert.equal(preferredAt("2029-12-10T07:43:00Z"), 10); // 09:43 בחורף
+  assert.equal(preferredAt("2029-03-23T01:30:00+02:00"), 2); // שעון קיץ מתחיל ב-02:00 (קופץ ל-03:00)
+  assert.equal(preferredAt("2029-03-23T03:30:00+03:00"), 4);
+});
+
+test("ברירת מחדל מחוץ לשעות הפעילות: השעה האפשרית הקרובה ביותר", () => {
+  assert.equal(preferredAt("2029-12-20T05:20:00+02:00", DAY), 9); // לפני הפתיחה
+  assert.equal(preferredAt("2029-12-20T18:20:00+02:00", DAY), 13); // אחרי הסגירה, בתאריך עתידי
+  const split: ResolvedDay = {
+    ...DAY,
+    windows: [
+      { startMinutes: 8 * 60, endMinutes: 10 * 60, activity: "BOYS" },
+      { startMinutes: 15 * 60, endMinutes: 18 * 60, activity: "BOYS" },
+    ],
+  };
+  assert.equal(preferredAt("2029-12-20T10:30:00+02:00", split), 9);
+  assert.equal(preferredAt("2029-12-20T11:30:00+02:00", split), 15); // 12:00 — מרחק שווה מ-09:00 ומ-15:00: המאוחרת
+  assert.equal(preferredAt("2029-12-20T13:30:00+02:00", split), 15);
+});
+
+test("ברירת מחדל להיום: שעות שעברו אינן מוצעות", () => {
+  // 11:30: נשארו 12:00 ו-13:00 בלבד; 09:00–11:00 עברו
+  const minutes = defaultStartMinutes({ date: DATE, day: DAY, track: "BOYS", now: at("11:30") });
+  assert.ok(minutes === 12 * 60 || minutes === 13 * 60, String(minutes));
+});
+
+test("ברירת מחדל בלי אף שעה אפשרית (שעות בטעינה, יום סגור, אורח): נשארת השעה המעוגלת, עד 23:00", () => {
+  const closed: ResolvedDay = { source: "exception", closed: true, note: null, windows: [] };
+  for (const day of [null, closed, { ...DAY, windows: [] }]) {
+    assert.equal(preferredAt("2029-12-20T09:43:00+02:00", day), 10);
+    assert.equal(preferredAt("2029-12-20T23:10:00+02:00", day), 23);
+  }
 });

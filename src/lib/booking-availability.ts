@@ -8,6 +8,7 @@ import {
   explainUnavailable,
   formatMinutes,
   isClosedDate,
+  jerusalemParts,
   type BookingTrack,
   type ResolvedDay,
 } from "@/lib/opening-hours";
@@ -55,6 +56,28 @@ export function hasBookableStart(context: DayContext, busy: BusyRange[]): boolea
     if (startTimeReason(context, minutes) === null && !overlapsBusy(context.date, minutes, busy)) return true;
   }
   return false;
+}
+
+/** הרגע הנתון בשעון ישראל, מעוגל כלפי מעלה לשעה שלמה (בדקות מחצות; אחרי 23:00 התוצאה היא 24:00) */
+function nextFullHour(now: Date): number {
+  // הפרש אזור הזמן הוא בדקות שלמות, ולכן שארית הדקה זהה בכל אזור זמן
+  const partialMinute = now.getTime() % 60000 > 0 ? 1 : 0;
+  return Math.ceil((jerusalemParts(now).minutes + partialMinute) / 60) * 60;
+}
+
+/**
+ * שעת ההתחלה שמוצגת כל עוד המשתמש לא בחר בעצמו: השעה הנוכחית בעיגול כלפי מעלה, ואם היא אינה אפשרית בתאריך —
+ * השעה האפשרית הקרובה אליה ביותר (בשוויון — המאוחרת). כשאין אף שעה אפשרית, או ששעות הפעילות טרם נטענו,
+ * נשארת השעה המעוגלת, וההודעות הקיימות מסבירות מדוע אינה זמינה. תפוסת החדר אינה משפיעה.
+ */
+export function defaultStartMinutes(context: DayContext): number {
+  const preferred = nextFullHour(context.now);
+  let nearest: number | null = null;
+  for (let minutes = 0; minutes + WEB_BOOKING_DURATION_MINUTES <= 24 * 60; minutes += 60) {
+    if (startTimeReason(context, minutes) !== null) continue;
+    if (nearest === null || Math.abs(minutes - preferred) <= Math.abs(nearest - preferred)) nearest = minutes;
+  }
+  return nearest ?? Math.min(preferred, 24 * 60 - WEB_BOOKING_DURATION_MINUTES);
 }
 
 /** תפוסת הקליניקות החלופיות שאפשר להמליץ עליהן: קליניקה מושבתת אינה חלופה */
