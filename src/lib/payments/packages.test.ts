@@ -1527,6 +1527,33 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     }
   });
 
+  test("התחלה מחדש אינה ננעלת הדדית מול הפעלת התשלום (נעילת התשלום ואז שורת הלקוח)", async () => {
+    await wipe();
+    const c = controllable(newProvider());
+    const a = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: nextKey(), provider: c.p });
+    c.status.set(a.providerPaymentId!, "PENDING");
+    let restarting: Promise<unknown> | undefined;
+    // כמו ההפעלה מה-Webhook: נועלת את התשלום, ואז יצירת הכרטיסייה נועלת (FOR KEY SHARE) את שורת הלקוח
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${a.paymentId} FOR UPDATE`;
+        restarting = pkgs.restartPackagePurchase({ userId: userA, paymentId: a.paymentId, provider: c.p }).catch((e) => e);
+        // ממתינים עד שההתחלה מחדש נחסמת על שורת התשלום
+        for (let i = 0; ; i++) {
+          const [{ n }] = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          if (n > 0) break;
+          assert.ok(i < 200, "ההתחלה מחדש לא הגיעה לנעילה");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userA} FOR KEY SHARE`;
+      },
+      { timeout: 20_000 },
+    );
+    const r = await restarting;
+    assert.ok(!(r instanceof Error), String(r));
+    assert.equal((await payOf(a.paymentId)).status, "CANCELLED");
+  });
+
   test("תשלום בלי Webhook, גם בקישור שהוחלף וגם בקישור בן 10 ימים: ההתאוששות מפעילה פעם אחת; מעבר ל-90 יום לא נסרק", async () => {
     const recovery = await import("@/lib/payments/recovery");
     const c = controllable(provider);

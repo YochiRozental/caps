@@ -581,8 +581,8 @@ export async function restartPackagePurchase(params: {
   const verified = await finalizePackagePayment({ paymentId, provider, now });
   if (verified.outcome !== "PENDING") return { restarted: verified.outcome === "PAYMENT_FAILED", outcome: verified.outcome };
 
+  // בלי נעילת שורת הלקוח: ההפעלה (Webhook) נועלת את התשלום ורק אז את הלקוח (יצירת הכרטיסייה), וסדר הפוך כאן יוצר deadlock
   const replaced = await prisma.$transaction(async (tx) => {
-    await lockUserRow(tx, userId);
     await lockPaymentRow(tx, paymentId);
     const { count } = await tx.payment.updateMany({
       where: { id: paymentId, status: "PENDING" },

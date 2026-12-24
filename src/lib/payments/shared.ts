@@ -56,6 +56,7 @@ export async function audit(paymentId: string, action: string, outcome: "ok" | "
 /*
  * סדר נעילות עקבי בכל טרנזקציה (מונע deadlock):
  *   1) advisory lock של אזור החדר (lockRoomZone ב-booking.ts)   2) שורת ההזמנה   3) שורת התשלום   4) יתרות הלקוח
+ * שורת הלקוח (lockUserRow) לעולם אינה ננעלת לפני שורת תשלום קיימת: יצירת רשומה עם userId נועלת אותה ממילא.
  * טרנזקציה לוקחת רק תת-קבוצה של הרשימה, תמיד באותו סדר יחסי.
  */
 
