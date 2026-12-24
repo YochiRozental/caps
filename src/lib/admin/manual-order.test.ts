@@ -312,6 +312,80 @@ describe("יצירה ידנית עבור לקוח: מול PostgreSQL מקומי"
     assert.equal((await payments())[0].amountAgorot, list - Math.round(list / 10));
   });
 
+  // ───────────── כרטיסייה מותאמת אישית ─────────────
+
+  const custom = (hours: unknown, priceAgorot: unknown, method: string, over: Record<string, unknown> = {}) =>
+    create({ kind: "PACKAGE", custom: true, hours, priceAgorot, method, expectedAgorot: priceAgorot, ...(method === "CASH" || method === "BANK_TRANSFER" ? receipt(method) : {}), ...over });
+  const thePackage = () => prisma.hoursPackage.findFirstOrThrow({});
+
+  for (const method of ["CARD", "CASH", "BANK_TRANSFER", "DEFERRED"]) {
+    test(`מותאמת אישית ב-${method}: כרטיסייה אחת בשעות ובמחיר שנקבעו, גם בבקשה חוזרת`, async () => {
+      const clientKey = key();
+      const first = await custom(7, 33300, method, { clientKey });
+      const again = await custom(7, 33300, method, { clientKey });
+      if (method === "CARD") {
+        const { paymentId } = first as { paymentId: string };
+        assert.equal((again as { paymentId: string }).paymentId, paymentId);
+        await paidAtProvider(paymentId);
+        await finalize(paymentId);
+        await finalize(paymentId);
+      }
+      assert.equal(await prisma.hoursPackage.count(), 1);
+      const pkg = await thePackage();
+      assert.deepEqual([pkg.hours, pkg.minutesRemaining, pkg.pricePaidAgorot], [7, 420, 33300]);
+      assert.equal(await prisma.debt.count(), method === "DEFERRED" ? 1 : 0);
+      assert.equal((await payments()).length, method === "DEFERRED" ? 0 : 1);
+    });
+  }
+
+  test("מותאמת אישית יקרה מהמחירון: ההחזר יחסי למה ששולם, ולא לפי מחיר שעה זול יותר", async () => {
+    await custom(5, 100000, "CASH");
+    const pkg = await thePackage();
+    assert.equal(pkg.regularHourlyAgorotAtPurchase, 20000);
+    await prisma.hoursPackage.update({ where: { id: pkg.id }, data: { minutesRemaining: 60 } });
+    assert.equal((await pkgAdmin.quotePackageRefund({ packageId: pkg.id })).suggestedRefundAgorot, 20000);
+  });
+
+  test("מתנה: בלי תשלום ובלי חוב, פעם אחת, מנוצלת בהזמנה, ומתבטלת בלי החזר", async () => {
+    const clientKey = key();
+    await custom(3, 0, "GIFT", { clientKey });
+    await custom(3, 0, "GIFT", { clientKey });
+    assert.equal(await prisma.hoursPackage.count(), 1);
+    assert.equal(await prisma.payment.count(), 0);
+    assert.equal(await prisma.debt.count(), 0);
+    const h = await hold();
+    await pay.confirmBookingFromBalance({ appointmentId: h.id, userId: ids.a, provider });
+    assert.equal((await thePackage()).minutesRemaining, 120);
+    await cancel(h.id);
+    assert.equal((await thePackage()).minutesRemaining, 180);
+    const history = await (await import("@/lib/payments/views")).getPaymentHistory(ids.a);
+    assert.equal(history.filter((e) => e.kind === "PACKAGE_PURCHASE" && e.amountAgorot === 0 && e.hours === 3).length, 1);
+    const r = await cancelPackage((await thePackage()).id);
+    assert.equal(r.refundAgorot, 0);
+    assert.ok((await thePackage()).cancelledAt);
+    assert.equal(await prisma.refund.count(), 0);
+  });
+
+  test("מותאמת אישית: ערכים לא תקינים, אמצעי לא מתאים, מחיר שונה ומי שאינו מנהל נדחים בשרת", async () => {
+    for (const hours of [0, -1, 1.5, 501, "5", null]) await assert.rejects(custom(hours, 1000, "CASH"), `שעות ${hours}`);
+    for (const price of [-100, 1, 99, 100.5, 10_000_001, "1000", null]) await assert.rejects(custom(5, price, "CASH"), `מחיר ${price}`);
+    await assert.rejects(custom(5, 0, "CASH"), "מתנה אינה תשלום");
+    await assert.rejects(custom(5, 1000, "GIFT"), "אין מתנה בתשלום");
+    await assert.rejects(custom(5, 1000, "CASH", { expectedAgorot: 999 }));
+    await assert.rejects(custom(5, 1000, "CASH", { pricing: { mode: "PERCENT", percent: 10 } }));
+    await assert.rejects(create({ kind: "PACKAGE", hours: 7, method: "CASH", expectedAgorot: 1000, priceAgorot: 1000, ...receipt("CASH") }), "בלי custom רק מהמחירון");
+    for (const method of ["CASH", "GIFT", "CARD"]) await assert.rejects(create({ kind: "PACKAGE", custom: true, hours: 5, priceAgorot: method === "GIFT" ? 0 : 1000, expectedAgorot: method === "GIFT" ? 0 : 1000, method, ...receipt("CASH") }, ids.b));
+    assert.equal(await prisma.hoursPackage.count(), 0);
+    assert.equal(await prisma.payment.count(), 0);
+  });
+
+  test("מותאמת אישית פתוחה באשראי אינה מוגשת ללקוח כאילו היא כרטיסיית המחירון", async () => {
+    await custom(5, 99900, "CARD");
+    const { startPackagePurchase } = await import("@/lib/payments/packages");
+    await assert.rejects(startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider }));
+    assert.equal(await prisma.payment.count(), 1);
+  });
+
   // ───────────── ססיה ─────────────
 
   const shiftBody = () => ({ kind: "SHIFT", roomKey: "ROOM3", windowId: "MORNING", startDate: monday });

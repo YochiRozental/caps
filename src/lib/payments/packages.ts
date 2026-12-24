@@ -6,6 +6,7 @@ import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db"
 import { assertOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import { computeAdminPrice, type AdminPricingInput } from "@/lib/payments/admin-pricing";
 import { writeAudit } from "@/lib/finance/audit";
+import { CUSTOM_PRICING_MODE, customHoursError, customPriceError, refundHourlyAgorot } from "@/lib/payments/custom-package";
 import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/lib/payments/provider";
 import { recordPaymentAnomaly } from "@/lib/payments/anomalies";
 import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
@@ -112,9 +113,10 @@ export async function startPackagePurchase(params: {
   provider: PaymentProvider;
   /**
    * מנהל שפותח רכישה באשראי עבור לקוח (ממשק הניהול בלבד; הנתיב של הלקוח לא מעביר). המחיר הסופי מחושב כאן מהמחירון לפי
-   * תמחור המנהל, ומחליף את הנחת ההתנסות. expectedFinalAgorot = הסכום שהמנהל ראה
+   * תמחור המנהל, ומחליף את הנחת ההתנסות. expectedFinalAgorot = הסכום שהמנהל ראה. customPriceAgorot = כרטיסייה מותאמת
+   * אישית: hours ומחיר שהמנהל קבע, לא מהמחירון (ולא כפופה להיקף הרכישה העצמאית)
    */
-  admin?: { adminId: string; pricing: AdminPricingInput; expectedFinalAgorot: unknown };
+  admin?: { adminId: string; pricing: AdminPricingInput; expectedFinalAgorot: unknown; customPriceAgorot?: number };
 }): Promise<StartedPackagePurchase> {
   const { userId, hours, clientKey, provider, workshop = false, admin } = params;
 
@@ -127,9 +129,16 @@ export async function startPackagePurchase(params: {
   // הצהרת 18+ נדרשת לפני רכישה חדשה (גם ממשתמש ותיק שטרם הצהיר). נאכף בשרת
   if (!user.adultDeclaredAt) throw new PaymentFlowError(msg("ADULT_DECLARATION_REQUIRED"), "FORBIDDEN");
   const pricing = await timeStep("db.pricing", () => getRegularPricing());
-  const option = findHoursPackage(hours, packageOptionsFor(pricing, workshop));
+  const customPrice = admin?.customPriceAgorot;
+  const custom = customPrice !== undefined;
+  if (custom) {
+    const error = customHoursError(hours) ?? customPriceError(customPrice) ?? (customPrice === 0 ? "אין תשלום באשראי על כרטיסיית מתנה" : null);
+    if (error) throw new PaymentFlowError(error, "INVALID");
+    if (workshop && provider.name !== "mock") assertOnlinePackageAllowed(provider, hours, workshop);
+  }
+  const option = custom ? { hours, priceAgorot: customPrice } : findHoursPackage(hours, packageOptionsFor(pricing, workshop));
   if (!option) throw new PaymentFlowError(msg("PACKAGE_UNKNOWN"), "INVALID");
-  assertOnlinePackageAllowed(provider, option.hours, workshop);
+  if (!custom) assertOnlinePackageAllowed(provider, option.hours, workshop);
   if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
 
   const idempotencyKey = `package:${userId}:${clientKey}`;
@@ -153,7 +162,9 @@ export async function startPackagePurchase(params: {
         await lockUserRow(tx, userId);
         const open = await tx.payment.findFirst({ where: { userId, purpose: "PACKAGE", status: "PENDING" }, orderBy: { createdAt: "desc" } });
         if (open) {
-          if (open.packageHours === option.hours && open.packageWorkshop === workshop && (!admin || open.amountAgorot === listOrPriced)) return open;
+          // רכישה מותאמת אישית שמנהל פתח אינה "אותה כרטיסייה" כמו זו שבמחירון, גם כשמספר השעות זהה
+          const samePrice = admin ? open.amountAgorot === listOrPriced : open.adminPricingMode !== CUSTOM_PRICING_MODE;
+          if (open.packageHours === option.hours && open.packageWorkshop === workshop && samePrice) return open;
           throw new PaymentFlowError(msg("PACKAGE_PURCHASE_OPEN"), "PURCHASE_OPEN");
         }
         // ההכרעה על הנחת ההתנסות נעשית תחת אותה נעילה: שתי רכישות מקבילות לא יקבלו שתיהן את ההטבה
@@ -172,7 +183,9 @@ export async function startPackagePurchase(params: {
             discountAgorot,
             ...(priced
               ? { adminPricingMode: priced.mode, adminListPriceAgorot: priced.listAgorot, adminDiscountAgorot: priced.discountAgorot, adminDiscountBp: priced.discountBp, adminPricedById: admin!.adminId }
-              : {}),
+              : custom
+                ? { adminPricingMode: CUSTOM_PRICING_MODE, adminListPriceAgorot: option.priceAgorot, adminPricedById: admin!.adminId }
+                : {}),
             status: "PENDING",
             environment: environmentOf(provider),
             provider: provider.name,
@@ -180,7 +193,7 @@ export async function startPackagePurchase(params: {
           },
         });
         if (discountAgorot > 0) await tx.user.update({ where: { id: userId }, data: { trialDiscountReservedPaymentId: created.id } });
-        if (admin) await writeAudit(tx, { action: "PACKAGE_CARD_OPENED_BY_ADMIN", adminId: admin.adminId, userId, entityType: "Payment", entityId: created.id, paymentId: created.id, outcome: "ok", after: { hours: option.hours, workshop, amountAgorot: created.amountAgorot, listPriceAgorot: option.priceAgorot } });
+        if (admin) await writeAudit(tx, { action: "PACKAGE_CARD_OPENED_BY_ADMIN", adminId: admin.adminId, userId, entityType: "Payment", entityId: created.id, paymentId: created.id, outcome: "ok", after: { hours: option.hours, workshop, amountAgorot: created.amountAgorot, listPriceAgorot: option.priceAgorot, ...(custom ? { custom: true } : {}) } });
         return created;
       })
     );
@@ -425,7 +438,7 @@ export async function finalizePackagePayment(params: {
 
   // snapshot של מחיר השעה הרגילה (לפי סוג החלל) במועד הרכישה, לחישוב החזר עתידי על ניצול חלקי
   const pricingNow = await getRegularPricing();
-  const hourlySnapshot = payment.packageWorkshop ? pricingNow.workshopHourlyAgorot : pricingNow.hourlyAgorot;
+  const hourlySnapshot = refundHourlyAgorot(payment.packageWorkshop ? pricingNow.workshopHourlyAgorot : pricingNow.hourlyAgorot, payment.amountAgorot, hours);
 
   try {
     const pkg = await prisma.$transaction(async (tx) => {

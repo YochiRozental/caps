@@ -28,7 +28,7 @@ const STATE_OPTIONS = [
 
 const FILTER_FIELDS: FilterField[] = [
   { key: "state", label: "מצב", type: "select", options: STATE_OPTIONS },
-  { key: "source", label: "אופן הרכישה", type: "select", options: [{ value: "ONLINE", label: "באתר" }, { value: "MANUAL", label: "ידנית (מזומן / העברה)" }, { value: "DEFERRED", label: "תשלום דחוי" }, { value: "TRANSFER", label: "התקבלה בהעברה" }] },
+  { key: "source", label: "אופן הרכישה", type: "select", options: [{ value: "ONLINE", label: "באתר" }, { value: "MANUAL", label: "ידנית (מזומן / העברה)" }, { value: "DEFERRED", label: "תשלום דחוי" }, { value: "TRANSFER", label: "התקבלה בהעברה" }, { value: "GIFT", label: "שעות במתנה" }] },
   { key: "workshop", label: "חדר סדנאות", type: "boolean" },
   { key: "hours", label: "מספר שעות", type: "number" },
   { key: "purchasedAt", label: "תאריך רכישה", type: "date" },

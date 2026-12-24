@@ -11,6 +11,7 @@ import { CustomerPicker } from "@/components/admin/customer-picker";
 import type { CustomerRef } from "@/components/admin/shared";
 import { CommonMethods, ManualReceiptFields, emptyReceipt, isManualPay, receiptReady, type PayMethod } from "@/components/admin/payment-options";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
+import { customHoursError, customPriceError } from "@/lib/payments/custom-package";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { buildTimeOptions, combineDateAndTime, todayIsoDate, ADMIN_DURATION_OPTIONS } from "@/lib/slots";
 import { fitsOpening, isClosedDate, parseTimeOption } from "@/lib/opening-hours";
@@ -219,6 +220,10 @@ interface Created {
 function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAGE" | "SHIFT"; userId: string; name: string; onDone: (t: string) => void; onChanged?: () => void }) {
   const [hours, setHours] = useState(5);
   const [workshop, setWorkshop] = useState(false);
+  // כרטיסייה מותאמת אישית: הערכים כפי שהוקלדו (מחיר בשקלים)
+  const [custom, setCustom] = useState(false);
+  const [hoursText, setHoursText] = useState("");
+  const [priceText, setPriceText] = useState("");
   const [windows, setWindows] = useState<ShiftWindowDef[] | null>(null);
   const [roomKey, setRoomKey] = useState("ROOM3");
   const [windowId, setWindowId] = useState("");
@@ -236,10 +241,13 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
 
   const weekday = parseIso(startDate) ? weekdayOf(startDate) : null;
   const dayError = kind !== "SHIFT" ? null : weekday === null ? "יש לבחור תאריך התחלה" : weekday === 6 ? "אין משמרות בשבת: יש לבחור יום אחר" : null;
-  const selection = kind === "PACKAGE" ? { kind, userId, hours, workshop } : { kind, userId, roomKey, windowId, startDate };
+  const customHours = /^\d+$/.test(hoursText.trim()) ? Number(hoursText.trim()) : null;
+  const customPrice = /^\d+(\.\d{1,2})?$/.test(priceText.trim()) ? Math.round(Number(priceText.trim()) * 100) : null;
+  const customError = kind !== "PACKAGE" || !custom ? null : (customHoursError(customHours) ?? customPriceError(customPrice));
+  const selection = kind === "PACKAGE" ? (custom ? { kind, userId, workshop, custom: true, hours: customHours, priceAgorot: customPrice } : { kind, userId, hours, workshop }) : { kind, userId, roomKey, windowId, startDate };
   const selectionKey = JSON.stringify(selection);
-  const ready = kind === "PACKAGE" || (!!windowId && !dayError);
-  const current = quoted?.for === selectionKey ? quoted : null;
+  const ready = kind === "PACKAGE" ? !customError : !!windowId && !dayError;
+  const current = ready && quoted?.for === selectionKey ? quoted : null;
   const quote = current?.quote;
 
   useEffect(() => {
@@ -264,10 +272,12 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
     };
   }, [selectionKey, ready]);
 
-  const resolved = resolvePricing(quote?.listAgorot ?? 0, pricing);
+  // במותאמת אישית אין תמחור מנהל נוסף: המחיר שהוזן הוא המחיר
+  const resolved = resolvePricing(quote?.listAgorot ?? 0, custom ? REGULAR_PRICING : pricing);
+  const gift = kind === "PACKAGE" && custom && quote?.listAgorot === 0;
   const final = (kind === "PACKAGE" ? resolved.result?.finalAgorot : undefined) ?? quote?.listAgorot ?? 0;
-  const active: PayMethod | null = method ?? (quote?.cardAvailable ? "card" : null);
-  const blocked = !quote || !active || !!quote.conflicts?.length || (kind === "PACKAGE" && !resolved.valid) || (isManualPay(active) && !receiptReady(active, receipt));
+  const active: PayMethod | null = method === "card" && !quote?.cardAvailable ? null : (method ?? (quote?.cardAvailable ? "card" : null));
+  const blocked = !quote || !!quote.conflicts?.length || (gift ? !quote.manualAvailable : !active || (kind === "PACKAGE" && !resolved.valid) || (isManualPay(active) && !receiptReady(active, receipt)));
 
   async function submit() {
     await run(async () => {
@@ -275,11 +285,11 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
       const res = await api<Created>("/api/admin/orders", {
         body: {
           ...selection,
-          method: active === "card" ? "CARD" : active,
+          method: gift ? "GIFT" : active === "card" ? "CARD" : active,
           clientKey: clientKey.current,
           expectedAgorot: final,
           ...(kind === "PACKAGE" ? { pricing: resolved.result ? resolved.input : { mode: "REGULAR" } } : {}),
-          ...(isManualPay(active) ? { paidOn: receipt.paidOn, reference: receipt.reference, confirmReceived: receipt.confirm } : {}),
+          ...(!gift && isManualPay(active) ? { paidOn: receipt.paidOn, reference: receipt.reference, confirmReceived: receipt.confirm } : {}),
         },
       });
       if (!res.ok) {
@@ -290,7 +300,7 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
       }
       const data = res.data as Created;
       if (data.status === "ACTIVE") {
-        onDone(`${name}: ${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "הססיה הופעלה"}${active === "DEFERRED" ? " (טרם שולם: נרשם חוב)" : ""}`);
+        onDone(`${name}: ${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "הססיה הופעלה"}${gift ? " (שעות במתנה)" : active === "DEFERRED" ? " (טרם שולם: נרשם חוב)" : ""}`);
       } else {
         setCreated(data);
         onChanged?.();
@@ -329,16 +339,40 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
             <label className="field-label" htmlFor="mo-hours">כרטיסייה</label>
-            <select id="mo-hours" className="field" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+            <select
+              id="mo-hours"
+              className="field"
+              value={custom ? "custom" : hours}
+              onChange={(e) => {
+                setCustom(e.target.value === "custom");
+                if (e.target.value !== "custom") setHours(Number(e.target.value));
+              }}
+            >
               <option value={5}>5 שעות</option>
               <option value={10}>10 שעות</option>
               <option value={20}>20 שעות</option>
+              <option value="custom">כרטיסייה מותאמת אישית</option>
             </select>
           </div>
           <label className="flex items-end gap-2 pb-2.5">
             <input type="checkbox" checked={workshop} onChange={(e) => setWorkshop(e.target.checked)} />
             <span>כרטיסיית חדר סדנאות</span>
           </label>
+          {custom && (
+            <>
+              <div>
+                <label className="field-label" htmlFor="mo-custom-hours">מספר שעות</label>
+                <input id="mo-custom-hours" className="field" inputMode="numeric" dir="ltr" value={hoursText} onChange={(e) => setHoursText(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="mo-custom-price">מחיר כולל (₪; 0 = מתנה)</label>
+                <input id="mo-custom-price" className="field" inputMode="decimal" dir="ltr" value={priceText} onChange={(e) => setPriceText(e.target.value)} />
+              </div>
+              <p className="sm:col-span-2 text-stone-600" aria-live="polite" data-testid="custom-per-hour">
+                {customError ? (hoursText || priceText ? <span className="text-red-700">{customError}</span> : "יש להזין מספר שעות ומחיר כולל") : <>מחיר לשעה: <strong>{shekel(Math.round(customPrice! / customHours!))}</strong></>}
+              </p>
+            </>
+          )}
         </div>
       ) : !windows ? (
         <Loading />
@@ -388,16 +422,20 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
             <span className="font-semibold text-stone-700">{kind === "SHIFT" ? "מחיר סופי ל-12 מפגשים" : "מחיר סופי"}</span>
             <span className="font-display text-2xl font-bold text-brand-800" data-testid="order-final-price">{shekel(final)}</span>
           </p>
-          {kind === "PACKAGE" && <AdminPricingPanel listAgorot={quote.listAgorot} state={pricing} onChange={setPricing} disabled={busy} />}
-          <div role="radiogroup" aria-label="אמצעי תשלום" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <CommonMethods active={active} onSelect={setMethod} cardAvailable={quote.cardAvailable} manualAvailable={quote.manualAvailable} />
-          </div>
-          {isManualPay(active) && <ManualReceiptFields method={active} value={receipt} onChange={setReceipt} />}
-          {active === "card" && <p className="text-xs text-stone-500">ייווצר קישור תשלום ב-Grow עם אפשרויות הפריסה הקיימות. ההפעלה רק אחרי אישור התשלום.</p>}
-          {active === "DEFERRED" && <p className="text-xs text-stone-500">ההפעלה מיידית ללא תשלום, עם סימון &quot;טרם שולם&quot; וחוב על שם הלקוח.</p>}
+          {kind === "PACKAGE" && !custom && <AdminPricingPanel listAgorot={quote.listAgorot} state={pricing} onChange={setPricing} disabled={busy} />}
+          {gift ? (
+            <p className="text-xs text-stone-500">{quote.manualAvailable ? "הענקת שעות במתנה: הפעלה מיידית, ללא תשלום וללא חוב." : "הענקת שעות במתנה אינה פעילה בסביבה זו."}</p>
+          ) : (
+            <div role="radiogroup" aria-label="אמצעי תשלום" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <CommonMethods active={active} onSelect={setMethod} cardAvailable={quote.cardAvailable} manualAvailable={quote.manualAvailable} />
+            </div>
+          )}
+          {!gift && isManualPay(active) && <ManualReceiptFields method={active} value={receipt} onChange={setReceipt} />}
+          {!gift && active === "card" && <p className="text-xs text-stone-500">ייווצר קישור תשלום ב-Grow עם אפשרויות הפריסה הקיימות. ההפעלה רק אחרי אישור התשלום.</p>}
+          {!gift && active === "DEFERRED" && <p className="text-xs text-stone-500">ההפעלה מיידית ללא תשלום, עם סימון &quot;טרם שולם&quot; וחוב על שם הלקוח.</p>}
           {error && <Alert tone="error">{error}</Alert>}
           <button type="button" className="btn btn-primary w-full" disabled={busy || blocked} onClick={submit} data-testid="order-submit">
-            {busy ? "שומר..." : active === "card" ? `יצירת קישור תשלום · ${shekel(final)}` : active === "DEFERRED" ? "הפעלה בתשלום דחוי" : "אישור קבלה והפעלה"}
+            {busy ? "שומר..." : gift ? "הענקת שעות במתנה" : active === "card" ? `יצירת קישור תשלום · ${shekel(final)}` : active === "DEFERRED" ? "הפעלה בתשלום דחוי" : "אישור קבלה והפעלה"}
           </button>
         </>
       )}
