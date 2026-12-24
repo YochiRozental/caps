@@ -102,6 +102,9 @@ export async function runPaidBooking(
   const release = async () => {
     if (!state.holdId) return;
     try {
+      // בינתיים נפתח באתר תשלום על ההחזקה: לא משחררים. מנגנון התשלומים והשחזור מטפל בה
+      const paying = await prisma.payment.count({ where: { appointmentId: state.holdId, purpose: "BOOKING", status: { in: ["PENDING", "SUCCEEDED"] } } });
+      if (paying > 0) return;
       // ביטול החזקה אידמפוטנטי; מבטל גם תשלום ממתין. בטוח לקרוא גם אם ההחזקה כבר פגה או שוחררה
       await cancelBooking({ appointmentId: state.holdId, requester: { id: user.id, role: "CLIENT" }, provider });
     } catch {

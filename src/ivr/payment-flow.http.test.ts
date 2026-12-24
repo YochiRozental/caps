@@ -601,6 +601,19 @@ describe(
       assert.equal(await prisma.appointment.count({}), 1);
     });
 
+    test("תשלום שנפתח באתר על החזקה של השיחה: ניתוק לא משחרר אותה", async () => {
+      await seedPackage(ids.u1, 300);
+      const a = new Session(PHONES.u1);
+      await a.toMenu();
+      const held = await prisma.appointment.findFirstOrThrow({ where: { userId: ids.u1 } });
+      await prisma.payment.create({
+        data: { userId: ids.u1, appointmentId: held.id, purpose: "BOOKING", amountAgorot: 7500, status: "PENDING", environment: "SANDBOX", provider: "mock", idempotencyKey: `booking:${held.id}:1` },
+      });
+      await a.hangup();
+      await h.sleep(300);
+      assert.equal((await apptOf(held.id)).status, "PENDING_PAYMENT");
+    });
+
     test("מועד אחר בטלפון: מודיעים ומבקשים אישור; 2 משאיר, 1 מחליף", async () => {
       await seedPackage(ids.u1, 300);
       const held = await webHold(ids.u1);
