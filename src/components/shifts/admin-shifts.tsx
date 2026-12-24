@@ -602,7 +602,7 @@ function ShiftDetailDialog({ id, version, requests, onClose, onChanged, tell, pu
               {shift.occurrences.map((o) => (
                 <li key={o.id} className="py-1 flex justify-between gap-2">
                   <span>
-                    {dateLabel(o.date)} · {jerusalemTime(o.startTime)}–{jerusalemTime(o.endTime)}
+                    {dateLabel(o.date)} · <span dir="ltr">{jerusalemTime(o.startTime)}–{jerusalemTime(o.endTime)}</span>
                   </span>
                   <span>
                     {OCCURRENCE_STATUS_TEXT[o.status] ?? o.status}

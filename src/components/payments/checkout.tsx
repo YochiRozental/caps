@@ -216,7 +216,14 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
     );
   }
 
-  const when = `${new Date(details.startTime).toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "numeric" })} · ${timeText(details.startTime)} – ${timeText(details.endTime)}`;
+  const when = (
+    <>
+      {new Date(details.startTime).toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "numeric" })} ·{" "}
+      <span dir="ltr">
+        {timeText(details.startTime)} – {timeText(details.endTime)}
+      </span>
+    </>
+  );
 
   async function pay(useBalance: boolean) {
     await action.run(async () => {

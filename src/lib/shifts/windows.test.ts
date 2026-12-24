@@ -7,8 +7,8 @@ import { shiftHourlyAgorot, validateWindowInputs, windowLabelOf, type WindowInpu
 const base = (over: Partial<WindowInput> = {}): WindowInput => ({ name: "בוקר", startMinutes: 7 * 60, endMinutes: 11 * 60, monthlyPriceShekel: 480, active: true, ...over });
 
 test("תווית משבצת: שם ושעות", () => {
-  assert.equal(windowLabelOf({ name: "בוקר", startMinutes: 7 * 60, endMinutes: 11 * 60 }), "בוקר 07:00–11:00");
-  assert.equal(windowLabelOf({ name: "ערב", startMinutes: 19 * 60 + 15, endMinutes: 23 * 60 }), "ערב 19:15–23:00");
+  assert.equal(windowLabelOf({ name: "בוקר", startMinutes: 7 * 60, endMinutes: 11 * 60 }), "בוקר \u206607:00–11:00\u2069");
+  assert.equal(windowLabelOf({ name: "ערב", startMinutes: 19 * 60 + 15, endMinutes: 23 * 60 }), "ערב \u206619:15–23:00\u2069");
 });
 
 test("אימות משבצות: רשימה תקינה עוברת, משבצות צמודות (11:00 סיום והתחלה) מותרות", () => {

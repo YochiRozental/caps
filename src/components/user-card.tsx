@@ -176,8 +176,10 @@ export function UserCard({
                       {dateFmt.format(a.startTime)}
                     </td>
                     <td className="tabular-nums whitespace-nowrap">
-                      {timeFmt.format(a.startTime)} –{" "}
-                      {timeFmt.format(a.endTime)}
+                      <span dir="ltr">
+                        {timeFmt.format(a.startTime)} –{" "}
+                        {timeFmt.format(a.endTime)}
+                      </span>
                     </td>
                     <td>{ROOM_LABELS[a.room.key] ?? a.room.name}</td>
                     <td>

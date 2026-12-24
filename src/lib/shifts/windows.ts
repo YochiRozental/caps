@@ -42,7 +42,8 @@ export const MAX_SHIFT_WINDOWS = 12;
 export const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 export function windowLabelOf(w: Pick<ShiftWindowDef, "name" | "startMinutes" | "endMinutes">): string {
-  return `${w.name} ${hhmm(w.startMinutes)}–${hhmm(w.endMinutes)}`;
+  // תווי בידוד LTR (LRI…PDI): המקבילה ל-dir="ltr" בטקסט רגיל, כי המחרוזת מוצגת גם בתוך <option>
+  return `${w.name} \u2066${hhmm(w.startMinutes)}–${hhmm(w.endMinutes)}\u2069`;
 }
 
 export interface WindowInput {

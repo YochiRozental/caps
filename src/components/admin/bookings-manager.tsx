@@ -220,7 +220,7 @@ export function BookingsManager({
                     <tr key={a.id} className={a.status === "CANCELLED" ? "bg-cream-50" : ""}>
                       <td className="whitespace-nowrap tabular-nums">
                         <span className="block text-stone-600">{new Date(a.startTime).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric" })}</span>
-                        <span className="font-semibold text-stone-800">{time(a.startTime)} – {time(a.endTime)}</span>
+                        <span className="font-semibold text-stone-800" dir="ltr">{time(a.startTime)} – {time(a.endTime)}</span>
                       </td>
                       <td className="whitespace-nowrap">
                         <span className="flex items-center gap-2">
