@@ -352,7 +352,7 @@ test("עמוד ההזמנות: כל הודעות החסימה מוצגות במ�
   for (const part of ["dateDraftInvalid", "selectedReason", "rangeError", "autoStale", "autoErrorText", "conflict", "profileIncomplete", "error", "signedOut", "pendingApproval", "roomInactive"]) assert.match(block, new RegExp(part));
   // מידע שאינו חסימה נשמר: שעות פעילות וסימון שעות שאינן זמינות
   assert.match(page, /שעות פעילות ביום זה/);
-  assert.match(page, /unavailable=\{\(m\) => unavailableReason\(m\) !== null\}/);
+  assert.match(page, /\(m\) => unavailableReason\(m\) !== null/);
 });
 
 test("עמוד ההזמנות: אין הודעה קבועה על שעות שעברו, ואין מסגרת ריקה כשאין שעות פעילות", () => {
@@ -361,5 +361,5 @@ test("עמוד ההזמנות: אין הודעה קבועה על שעות שעב
   // המסגרת של שעות הפעילות מוצגת רק בטעינה או כשיש שעות
   assert.match(page, /\{\(!dayHours \|\| availableWindows\.length > 0\) && \(\s*<div\s+className="mb-5 text-sm rounded-xl bg-cream-50/);
   // סימון השעות שאינן זמינות (אפור וחסימת בחירה) נשמר
-  assert.match(page, /unavailable=\{\(m\) => unavailableReason\(m\) !== null\}/);
+  assert.match(page, /\(m\) => unavailableReason\(m\) !== null/);
 });

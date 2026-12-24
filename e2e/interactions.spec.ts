@@ -56,6 +56,8 @@ test("בורר שעות: הקלדה בשדה שעות/דקות מעדכנת את
   await page.keyboard.type("15");
   await page.keyboard.press("Tab");
   await expect(page.locator("main")).toContainText(/15:00\D+16:00/);
+  await expect(page.getByTestId("time-field-end")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("time-field-start").click();
   await hours.click();
   await page.keyboard.press("Control+A");
   await page.keyboard.type("99");
@@ -116,6 +118,7 @@ test("הזמנה מלאה מהיתרה: החזקה, אישור, הופעה ב'ה
   for (const room of ["קפסולה 3", "קפסולה 4", "קפסולה 2"]) {
     await page.getByRole("button", { name: room, exact: true }).click();
     for (const hh of ["19", "20", "21", "22", "17", "16"]) {
+      await page.getByTestId("time-field-start").click();
       await h.click();
       await page.keyboard.press("Control+A");
       await page.keyboard.type(hh);

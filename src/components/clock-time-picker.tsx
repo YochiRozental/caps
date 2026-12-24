@@ -30,6 +30,10 @@ type ClockTimePickerProps = {
   unavailable?: (minutes: number) => boolean;
   /** שעות עגולות בלבד: אין שדה/חוגה לבחירת דקות, הערך תמיד בדקה 00 */
   hoursOnly?: boolean;
+  /** בתצוגה הקבועה: המשתמש סיים לבחור שעה (שחרור על החוגה או הקלדה מלאה) */
+  onCommit?: () => void;
+  /** בחירת שעת סיום: 00 הוא סוף היום ומוצג כ-24 */
+  endOfDay?: boolean;
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -61,6 +65,8 @@ export function ClockTimePicker({
   inline = false,
   unavailable,
   hoursOnly = false,
+  onCommit,
+  endOfDay = false,
 }: ClockTimePickerProps) {
   const [open, setOpen] = useState(false);
   const autoId = useId();
@@ -81,6 +87,8 @@ export function ClockTimePicker({
         hoursOnly={hoursOnly}
         unavailable={unavailable}
         onConfirm={onChange}
+        onCommit={onCommit}
+        endOfDay={endOfDay}
       />
     );
   }
@@ -133,7 +141,11 @@ function ClockDialog({
   inputId,
   onCancel,
   onConfirm,
+  onCommit,
+  endOfDay = false,
 }: {
+  onCommit?: () => void;
+  endOfDay?: boolean;
   unavailable?: (minutes: number) => boolean;
   hoursOnly?: boolean;
   inline?: boolean;
@@ -158,6 +170,9 @@ function ClockDialog({
   const [typed, setTyped] = useState<Record<Mode, string | null>>({ hours: null, minutes: null });
   const fieldRefs = { hours: useRef<HTMLInputElement>(null), minutes: useRef<HTMLInputElement>(null) };
   const dragging = useRef(false);
+  const picked = useRef(false);
+  const hourText = (hh: number) => (endOfDay && hh === 0 ? "24" : pad(hh));
+  const typedHour = (raw: string) => (endOfDay && Number(raw) === 24 ? 0 : Number(raw));
   const dialRef = useRef<SVGSVGElement>(null);
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -194,9 +209,11 @@ function ClockDialog({
     setM(mm);
   }
 
-  function selectHour(hh: number) {
-    if (isValid(hh, m)) return apply(hh, m);
-    for (let mm = 0; mm < 60; mm++) if (isValid(hh, mm)) return apply(hh, mm);
+  function selectHour(hh: number): boolean {
+    const mm = isValid(hh, m) ? m : Array.from({ length: 60 }, (_, i) => i).find((i) => isValid(hh, i));
+    if (mm === undefined) return false;
+    apply(hh, mm);
+    return true;
   }
 
   function selectMinute(mm: number) {
@@ -205,7 +222,7 @@ function ClockDialog({
 
   /** האם ערך שהוקלד בשדה תקין וזמין (טווח, קפיצות וזמינות — אותם כללים כמו בשעון) */
   function typedValid(key: Mode, raw: string): boolean {
-    const n = Number(raw);
+    const n = key === "hours" ? typedHour(raw) : Number(raw);
     if (raw === "" || n > (key === "hours" ? 23 : 59)) return false;
     return key === "hours" ? hourHasOption(n) : isValid(h, n);
   }
@@ -213,7 +230,7 @@ function ClockDialog({
   /** מחיל ערך שהוקלד אם הוא תקין (אחרת השעה הנבחרת לא משתנה). מחזיר אם הוחל */
   function commitTyped(key: Mode, raw: string): boolean {
     if (!typedValid(key, raw)) return false;
-    if (key === "hours") selectHour(Number(raw));
+    if (key === "hours") selectHour(typedHour(raw));
     else selectMinute(Number(raw));
     return true;
   }
@@ -223,9 +240,15 @@ function ClockDialog({
     setTyped((t) => ({ ...t, [key]: raw }));
     // הקלדה שלמה: שתי ספרות, או ספרה ראשונה שאי אפשר להשלים (שעה 3–9, דקות 6–9)
     const complete = raw.length === 2 || Number(raw) > (key === "hours" ? 2 : 5);
-    if (complete && commitTyped(key, raw) && key === "hours" && !hoursOnly) {
-      setMode("minutes");
-      fieldRefs.minutes.current?.focus();
+    if (complete && commitTyped(key, raw) && key === "hours") {
+      if (!hoursOnly) {
+        setMode("minutes");
+        fieldRefs.minutes.current?.focus();
+      } else if (onCommit) {
+        onCommit();
+        // השדה נשאר בפוקוס ועובר לשעה הבאה לבחירה: מסמנים כדי שהקלדה תחליף אותה
+        requestAnimationFrame(() => fieldRefs.hours.current?.select());
+      }
     }
   }
 
@@ -249,7 +272,7 @@ function ClockDialog({
     if (mode === "hours") {
       const idx = Math.round(angle / 30) % 12;
       const inner = dist < (INNER_R + OUTER_R) / 2;
-      selectHour(inner ? (idx === 0 ? 0 : idx + 12) : idx === 0 ? 12 : idx);
+      if (selectHour(inner ? (idx === 0 ? 0 : idx + 12) : idx === 0 ? 12 : idx)) picked.current = true;
     } else {
       const raw = Math.round(angle / 6) % 60;
       const snapped = Math.round(raw / stepMinutes) * stepMinutes;
@@ -284,9 +307,9 @@ function ClockDialog({
                   inputMode="numeric"
                   autoComplete="off"
                   maxLength={2}
-                  aria-label={key === "hours" ? "שעות (00–23)" : "דקות (00–59)"}
+                  aria-label={key === "minutes" ? "דקות (00–59)" : endOfDay ? "שעות (01–24)" : "שעות (00–23)"}
                   aria-invalid={invalid}
-                  value={raw ?? pad(key === "hours" ? h : m)}
+                  value={raw ?? (key === "hours" ? hourText(h) : pad(m))}
                   onChange={(e) => handleTyping(key, e.target.value)}
                   onFocus={(e) => {
                     setMode(key);
@@ -330,6 +353,7 @@ function ClockDialog({
             className="block w-full max-w-72 aspect-square touch-none select-none cursor-pointer"
             onPointerDown={(e) => {
               dragging.current = true;
+              picked.current = false;
               e.currentTarget.setPointerCapture(e.pointerId);
               pick(e);
             }}
@@ -340,6 +364,7 @@ function ClockDialog({
               if (!dragging.current) return;
               dragging.current = false;
               if (!hoursOnly && mode === "hours") setMode("minutes");
+              else if (picked.current) onCommit?.();
             }}
             onPointerCancel={() => {
               dragging.current = false;
@@ -390,7 +415,7 @@ function ClockDialog({
                       fontWeight={selected ? 700 : 600}
                       fill={selected ? "#fff" : disabled ? "var(--color-stone-300)" : "var(--color-stone-700)"}
                     >
-                      {pad(num)}
+                      {hourText(num)}
                     </text>
                   );
                 })
