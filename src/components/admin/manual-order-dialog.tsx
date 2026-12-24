@@ -12,7 +12,7 @@ import type { CustomerRef } from "@/components/admin/shared";
 import { CommonMethods, ManualReceiptFields, emptyReceipt, isManualPay, receiptReady, type PayMethod } from "@/components/admin/payment-options";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
-import { buildTimeOptions, combineDateAndTime, todayIsoDate, DURATION_OPTIONS } from "@/lib/slots";
+import { buildTimeOptions, combineDateAndTime, todayIsoDate, ADMIN_DURATION_OPTIONS } from "@/lib/slots";
 import { fitsOpening, isClosedDate, parseTimeOption } from "@/lib/opening-hours";
 import { useDayHours } from "@/lib/use-day-hours";
 import { maxStartDate, parseIso, weekdayOf } from "@/lib/shifts/calendar";
@@ -144,7 +144,7 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
         <div>
           <label htmlFor="new-duration" className="field-label">משך</label>
           <select id="new-duration" value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="field">
-            {DURATION_OPTIONS.map((o) => (
+            {ADMIN_DURATION_OPTIONS.map((o) => (
               <option key={o.minutes} value={o.minutes}>{o.label}</option>
             ))}
           </select>

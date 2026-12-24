@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeRoomsBusy, bookingBlockReason, defaultStartMinutes, hasBookableStart, timeBlockReason, type BusyRange } from "@/lib/booking-availability";
+import { activeRoomsBusy, availableDurations, bookingBlockReason, defaultStartMinutes, hasBookableStart, overlapsBusy, roomBusyOf, timeBlockReason, type BusyRange } from "@/lib/booking-availability";
 import { renderMessage } from "@/lib/booking-messages";
 import type { ResolvedDay } from "@/lib/opening-hours";
-import { combineDateAndTime } from "@/lib/slots";
+import { ADMIN_DURATION_OPTIONS, combineDateAndTime, DURATION_OPTIONS, isWebDuration, WEB_DURATION_OPTIONS } from "@/lib/slots";
 
 const DATE = "2030-01-07"; // יום שני
 const at = (time: string, date = DATE) => combineDateAndTime(date, time);
@@ -216,4 +216,53 @@ test("ברירת מחדל בלי אף שעה אפשרית (שעות בטעינה
     assert.equal(preferredAt("2029-12-20T09:43:00+02:00", day), 10);
     assert.equal(preferredAt("2029-12-20T23:10:00+02:00", day), 23);
   }
+});
+
+// ───────────── משך של כמה שעות ─────────────
+const MORNING = { date: DATE, day: DAY, track: "BOYS" as const, now: at("06:00") };
+
+test("משכים: באתר 1–4 שעות שלמות, בניהול כל רבע שעה עד 4 שעות, ותפריט הטלפון הישן ללא שינוי", () => {
+  assert.deepEqual(WEB_DURATION_OPTIONS.map((o) => o.minutes), [60, 120, 180, 240]);
+  for (const bad of [0, 30, 90, 150, 300, NaN]) assert.equal(isWebDuration(bad), false, String(bad));
+  assert.equal(ADMIN_DURATION_OPTIONS.length, 16);
+  assert.ok(ADMIN_DURATION_OPTIONS.every((o, i) => o.minutes === (i + 1) * 15));
+  assert.deepEqual(DURATION_OPTIONS.map((o) => o.minutes), [15, 30, 45, 60, 90, 120, 180]);
+});
+
+test("משכים אפשריים משעת התחלה: עד סגירה, ורק כשאותה קליניקה פנויה לכל המשך", () => {
+  assert.deepEqual(availableDurations(MORNING, 9 * 60, null), [60, 120, 180, 240]);
+  assert.deepEqual(availableDurations(MORNING, 12 * 60, null), [60, 120]); // סגירה ב-14:00
+  // קליניקה א' פנויה עד 11:00 וקליניקה ב' מ-11:00: אין אחת פנויה ל-3 שעות מ-09:00
+  const rooms = [[busy("11:00", "14:00")], [busy("09:00", "11:00")]];
+  assert.deepEqual(availableDurations(MORNING, 9 * 60, rooms), [60, 120]);
+  assert.deepEqual(availableDurations(MORNING, 9 * 60, [[busy("09:00", "10:00")]]), []);
+});
+
+test("חפיפה לפי המשך: הזמנה צמודה אינה חופפת", () => {
+  const taken = [busy("11:00", "12:00")];
+  assert.equal(overlapsBusy(DATE, 9 * 60, taken, 120), false);
+  assert.equal(overlapsBusy(DATE, 9 * 60, taken, 180), true);
+  assert.equal(overlapsBusy(DATE, 12 * 60, taken, 120), false);
+});
+
+test("משך ארוך בלי אף שעה: מפנים לקיצור המשך ולא לתאריך אחר", () => {
+  const roomBusy = [busy("10:00", "11:00"), busy("12:00", "13:00")];
+  const context = { ...MORNING, durationMinutes: 180 };
+  assert.equal(hasBookableStart(context, roomBusy), false);
+  assert.equal(
+    timeBlockReason({ ...context, startMinutes: 9 * 60, roomBusy, otherRoomsBusy: [roomBusy] }),
+    renderMessage("DURATION_UNAVAILABLE"),
+  );
+  assert.equal(
+    timeBlockReason({ ...context, startMinutes: 9 * 60, roomBusy, otherRoomsBusy: [[]] }),
+    null, // נשארת הודעת 'הקליניקה תפוסה' הקיימת
+  );
+});
+
+test("תפוסת קליניקה מתוך תפוסת היום כוללת את החדר המשולב", () => {
+  const entry = (key: "ROOM1" | "ROOM2" | "ROOM1_2" | "ROOM3") => ({ ...busy("09:00", "10:00"), room: { key } });
+  const day = [entry("ROOM1_2"), entry("ROOM3")];
+  assert.deepEqual(roomBusyOf(day, "ROOM1").map((b) => b.room.key), ["ROOM1_2"]);
+  assert.deepEqual(roomBusyOf(day, "ROOM3").map((b) => b.room.key), ["ROOM3"]);
+  assert.deepEqual(roomBusyOf([entry("ROOM2")], "ROOM1_2").map((b) => b.room.key), ["ROOM2"]);
 });

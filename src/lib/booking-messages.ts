@@ -60,7 +60,8 @@ export const BOOKING_MESSAGES = {
   START_NOT_ON_HOUR: def("availability", "שעת ההתחלה חייבת להיות שעה עגולה."),
   DURATION_TOO_SHORT: def("availability", (p) => `משך ההזמנה המינימלי הוא ${num(p.min) ?? ""} דקות.`),
   DURATION_TOO_LONG: def("availability", (p) => `משך ההזמנה המקסימלי הוא ${num(p.max) ?? ""} דקות.`),
-  DURATION_ONE_HOUR: def("availability", "ניתן להזמין קליניקה לשעה אחת בכל הזמנה."),
+  DURATION_WHOLE_HOURS: def("availability", "ניתן להזמין קליניקה לשעה, שעתיים, 3 או 4 שעות שלמות."),
+  DURATION_UNAVAILABLE: def("availability", "אין קליניקה פנויה לכל משך ההזמנה. יש לבחור משך קצר יותר או מועד אחר."),
   DURATION_STEP: def("availability", (p) => `משך ההזמנה חייב להיות מכפלה של ${num(p.step) ?? ""} דקות.`),
   PAST_TIME: def("availability", "השעה שנבחרה כבר עברה. יש לבחור שעה מאוחרת יותר."),
   SHABBAT_CLOSED: def("availability", "הקפסולה סגורה בשבת. יש לבחור יום אחר."),
@@ -93,7 +94,7 @@ export const BOOKING_MESSAGES = {
   HOLD_RESERVED: def("rooms", "הקפסולה שמורה עבורך"),
   HOLD_PAYMENT_OPEN: def(
     "rooms",
-    "יש לך קפסולה שמורה עם תשלום פתוח. יש להשלים את התשלום, או לבטל את השמירה, ורק אז להזמין שעה אחרת.",
+    "יש לך קפסולה שמורה עם תשלום פתוח. יש להשלים את התשלום, או לבטל את השמירה, ורק אז להזמין מועד או משך אחר.",
     "יש לכם קליניקה שמורה עם תשלום שלא הסתיים. אפשר להזמין שעה אחרת רק אחרי שיושלם או יבוטל.",
   ),
 

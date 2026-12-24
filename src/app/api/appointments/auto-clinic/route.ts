@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { BookingError } from "@/lib/booking-error";
 import { findAutoClinic } from "@/lib/auto-clinic";
 import { requireBookingUser } from "@/lib/payments/flow";
-import { WEB_BOOKING_DURATION_MINUTES } from "@/lib/slots";
+import { isWebDuration } from "@/lib/slots";
 import { bookingErrorBody, messageBody } from "@/lib/booking-messages";
 
 /**
@@ -19,8 +19,8 @@ export async function POST(request: Request) {
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
     return NextResponse.json(messageBody("INVALID_DATETIME"), { status: 400 });
   }
-  if ((end.getTime() - start.getTime()) / 60000 !== WEB_BOOKING_DURATION_MINUTES) {
-    return NextResponse.json(messageBody("DURATION_ONE_HOUR"), { status: 400 });
+  if (!isWebDuration((end.getTime() - start.getTime()) / 60000)) {
+    return NextResponse.json(messageBody("DURATION_WHOLE_HOURS"), { status: 400 });
   }
 
   try {

@@ -1361,4 +1361,135 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
       }
     }
   });
+
+  // ───────────── הזמנה של כמה שעות רצופות ─────────────
+
+  /** מועד של כמה שעות רצופות, כהזמנה אחת */
+  const span = (hour: number, hours: number) => ({
+    startTime: slot(hour).startTime,
+    endTime: new Date(slot(hour).startTime.getTime() + hours * 3600_000),
+  });
+  const holdSpan = (userId: string, roomKey: RoomKey, hour: number, hours: number) =>
+    svc.holdRoom({ userId, roomKey, ...span(hour, hours), source: "WEB" });
+  const newPackage = (userId: string, minutes: number) =>
+    prisma.hoursPackage.create({
+      data: { userId, hours: 20, minutesTotal: 1200, minutesRemaining: minutes, pricePaidAgorot: 30000, expiresAt: new Date(Date.now() + 365 * 86_400_000) },
+    });
+  const minutesLeft = async (id: string) => (await prisma.hoursPackage.findUniqueOrThrow({ where: { id } })).minutesRemaining;
+
+  test("כמה שעות: שורה אחת, מחיר לפי המשך וסוג החדר", async () => {
+    for (const [roomKey, hours, agorot] of [["ROOM3", 3, 22500], ["ROOM1_2", 2, 30000], ["ROOM4", 4, 30000]] as const) {
+      await wipe();
+      const h = await holdSpan(userA, roomKey, 9, hours);
+      const quote = await svc.quoteHold({ appointmentId: h.id, userId: userA });
+      assert.equal(quote.cashAgorot, agorot, `${roomKey} ${hours}`);
+      assert.equal(await prisma.appointment.count(), 1);
+    }
+  });
+
+  test("כמה שעות: כל שעה בטווח חסומה, גם בחדר המשולב; מועד צמוד לפני ואחרי פנוי", async () => {
+    await holdSpan(userA, "ROOM1", 10, 3); // 10–13
+    for (const [hour, hours] of [[9, 2], [11, 1], [12, 1], [12, 4], [9, 4]] as const) {
+      await assert.rejects(() => holdSpan(userB, "ROOM1", hour, hours), booking.BookingError, `${hour}+${hours}`);
+      await assert.rejects(() => holdSpan(userB, "ROOM1_2", hour, hours), booking.BookingError, `משולב ${hour}+${hours}`);
+    }
+    await holdSpan(userB, "ROOM1", 9, 1);
+    await holdSpan(userA, "ROOM1", 13, 1);
+  });
+
+  test("כמה שעות: מעל 4 שעות נדחה גם בשרת", async () => {
+    await assert.rejects(() => holdSpan(userA, "ROOM3", 9, 5), booking.BookingError);
+    assert.equal(await prisma.appointment.count(), 0);
+  });
+
+  test("מקביליות: שתי הזמנות ארוכות עם חפיפה חלקית — רק אחת נתפסת", async () => {
+    for (let round = 0; round < 10; round++) {
+      await wipe();
+      const results = await Promise.allSettled([holdSpan(userA, "ROOM3", 9, 3), holdSpan(userB, "ROOM3", 11, 4)]);
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 1, `סבב ${round}`);
+      assert.equal(await prisma.appointment.count({ where: { status: "PENDING_PAYMENT" } }), 1);
+    }
+  });
+
+  test("שינוי משך מחליף את השמירה (לא חוזר אליה ולא משאיר שתיים); אותו משך ממשיך אותה", async () => {
+    const active = () => prisma.appointment.findMany({ where: { userId: userA, status: "PENDING_PAYMENT" } });
+    const one = await holdSpan(userA, "ROOM3", 10, 1);
+    const three = await holdSpan(userA, "ROOM3", 10, 3);
+    assert.notEqual(three.id, one.id);
+    assert.equal((await apptOf(one.id)).status, "CANCELLED");
+    assert.deepEqual((await active()).map((a) => a.id), [three.id]);
+    assert.equal((await holdSpan(userA, "ROOM3", 10, 3)).id, three.id);
+
+    const two = await holdSpan(userA, "ROOM3", 10, 2);
+    assert.deepEqual((await active()).map((a) => a.id), [two.id]);
+    await holdSpan(userB, "ROOM3", 12, 1); // השעה השלישית שוחררה
+  });
+
+  test("שינוי משך שנדחה (תפוס) משאיר את השמירה הקודמת", async () => {
+    await holdSpan(userB, "ROOM3", 12, 1);
+    const mine = await holdSpan(userA, "ROOM3", 10, 1);
+    await assert.rejects(() => holdSpan(userA, "ROOM3", 10, 3), booking.BookingError);
+    assert.equal((await apptOf(mine.id)).status, "PENDING_PAYMENT");
+  });
+
+  test("שינוי משך כשיש תשלום פתוח: נחסם, והסכום לתשלום נשאר לפי המשך שנשמר", async () => {
+    const h = await holdSpan(userA, "ROOM3", 10, 2);
+    const started = await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider });
+    assert.equal(started.amountAgorot, 15000);
+    await assert.rejects(() => holdSpan(userA, "ROOM3", 10, 3), { code: "HOLD_PAYMENT_OPEN" });
+    assert.equal((await apptOf(h.id)).endTime.getTime(), span(10, 2).endTime.getTime());
+  });
+
+  test("הנחת 25% חלה על מלוא סכום ההזמנה הארוכה, וההחזר בביטול מוקדם הוא הסכום ששולם", async () => {
+    const u = await mkEligibleUser();
+    const h = await holdSpan(u, "ROOM3", 10, 3);
+    const started = await svc.startBookingPayment({ appointmentId: h.id, userId: u, provider });
+    assert.equal(started.amountAgorot, 16875);
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider })).outcome, "CONFIRMED");
+    const exactly24h = new Date(h.startTime.getTime() - 24 * 3600_000);
+    const res = await svc.cancelBooking({ appointmentId: h.id, requester: { id: u, role: "CLIENT" }, provider, now: exactly24h });
+    assert.equal(res.outcome, "REFUNDED");
+    assert.equal((await provider.getPaymentStatus(started.providerPaymentId)).refundedAgorot, 16875);
+    await holdSpan(userB, "ROOM3", 10, 3); // כל שלוש השעות שוחררו
+  });
+
+  test("ביטול בפחות מ-24 שעות מתחילת הזמנה ארוכה: בלי החזר, גם אם השעות המאוחרות רחוקות יותר", async () => {
+    const h = await holdSpan(userA, "ROOM3", 10, 4);
+    const started = await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider });
+    await provider.completeCheckout(started.providerPaymentId, "success");
+    await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider });
+    const within = new Date(h.startTime.getTime() - 23 * 3600_000);
+    const res = await svc.cancelBooking({ appointmentId: h.id, requester: { id: userA, role: "CLIENT" }, provider, now: within });
+    assert.equal(res.outcome, "CANCELLED_NO_REFUND");
+  });
+
+  test("כרטיסייה: מנוכות כל שעות ההזמנה (בחדר המשולב כפול), ובביטול מוקדם הן חוזרות", async () => {
+    for (const [roomKey, hours, used] of [["ROOM3", 3, 180], ["ROOM1_2", 2, 240]] as const) {
+      await wipe();
+      const pack = await newPackage(userA, 600);
+      const h = await holdSpan(userA, roomKey, 10, hours);
+      const res = await svc.confirmBookingFromBalance({ appointmentId: h.id, userId: userA, provider });
+      assert.equal(res.outcome, "CONFIRMED");
+      assert.equal(await minutesLeft(pack.id), 600 - used, roomKey);
+      const early = new Date(h.startTime.getTime() - 48 * 3600_000);
+      await svc.cancelBooking({ appointmentId: h.id, requester: { id: userA, role: "CLIENT" }, provider, now: early });
+      assert.equal(await minutesLeft(pack.id), 600, roomKey);
+    }
+  });
+
+  test("כרטיסייה שמכסה חלק מההזמנה: השאר בכסף במחיר מלא", async () => {
+    const u = await mkEligibleUser();
+    await newPackage(u, 60);
+    const h = await holdSpan(u, "ROOM3", 10, 3);
+    const started = await svc.startBookingPayment({ appointmentId: h.id, userId: u, provider });
+    assert.equal(started.packageMinutes, 60);
+    assert.equal(started.amountAgorot, 15000);
+  });
+
+  test("הזמנת מנהל ארוכה: חוב אחד במחיר כל המשך", async () => {
+    const res = await svc.createAdminBookingWithDebt({ adminId, userId: userA, roomKey: "ROOM3", ...span(10, 4) });
+    assert.equal(res.debt?.amountAgorot, 30000);
+    assert.equal(await prisma.appointment.count(), 1);
+  });
 });

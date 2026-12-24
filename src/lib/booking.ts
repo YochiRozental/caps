@@ -36,8 +36,8 @@ export function validateTimeRange(
   if (endTime <= startTime) {
     throw new BookingError(msg("END_BEFORE_START"));
   }
-  // שעות עגולות בלבד נאכפות רק באתר הלקוחות (WEB): שם המשתמש בוחר שעת התחלה בלבד, תמיד לשעה אחת עגולה (ר' /api/appointments
-  // ו-/api/payments/holds, שמוודאים כבר היום משך של בדיוק WEB_BOOKING_DURATION_MINUTES — כך שעת הסיום עגולה ממילא).
+  // שעות עגולות בלבד נאכפות רק באתר הלקוחות (WEB): שם המשתמש בוחר שעת התחלה עגולה ומשך של 1 עד 4 שעות שלמות
+  // (ר' isWebDuration בנתיבי /api/appointments ו-/api/payments/holds) — כך שעת הסיום עגולה ממילא.
   // ניהול, IVR ושעה חלופית למשמרת (source ADMIN/IVR) ממשיכים לתמוך בכל דקה ובכל משך, כפי שהיה.
   if (source === "WEB" && !isOnTheHour(startTime)) {
     throw new BookingError(msg("START_NOT_ON_HOUR"));

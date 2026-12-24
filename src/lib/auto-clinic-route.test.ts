@@ -74,9 +74,11 @@ test("קלט חסר או לא תקין: 400", async () => {
   assert.equal((await POST(req({ startTime: "x", endTime: "y" }))).status, 400);
 });
 
-test("טווח שאינו שעה אחת: 400", async () => {
-  const res = await POST(req({ startTime: hour(10), endTime: hour(12) }));
-  assert.equal(res.status, 400);
+test("טווח שאינו 1–4 שעות שלמות: 400", async () => {
+  for (const endTime of [new Date(Date.parse(hour(10)) + 90 * 60_000).toISOString(), hour(15)]) {
+    const res = await POST(req({ startTime: hour(10), endTime }));
+    assert.equal(res.status, 400, endTime);
+  }
 });
 
 test("שגיאת הזמנה (שעות פעילות/שבת): 409 עם ההודעה", async () => {
