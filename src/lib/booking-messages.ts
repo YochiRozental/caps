@@ -103,6 +103,11 @@ export const BOOKING_MESSAGES = {
       return `הגעת למכסת ההזמנות הממתינות לתשלום${max !== undefined ? `, שהיא ${max}` : ""}. יש להשלים תשלום באחת מהן או להמתין לפקיעת תוקפן${minutes !== undefined ? `, עד ${minutes} דקות` : ""}.`;
     },
   ),
+  HOLD_RESERVED: def("rooms", "הקפסולה שמורה עבורך"),
+  HOLD_PAYMENT_OPEN: def(
+    "rooms",
+    "יש לך קפסולה שמורה עם תשלום פתוח. יש להשלים את התשלום, או לבטל את השמירה, ורק אז להזמין שעה אחרת.",
+  ),
 
   // ───────────── כרטיסיות ויתרות ─────────────
   INSUFFICIENT_BALANCE: def("packages", (p) => {

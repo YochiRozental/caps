@@ -2,9 +2,38 @@ import { NextResponse } from "next/server";
 import type { RoomKey } from "@/generated/prisma/client";
 import { holdRoom } from "@/lib/payments/booking-payment";
 import { errorResponse, getFlowProvider, notFound, requireBookingUser } from "@/lib/payments/flow";
+import { findOwnHold } from "@/lib/booking";
 import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
 import { WEB_BOOKING_DURATION_MINUTES } from "@/lib/slots";
 import { messageBody } from "@/lib/booking-messages";
+
+/** השמירה הזמנית הפעילה של המשתמש, אם יש, להצגה במסך ההזמנה. קריאה בלבד */
+export async function GET() {
+  if (!getFlowProvider()) return notFound();
+  const authed = await requireBookingUser();
+  if ("response" in authed) return authed.response;
+
+  try {
+    const now = new Date();
+    const held = await findOwnHold(authed.user.id, now);
+    return NextResponse.json(
+      {
+        hold: held && {
+          appointmentId: held.id,
+          room: held.room.key,
+          startTime: held.startTime,
+          endTime: held.endTime,
+          holdExpiresAt: held.holdExpiresAt,
+          serverNow: now,
+          paymentOpen: held.paymentOpen,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
 
 /** יצירת החזקה זמנית (10 דקות) לחדר. אידמפוטנטי: אותה בקשה חוזרת מחזירה את אותה החזקה */
 export async function POST(request: Request) {

@@ -170,6 +170,15 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
   const hold = (userId: string, roomKey: RoomKey, hour: number, minutes = 60) =>
     svc.holdRoom({ userId, roomKey, ...slot(hour, minutes), source: "WEB" });
 
+/**
+   * שמירה נוספת לאותו לקוח. דרך האתר/הטלפון אין יותר מצב כזה (שמירה אחת ללקוח), אבל הוא קיים עבור
+   * שמירות שנוצרו לפני הכלל ועדיין פעילות — ולכן הגנות הכסף/ההנחה חייבות להמשיך לעמוד בו.
+   */
+  const extraHold = async (userId: string, roomKey: RoomKey, hour: number, minutes = 60) => {
+    const h = await svc.holdRoom({ userId, roomKey, ...slot(hour, minutes), source: "ADMIN" });
+    return prisma.appointment.update({ where: { id: h.id }, data: { source: "WEB" } });
+  };
+
   const confirmFromBalance = (userId: string, appointmentId: string, now?: Date) =>
     svc.confirmBookingFromBalance({ appointmentId, userId, provider, now });
 
@@ -484,7 +493,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
 
   test("חדר סדנאות: הצעת מחיר בכפול מחדר רגיל, וכרטיסיית 5/10/20 שעות בסדנאות היא כפולה מהרגילה", async () => {
     const regularHold = await hold(userA, "ROOM3", 9);
-    const workshopHold = await hold(userA, "WORKSHOP", 11);
+    const workshopHold = await extraHold(userA, "WORKSHOP", 11);
     const rq = await svc.quoteHold({ appointmentId: regularHold.id, userId: userA, useBalance: false });
     const wq = await svc.quoteHold({ appointmentId: workshopHold.id, userId: userA, useBalance: false });
     assert.equal(rq.cashAgorot, HOURLY_AGOROT);
@@ -523,7 +532,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.deepEqual([q1.packageMinutes, q1.cashAgorot], [0, HOURLY_AGOROT], "כרטיסיית סדנאות אינה מנוצלת בחדר רגיל");
     await assert.rejects(() => confirmFromBalance(userA, regularHold.id), { code: "INSUFFICIENT_BALANCE" });
 
-    const workshopHold = await hold(userA, "WORKSHOP", 11);
+    const workshopHold = await extraHold(userA, "WORKSHOP", 11);
     const q2 = await svc.quoteHold({ appointmentId: workshopHold.id, userId: userA });
     assert.deepEqual([q2.packageMinutes, q2.cashAgorot, q2.fullyCoveredByBalance], [60, 0, true]);
     await confirmFromBalance(userA, workshopHold.id);
@@ -649,7 +658,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
       await wipe();
       await seedPackage(userA, 60);
       const h1 = await hold(userA, "ROOM3", 10);
-      const h2 = await hold(userA, "ROOM4", 10);
+      const h2 = await extraHold(userA, "ROOM4", 10);
       const results = await Promise.allSettled([confirmFromBalance(userA, h1.id), confirmFromBalance(userA, h2.id)]);
       const ok = results.filter((r) => r.status === "fulfilled");
       const rejected = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
@@ -665,7 +674,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     await wipe();
     await seedPackage(userA, 120);
     const a = await hold(userA, "ROOM3", 10);
-    const b = await hold(userA, "ROOM4", 10);
+    const b = await extraHold(userA, "ROOM4", 10);
     const both = await Promise.allSettled([confirmFromBalance(userA, a.id), confirmFromBalance(userA, b.id)]);
     assert.ok(both.every((r) => r.status === "fulfilled"));
     assert.equal(await remaining(userA), 0);
@@ -765,7 +774,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
       const started = await svc.startBookingPayment({ appointmentId: combined.id, userId: userA, provider });
       assert.equal(started.packageMinutes, 30);
       await provider.completeCheckout(started.providerPaymentId, "success");
-      const other = await hold(userA, "ROOM4", 10, 30); // מכוסה במלואה מאותה יתרה
+      const other = await extraHold(userA, "ROOM4", 10, 30); // מכוסה במלואה מאותה יתרה
 
       const [fin, conf] = await Promise.allSettled([
         svc.finalizeBookingPayment({ paymentId: started.paymentId, provider }),
@@ -797,7 +806,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(started.packageMinutes, 30);
 
     // בזמן שהלקוח במסך התשלום, הזמנה אחרת מנצלת את כל היתרה
-    const other = await hold(userA, "ROOM4", 10, 30);
+    const other = await extraHold(userA, "ROOM4", 10, 30);
     assert.equal((await confirmFromBalance(userA, other.id)).outcome, "CONFIRMED");
     assert.equal(await remaining(userA), 0);
 
@@ -818,7 +827,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     const first = await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider });
     assert.deepEqual([first.amountAgorot, first.packageMinutes], [3750, 30]);
 
-    const other = await hold(userA, "ROOM4", 10, 30);
+    const other = await extraHold(userA, "ROOM4", 10, 30);
     await confirmFromBalance(userA, other.id);
 
     const second = await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider });
