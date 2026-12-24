@@ -964,8 +964,10 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     const day = new Date("2027-03-06T09:00:00Z");
     const creditNow = () => prisma.credit.findUniqueOrThrow({ where: { id: credit.id } });
     const used1 = await book(ids.a, "ROOM2", "2027-03-10", "12:00", "13:00", "+02:00", day);
+    await payBooking.confirmBookingFromBalance({ appointmentId: used1.id, userId: ids.a, provider, now: day });
+    // מאשרים את הראשונה לפני השמירה הבאה: ללקוח יש שמירה זמנית אחת בלבד
     const used2 = await book(ids.a, "ROOM2", "2027-03-10", "14:00", "15:00", "+02:00", day);
-    for (const h of [used1, used2]) await payBooking.confirmBookingFromBalance({ appointmentId: h.id, userId: ids.a, provider, now: day });
+    await payBooking.confirmBookingFromBalance({ appointmentId: used2.id, userId: ids.a, provider, now: day });
     assert.equal((await creditNow()).minutesRemaining, 120);
 
     const waived = await life.waiveOccurrenceMakeup({ occurrenceId: occ.id, adminId: ids.admin, note: "ויתור", now: day });

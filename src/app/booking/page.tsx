@@ -29,6 +29,7 @@ import { MonthCalendar } from "@/components/month-calendar";
 import { ClockTimePicker } from "@/components/clock-time-picker";
 import { useDayHours } from "@/lib/use-day-hours";
 import { probeGate, usePaymentsGate } from "@/lib/payments/client";
+import { OwnHoldCard, useOwnHold } from "@/components/payments/own-hold";
 import {
   Alert,
   BrandHeader,
@@ -97,6 +98,8 @@ export default function BookingPage() {
   const signedOut = useSignedOut();
   // שער זרימת התשלום: סגור כברירת מחדל (באתר החי תמיד סגור); כשסגור ההזמנה פועלת בדיוק כמו קודם
   const paymentsGate = usePaymentsGate();
+  // השמירה הזמנית של המשתמש: אינה תפוסה עבורו, ואפשר להמשיך בה
+  const { hold: ownHold, version: holdVersion, reload: reloadHold } = useOwnHold(paymentsGate.enabled && !signedOut);
   // משמרות קבועות: הקישור מופיע רק כשהשער פתוח (באתר החי הנתיב מחזיר 404) ורק ללקוח מחובר
   const [shiftsOpen, setShiftsOpen] = useState(false);
   useEffect(() => {
@@ -197,7 +200,7 @@ export default function BookingPage() {
     return () => {
       cancelled = true;
     };
-  }, [date, roomKey]);
+  }, [date, roomKey, holdVersion]);
 
   // שעות הפעילות ליום הנבחר — אותו מקור נתונים שבו משתמש השרת לאימות
   const { day: dayHours, userTrack } = useDayHours(date);
@@ -282,8 +285,17 @@ export default function BookingPage() {
     !dateDraftInvalid && !rangeError && selectedReason === null && !autoSearching;
   // חיפוש אוטומטי שנכשל תקף רק לאותם תאריך ושעות שבהם בוצע
   const autoErrorText = autoError && autoError.sig === autoSig ? autoError.text : null;
+  // הבחירה במסך היא בדיוק המועד השמור: ממשיכים בהזמנה הקיימת (גם אם שעת ההתחלה הגיעה בינתיים)
+  const resumeHold =
+    ownHold !== null &&
+    ownHold.room === roomKey &&
+    !dateDraftInvalid &&
+    rangeError === null &&
+    combineDateAndTime(date, startTime).getTime() === Date.parse(ownHold.startTime)
+      ? ownHold
+      : null;
   // כל הודעות מניעת ההזמנה מוצגות במקום אחד: הסרגל התחתון (ומקושרות אליו ב-aria-describedby). סדר הקדימויות: bookingBlockReason
-  const submitBlockReason = bookingBlockReason({
+  const submitBlockReason = resumeHold ? null : bookingBlockReason({
     signedOut,
     pendingApproval,
     roomInactive,
@@ -359,6 +371,11 @@ export default function BookingPage() {
     setError(null);
     setProfileIncomplete(false);
     setSubmitting(true);
+    // בלי בקשה חדשה: ההזמנה כבר קיימת והזמן שנותר לא מתאפס. דף התשלום מאמת את מצבה מול השרת
+    if (resumeHold) {
+      router.push(`/booking/checkout/${resumeHold.appointmentId}`);
+      return;
+    }
 
     const start = combineDateAndTime(date, startTime);
     const end = new Date(start.getTime() + durationMinutes * 60000);
@@ -411,6 +428,7 @@ export default function BookingPage() {
         if (data.code === "ROOM_UNAVAILABLE") setRoomStatusVersion((v) => v + 1);
         setError(data.error ?? renderMessage("GENERIC_ERROR"));
         setSubmitting(false);
+        if (paymentsOn) void reloadHold();
         return;
       }
 
@@ -468,6 +486,8 @@ export default function BookingPage() {
           <Icon name="chevronLeft" className="w-5 h-5 text-stone-400" />
         </Link>
       )}
+
+      {ownHold && <OwnHoldCard key={ownHold.appointmentId} hold={ownHold} onChange={() => void reloadHold()} />}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <section className="card p-5 sm:p-8">
@@ -720,6 +740,11 @@ export default function BookingPage() {
               <p className="font-display text-2xl font-bold tabular-nums">
                 {startTime} – {endTimeLabel}
               </p>
+              {resumeHold && (
+                <p className="mt-2 text-sm font-semibold text-bronze-200" data-testid="resume-hold">
+                  {renderMessage("HOLD_RESERVED")}
+                </p>
+              )}
               {submitBlockReason && (
                 <div id="booking-block-reason" className="mt-2">
                   <Alert variant="soft" tone="warning" surface="dark">
@@ -749,16 +774,14 @@ export default function BookingPage() {
               submitting ||
               signedOut ||
               pendingApproval !== null ||
-              roomInactive ||
-              conflict ||
-              dateDraftInvalid ||
-              selectedReason !== null ||
-              rangeError !== null ||
-              autoStale
+              (!resumeHold &&
+                (roomInactive || conflict || dateDraftInvalid || selectedReason !== null || rangeError !== null || autoStale))
             }
             className="btn btn-bronze px-8! py-3! text-base!"
           >
-            {submitting
+            {resumeHold
+              ? "להשלמת ההזמנה"
+              : submitting
               ? paymentsGate.enabled
                 ? "שומר את החדר..."
                 : "קובע קליניקה..."

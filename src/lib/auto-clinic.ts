@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { jerusalemParts } from "@/lib/opening-hours";
 import { assertBookable } from "@/lib/opening-hours-db";
-import { blockingAppointmentWhere, validateTimeRange } from "@/lib/booking";
+import { blockingAppointmentWhere, OWN_HOLD_SOURCES, validateTimeRange } from "@/lib/booking";
 import {
   AUTO_PICK_ROOM_KEYS,
   pickBestClinic,
@@ -35,9 +35,20 @@ export async function findAutoClinic(params: {
       startTime: { lt: new Date(endTime.getTime() + DAY_MS) },
       endTime: { gt: new Date(startTime.getTime() - DAY_MS) },
     },
-    select: { startTime: true, endTime: true, room: { select: { key: true } } },
+    select: { startTime: true, endTime: true, userId: true, status: true, source: true, room: { select: { key: true } } },
   });
-  const all: BlockingBooking[] = rows.map((r) => ({
+  // השמירה של המשתמש עצמו אינה חוסמת אותו. אם היא בדיוק למועד המבוקש, היא הבחירה: ממשיכים בה ולא פותחים אחרת
+  const isOwnHold = (r: (typeof rows)[number]) =>
+    r.userId === userId && r.status === "PENDING_PAYMENT" && OWN_HOLD_SOURCES.includes(r.source);
+  const held = rows.find(
+    (r) =>
+      isOwnHold(r) &&
+      AUTO_PICK_ROOM_KEYS.includes(r.room.key) &&
+      r.startTime.getTime() === startTime.getTime() &&
+      r.endTime.getTime() === endTime.getTime(),
+  );
+  if (held) return held.room.key;
+  const all: BlockingBooking[] = rows.filter((r) => !isOwnHold(r)).map((r) => ({
     roomKey: r.room.key,
     startTime: r.startTime,
     endTime: r.endTime,

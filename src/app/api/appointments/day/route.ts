@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { messageBody } from "@/lib/booking-messages";
 import { prisma } from "@/lib/prisma";
 import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
-import { blockingAppointmentWhere } from "@/lib/booking";
+import { blockingAppointmentWhere, ownHoldWhere } from "@/lib/booking";
+import { auth } from "@/auth";
 import type { RoomKey } from "@/generated/prisma/client";
 
 export async function GET(request: Request) {
@@ -18,9 +19,14 @@ export async function GET(request: Request) {
   const dayStart = new Date(`${date}T00:00:00`);
   const dayEnd = new Date(`${date}T23:59:59`);
 
+  // השמירה הזמנית של המשתמש המחובר אינה תפוסה עבורו (לאחרים היא כן)
+  const userId = (await auth())?.user?.id;
+  const now = new Date();
+
   const appointments = await prisma.appointment.findMany({
     where: {
-      ...blockingAppointmentWhere(new Date()),
+      ...blockingAppointmentWhere(now),
+      NOT: userId ? ownHoldWhere(userId, now) : undefined,
       room: { key: { in: CONFLICTING_ROOM_KEYS[roomKey] } },
       startTime: { lte: dayEnd },
       endTime: { gte: dayStart },
