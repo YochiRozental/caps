@@ -16,7 +16,7 @@ CREATE TABLE "ShiftWindow" (
     CONSTRAINT "ShiftWindow_pkey" PRIMARY KEY ("id")
 );
 
--- Seed: ארבע המשבצות הראשוניות (מחירון חודשי כולל מע"מ). נשמרים המזהים הישנים כדי שמשמרות קיימות ימשיכו להצביע עליהן
+-- Seed: ארבע המשמרות הראשוניות (מחירון חודשי כולל מע"מ). נשמרים המזהים הישנים כדי שמשמרות קיימות ימשיכו להצביע עליהן
 INSERT INTO "ShiftWindow" ("id", "name", "startMinutes", "endMinutes", "monthlyPriceAgorot", "active", "sortOrder", "updatedAt") VALUES
   ('MORNING',   'בוקר',         420,  660, 48000, true, 1, CURRENT_TIMESTAMP),
   ('NOON',      'צהריים',       660,  900, 52500, true, 2, CURRENT_TIMESTAMP),

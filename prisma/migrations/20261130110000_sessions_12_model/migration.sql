@@ -1,4 +1,4 @@
--- מודל ססיות של 12 מפגשים (תוספת בלבד, לא הרסנית). ססיות קיימות מסומנות MONTHS_3 ונשארות ללא שינוי עד הרצת ההמרה
+-- מודל משמרות של 12 מפגשים (תוספת בלבד, לא הרסנית). משמרות קיימות מסומנות MONTHS_3 ונשארות ללא שינוי עד הרצת ההמרה
 -- (scripts/convert-sessions.ts), שמבוצעת רק באישור ועם dry-run קודם.
 ALTER TABLE "Shift" ADD COLUMN "sessionModel" TEXT NOT NULL DEFAULT 'MONTHS_3',
 ADD COLUMN "sessionsTotal" INTEGER NOT NULL DEFAULT 12,
