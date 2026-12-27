@@ -144,7 +144,7 @@ export default async function PricingPage() {
       {/* מבצע השקה */}
       <section>
         <SectionTitle index="4" hint={hasTrialCard ? "הטבה אחת ללקוח: הזמנה ראשונה או כרטיסיית 5 שעות ראשונה" : "הטבה אחת ללקוח: הזמנה ראשונה"}>
-          מבצע השקה — הטבת התנסות
+          שעת היכרות
         </SectionTitle>
         <div className="card p-6 sm:p-7 max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
           <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />

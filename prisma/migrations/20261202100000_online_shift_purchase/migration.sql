@@ -1,4 +1,4 @@
--- רכישה מקוונת של ססיה בעסקה אחת (Grow דרך Make). תוספת בלבד, בטוחה לחזרה לאחור: ערך enum חדש, ושתי עמודות חדשות (nullable)
+-- רכישה מקוונת של משמרת בעסקה אחת (Grow דרך Make). תוספת בלבד, בטוחה לחזרה לאחור: ערך enum חדש, ושתי עמודות חדשות (nullable)
 -- בטבלת Shift. אין שינוי בשורות קיימות ואין מחיקה. ערך ה-enum החדש אינו בשימוש עד שהדגל ONLINE_SHIFT_PAYMENT_ENABLED נפתח.
 ALTER TYPE "PaymentPurpose" ADD VALUE IF NOT EXISTS 'SHIFT_PURCHASE';
 
