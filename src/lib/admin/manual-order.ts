@@ -15,7 +15,7 @@ import { PaymentFlowError, environmentOf } from "@/lib/payments/shared";
 import { createManualShiftOrder, quoteShiftPurchase, startShiftPurchase } from "@/lib/shifts/purchase";
 
 /**
- * "יצירה ידנית עבור לקוח" לכרטיסייה ולססיה: נקודת כניסה אחת לכל אמצעי התשלום. אינה מנגנון תשלום: כל אמצעי מועבר לשירות
+ * "יצירה ידנית עבור לקוח" לכרטיסייה ולמשמרת: נקודת כניסה אחת לכל אמצעי התשלום. אינה מנגנון תשלום: כל אמצעי מועבר לשירות
  * הקיים שלו (Grow, הפעלה ידנית, תשלום דחוי). הזמנת חדר עוברת בנתיבי ההחזקה הקיימים (holds).
  */
 

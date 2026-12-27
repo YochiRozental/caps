@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import type { PrismaClient } from "@/generated/prisma/client";
 
 // "יצירה ידנית עבור לקוח" מקצה לקצה מול PostgreSQL מקומי ייעודי (MANUALORDER_TEST_DATABASE_URL, מסד *_test בלבד) וספק
-// תשלום מדומה: כל אמצעי תשלום בכל סוג (הזמנה, כרטיסייה, ססיה), הסדרת תשלום דחוי, ביטולים, החזרים, כפילויות והרשאות.
+// תשלום מדומה: כל אמצעי תשלום בכל סוג (הזמנה, כרטיסייה, משמרת), הסדרת תשלום דחוי, ביטולים, החזרים, כפילויות והרשאות.
 const testUrl = process.env.MANUALORDER_TEST_DATABASE_URL;
 const SECRET = "manual-order-test-secret-0123456789";
 const HOUR = 3_600_000;
 
-/** יום שני בעוד שבועיים לפחות: עתידי מספיק לביטול עם החזר, ובתוך אופק ההתחלה של ססיה */
+/** יום שני בעוד שבועיים לפחות: עתידי מספיק לביטול עם החזר, ובתוך אופק ההתחלה של משמרת */
 const monday = (() => {
   const d = new Date(Date.now() + 14 * 24 * HOUR);
   while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
@@ -386,7 +386,7 @@ describe("יצירה ידנית עבור לקוח: מול PostgreSQL מקומי"
     assert.equal(await prisma.payment.count(), 1);
   });
 
-  // ───────────── ססיה ─────────────
+  // ───────────── משמרת ─────────────
 
   const shiftBody = () => ({ kind: "SHIFT", roomKey: "ROOM3", windowId: "MORNING", startDate: monday });
   async function buyShift(method: string, over: Record<string, unknown> = {}) {
@@ -401,7 +401,7 @@ describe("יצירה ידנית עבור לקוח: מול PostgreSQL מקומי"
   }
   const refunded = async () => (await prisma.refund.aggregate({ _sum: { amountAgorot: true } }))._sum.amountAgorot ?? 0;
 
-  test("ססיה באשראי: מופעלת רק אחרי אישור הסליקה; ביטול מחזיר את הסכום", async () => {
+  test("משמרת באשראי: מופעלת רק אחרי אישור הסליקה; ביטול מחזיר את הסכום", async () => {
     const r = await buyShift("CARD");
     const paymentId = (r as { paymentId: string }).paymentId;
     await finalize(paymentId);
@@ -416,7 +416,7 @@ describe("יצירה ידנית עבור לקוח: מול PostgreSQL מקומי"
   });
 
   for (const method of ["CASH", "BANK_TRANSFER"] as const) {
-    test(`ססיה ב-${method}: פעילה עם 12 מפגשים ותשלום ידני אחד; אותו מפתח אינו יוצר שנייה; ביטול נרשם להחזר`, async () => {
+    test(`משמרת ב-${method}: פעילה עם 12 מפגשים ותשלום ידני אחד; אותו מפתח אינו יוצר שנייה; ביטול נרשם להחזר`, async () => {
       const clientKey = key();
       const r = await buyShift(method, { clientKey });
       await create({ ...shiftBody(), method, clientKey, expectedAgorot: r.amountAgorot, ...receipt(method) }).catch(() => {});
@@ -432,7 +432,7 @@ describe("יצירה ידנית עבור לקוח: מול PostgreSQL מקומי"
     });
   }
 
-  test("ססיה בתשלום דחוי: פעילה עם חוב; הסדרה במזומן מסמנת את הפריסה כשולמה; ביטול אחרי הסדרה נרשם להחזר", async () => {
+  test("משמרת בתשלום דחוי: פעילה עם חוב; הסדרה במזומן מסמנת את הפריסה כשולמה; ביטול אחרי הסדרה נרשם להחזר", async () => {
     const r = await buyShift("DEFERRED");
     assert.equal((await theShift()).status, "ACTIVE");
     assert.equal((await payments()).length, 0);
@@ -445,7 +445,7 @@ describe("יצירה ידנית עבור לקוח: מול PostgreSQL מקומי"
     assert.equal(await refunded(), r.amountAgorot);
   });
 
-  test("ססיה בתשלום דחוי: הסדרה באשראי; וביטול לפני הסדרה סוגר את החוב בלי החזר", async () => {
+  test("משמרת בתשלום דחוי: הסדרה באשראי; וביטול לפני הסדרה סוגר את החוב בלי החזר", async () => {
     await buyShift("DEFERRED");
     const d = await theDebt();
     const link = await debtPay.startDebtCardPayment({ debtId: d.id, adminId: ids.admin, provider });

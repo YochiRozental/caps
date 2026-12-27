@@ -85,7 +85,7 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
       />
       </div>
       <ShiftWindowsProvider windows={windows}>
-        {/* Suspense: רשימת הססיות קוראת פרמטרים מהכתובת */}
+        {/* Suspense: רשימת המשמרות קוראת פרמטרים מהכתובת */}
         <Suspense>
           <CustomerSections
             key={`${user.id}:${user.status}`}

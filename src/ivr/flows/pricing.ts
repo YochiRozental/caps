@@ -8,7 +8,7 @@ import { menuLoop, type Dialog } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import type { Line } from "@/ivr/session";
 
-/** מחירון הססיות להקראה, לשלוחות 4 ו-8: מחיר לשעה כמו בעמוד המחירון באתר */
+/** מחירון המשמרות להקראה, לשלוחות 4 ו-8: מחיר לשעה כמו בעמוד המחירון באתר */
 export function sessionPriceList(windows: ShiftWindowDef[]): string {
   const lines = windows.map(
     (w) =>
@@ -64,7 +64,7 @@ async function trial() {
 export async function pricing(line: Line): Promise<void> {
   const { d } = line;
   await menuLoop(
-    () => d.menu("להזמנה בודדת 1, לכרטיסיות 2, לססיות 3, להטבת התנסות 4", ["1", "2", "3", "4"]),
+    () => d.menu("להזמנה בודדת 1, לכרטיסיות 2, למשמרות 3, להטבת התנסות 4", ["1", "2", "3", "4"]),
     async (key) => {
       if (key === "1") await repeatable(d, await single());
       else if (key === "2") await cards(d);

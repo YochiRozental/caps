@@ -30,7 +30,7 @@ import { isUniqueViolation } from "@/lib/payments/shared";
 /**
  * מחזור החיים של משמרת אחרי היצירה: זכאות, השעיה וחידוש, סגירת יום ביוזמת ההנהלה
  * (שעה חלופית ללקוח), ובקשות שינוי/ביטול.
- * תיעוד תשלום ידני ובירור חיוב "לא ידוע" קיימים רק לססיות מהסדר התשלומים הקודם (בלי עסקת Grow אחת).
+ * תיעוד תשלום ידני ובירור חיוב "לא ידוע" קיימים רק למשמרות מהסדר התשלומים הקודם (בלי עסקת Grow אחת).
  * כל פעולה כאן היא פעולת מנהל (או בקשת לקוח שאינה משנה דבר עד אישור) ונאכפת בשרת מול המסד.
  */
 
@@ -43,13 +43,13 @@ const clip = (value: string | undefined | null, max: number) => value?.trim().sl
 
 // ───────────────────────────── השעיה וחידוש ─────────────────────────────
 
-/** החזרת ססיה מושעית לפעילות ע"י מנהל. אינה נוגעת בשורות התשלום: יתרה שנשארה מהסדר קודם אינה נמחלת ואינה מסומנת כשולמה */
+/** החזרת משמרת מושעית לפעילות ע"י מנהל. אינה נוגעת בשורות התשלום: יתרה שנשארה מהסדר קודם אינה נמחלת ואינה מסומנת כשולמה */
 export async function resumeShift(params: { shiftId: string; adminId: string; now?: Date; db?: PrismaClient }) {
   const { shiftId, adminId, now = new Date(), db = defaultDb } = params;
   await assertAdmin(db, adminId);
   const shift = await db.shift.findUnique({ where: { id: shiftId } });
-  if (!shift) throw new ShiftError("הססיה לא נמצאה", "NOT_FOUND");
-  if (shift.status !== "SUSPENDED") throw new ShiftError("ניתן להפעיל מחדש רק ססיה מושעית", "CONFLICT");
+  if (!shift) throw new ShiftError("המשמרת לא נמצאה", "NOT_FOUND");
+  if (shift.status !== "SUSPENDED") throw new ShiftError("ניתן להפעיל מחדש רק משמרת מושעית", "CONFLICT");
   await db.shift.update({
     where: { id: shiftId },
     data: { status: "ACTIVE", resumedAt: now, resumedById: adminId, suspendedAt: null, suspensionReason: null },
@@ -57,7 +57,7 @@ export async function resumeShift(params: { shiftId: string; adminId: string; no
   return { shiftId };
 }
 
-/** השעיה ידנית ע"י מנהל. המשבצות נשמרות והמשמרת אינה מתבטלת */
+/** השעיה ידנית ע"י מנהל. המשמרות נשמרות והמשמרת אינה מתבטלת */
 export async function suspendShiftManually(params: { shiftId: string; adminId: string; reason: string; now?: Date; db?: PrismaClient }) {
   const { shiftId, adminId, reason, now = new Date(), db = defaultDb } = params;
   await assertAdmin(db, adminId);
@@ -158,7 +158,7 @@ async function adjustChargesForRemovedOccurrences(
 }
 
 /**
- * ססיה בתשלום דחוי שמפגשים הוסרו ממנה: החוב יורד בהתאם (ויתור מתועד), אבל לא מתחת למה שכבר שולם. אידמפוטנטי: מחושב
+ * משמרת בתשלום דחוי שמפגשים הוסרו ממנה: החוב יורד בהתאם (ויתור מתועד), אבל לא מתחת למה שכבר שולם. אידמפוטנטי: מחושב
  * מסכום שורות הפריסה שנותרו.
  */
 async function syncShiftDebt(db: PrismaClient, shiftId: string, actorId: string, reason: string) {
@@ -207,7 +207,7 @@ export async function applyDayClosure(params: { date: string; adminId: string; n
     include: { shift: { select: { sessionModel: true } } },
   });
   let skipped = 0;
-  // מודל 12 המפגשים: חג/סגירה = המועד נדחה (אינו נספר כמפגש שנוצל) והססיה מתארכת בשבוע, בלי זיכוי ובלי תוספת מחיר
+  // מודל 12 המפגשים: חג/סגירה = המועד נדחה (אינו נספר כמפגש שנוצל) והמשמרת מתארכת בשבוע, בלי זיכוי ובלי תוספת מחיר
   for (const occ of live.filter((o) => o.shift.sessionModel === SESSIONS_MODEL)) {
     const postponed = await db.$transaction(async (tx) => {
       const { count } = await tx.shiftOccurrence.updateMany({ where: { id: occ.id, status: "SCHEDULED" }, data: { status: "SKIPPED_CLOSED_DAY", statusNote: `closed_day:${date}` } });
@@ -346,9 +346,9 @@ export async function recordManualPayment(params: {
   if (paidOn > jerusalemTodayIso(now)) throw new ShiftError("תאריך קבלת התשלום לא יכול להיות עתידי", "INVALID");
   const charge = await db.shiftCharge.findUnique({ where: { id: chargeId }, include: { shift: true } });
   if (!charge) throw new ShiftError("החיוב לא נמצא", "NOT_FOUND");
-  // ססיה בעסקת Grow אחת משולמת רק דרך אימות העסקה: תיעוד ידני של קבוצה בודדת היה מסמן שולם בלי שהכסף התקבל
-  if (await db.debt.count({ where: { shiftId: charge.shiftId } })) throw new ShiftError("ססיה בתשלום דחוי: התשלום נרשם דרך החוב של הלקוח", "CONFLICT");
-  if (charge.shift.purchasePaymentId) throw new ShiftError("הססיה משולמת בעסקה אחת ב-Grow ואינה מתועדת ידנית", "CONFLICT");
+  // משמרת בעסקת Grow אחת משולמת רק דרך אימות העסקה: תיעוד ידני של קבוצה בודדת היה מסמן שולם בלי שהכסף התקבל
+  if (await db.debt.count({ where: { shiftId: charge.shiftId } })) throw new ShiftError("משמרת בתשלום דחוי: התשלום נרשם דרך החוב של הלקוח", "CONFLICT");
+  if (charge.shift.purchasePaymentId) throw new ShiftError("המשמרת משולמת בעסקה אחת ב-Grow ואינה מתועדת ידנית", "CONFLICT");
   if (charge.status === "PAID") throw new ShiftError("החיוב כבר שולם", "CONFLICT");
   if (charge.status === "UNKNOWN") throw new ShiftError("מצב החיוב לא ידוע. יש להכריע אותו בבירור החיוב", "CONFLICT");
   if (charge.status !== "PENDING" && charge.status !== "FAILED") throw new ShiftError("לא ניתן לתעד תשלום בחיוב זה", "CONFLICT");
@@ -513,14 +513,14 @@ export async function decideShiftRequest(params: {
   const newRoomKey = (request.proposedRoomKey ?? shift.room.key) as never;
   const newWeekday = request.proposedWeekday ?? shift.weekday;
   const newWindow = request.proposedWindowId ?? shift.windowId;
-  // משבצת שהושבתה מאז ההזמנה נשארת תקפה למשמרת הקיימת (שינוי חדר/יום), אך לא ניתן לעבור אליה
+  // משמרת שהושבתה מאז ההזמנה נשארת תקפה למשמרת הקיימת (שינוי חדר/יום), אך לא ניתן לעבור אליה
   const windowDef = await requireActiveWindow(newWindow, db, { allowInactive: newWindow === shift.windowId });
   if (newRoomKey === shift.room.key && newWeekday === shift.weekday && newWindow === shift.windowId) {
     throw new ShiftError("הבקשה אינה משנה דבר", "INVALID");
   }
-  // המחיר משתנה רק כשהבקשה כוללת מעבר מפורש למשבצת אחרת (אישור מפורש של המנהל למחיר החדש). שינוי חדר/יום בלבד
-  // ממשיך לתמחר לפי המחיר שהמשמרת כבר התחייבה אליו, גם אם מחיר המשבצת (windowId הנוכחי) נערך מאז ההזמנה
-  // מעבר בין חדר רגיל לחדר סדנאות (או להפך) משנה את התמחור, ולכן מתומחר מחדש לפי המשבצת הנוכחית
+  // המחיר משתנה רק כשהבקשה כוללת מעבר מפורש למשמרת אחרת (אישור מפורש של המנהל למחיר החדש). שינוי חדר/יום בלבד
+  // ממשיך לתמחר לפי המחיר שהמשמרת כבר התחייבה אליו, גם אם מחיר המשמרת (windowId הנוכחי) נערך מאז ההזמנה
+  // מעבר בין חדר רגיל לחדר סדנאות (או להפך) משנה את התמחור, ולכן מתומחר מחדש לפי המשמרת הנוכחית
   const windowChanged = request.proposedWindowId !== null;
   const roomClassChanged = (newRoomKey === "WORKSHOP") !== (shift.room.key === "WORKSHOP");
   const repriced = windowChanged || roomClassChanged;
@@ -586,8 +586,8 @@ export async function decideShiftRequest(params: {
 }
 
 /**
- * שינוי חדר/יום/שעה לססיה במודל 12 המפגשים (באישור מנהל ובהתאם לזמינות): אותו מספר מפגשים עתידיים נקבע מחדש מהתאריך
- * שנבחר, בבדיקת התנגשויות תחת נעילת החדר. מחיר שסוכם נשמר, אלא אם הבקשה כוללת מעבר מפורש למשבצת אחרת או לסוג חדר
+ * שינוי חדר/יום/שעה למשמרת במודל 12 המפגשים (באישור מנהל ובהתאם לזמינות): אותו מספר מפגשים עתידיים נקבע מחדש מהתאריך
+ * שנבחר, בבדיקת התנגשויות תחת נעילת החדר. מחיר שסוכם נשמר, אלא אם הבקשה כוללת מעבר מפורש למשמרת אחרת או לסוג חדר
  * אחר (סדנאות / 1+2) — אז תשלומים שטרם שולמו מתעדכנים למחיר החל. תשלום ששולם אינו משתנה.
  */
 async function changeSessions12(p: {
@@ -634,7 +634,7 @@ async function changeSessions12(p: {
         if (!existing) await tx.shiftOccurrence.create({ data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: 0, status: "SKIPPED_CLOSED_DAY", statusNote: occ.skipReason } });
         continue;
       }
-      const appointment = await tx.appointment.create({ data: { userId: shift.userId, roomId: newRoom.id, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "ססיה קבועה" } });
+      const appointment = await tx.appointment.create({ data: { userId: shift.userId, roomId: newRoom.id, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "משמרת קבועה" } });
       const data = { startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, status: "SCHEDULED" as const, statusNote: "changed_by_request", refundedAgorot: 0, month: occ.month };
       if (existing) await tx.shiftOccurrence.update({ where: { id: existing.id }, data });
       else await tx.shiftOccurrence.create({ data: { shiftId: shift.id, date: occ.date, ...data } });

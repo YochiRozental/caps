@@ -166,7 +166,7 @@ async function cancel(s: Session, appointmentId: string) {
       return;
     }
     if ((await prisma.shiftOccurrence.count({ where: { appointmentId } })) > 0) {
-      d.say("זה מפגש ססיה, ביטול מחייב אישור הנהלה, לבקשה, שלוחה 4");
+      d.say("זה מפגש משמרת, ביטול מחייב אישור הנהלה, לבקשה, שלוחה 4");
       return;
     }
     if (user.status === "BLOCKED") {

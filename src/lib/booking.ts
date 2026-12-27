@@ -58,7 +58,7 @@ export function validateTimeRange(
 export const HOLD_DURATION_MINUTES = 10;
 /**
  * מקורות של "שמירה רגילה": החזקה שהלקוח פתח בעצמו, באתר או בטלפון. לכל לקוח לכל היותר אחת כזו, והיא חוסמת אחרים בלבד.
- * החזקת מנהל (ADMIN) וססיה (SHIFT) אינן כאלה: הן ממשיכות לחסום ואינן משוחררות ע"י הלקוח.
+ * החזקת מנהל (ADMIN) ומשמרת (SHIFT) אינן כאלה: הן ממשיכות לחסום ואינן משוחררות ע"י הלקוח.
  */
 export const OWN_HOLD_SOURCES: readonly BookingSource[] = ["WEB", "IVR"];
 

@@ -14,7 +14,7 @@ interface Row {
   start: string;
   end: string;
   price: string;
-  /** מחיר חדר סדנאות; ריק במשבצת חדשה = כפול מהמחיר הרגיל */
+  /** מחיר חדר סדנאות; ריק במשמרת חדשה = כפול מהמחיר הרגיל */
   workshopPrice: string;
   active: boolean;
 }
@@ -47,7 +47,7 @@ const toInput = (r: Row): WindowInput => ({
 
 let newRowCounter = 0;
 
-/** עריכת משבצות המשמרת: שעות ומחיר לכל 4 מפגשים. משפיע על הזמנות חדשות בלבד; ססיות קיימות ממשיכות במחיר ובשעות שנקבעו להן */
+/** עריכת שעות המשמרות: שעות ומחיר לכל 4 מפגשים. משפיע על הזמנות חדשות בלבד; משמרות קיימות ממשיכות במחיר ובשעות שנקבעו להן */
 export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (tone: "success" | "error", text: string) => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,11 +56,11 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
   const load = useCallback(async () => {
     const res = await api<{ windows: ShiftWindowDef[] }>("/api/admin/shifts/windows");
     if (res.ok) setRows((res.data as { windows: ShiftWindowDef[] }).windows.map(fromDef));
-    else setError(res.data.error ?? "שגיאה בטעינת המשבצות");
+    else setError(res.data.error ?? "שגיאה בטעינת שעות המשמרות");
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת המשבצות מהשרת
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת שעות המשמרות מהשרת
     load();
   }, [load]);
 
@@ -71,7 +71,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
   const addRow = () =>
     setRows([...rows, { key: `new-${++newRowCounter}`, name: "", start: "07:00", end: "11:00", price: "", workshopPrice: "", active: true }]);
 
-  // רק שורה שטרם נשמרה אפשר להסיר; משבצת שמורה רק מושבתת
+  // רק שורה שטרם נשמרה אפשר להסיר; משמרת שמורה רק מושבתת
   const removeRow = (key: string) => setRows(rows.filter((r) => r.key !== key));
   const hasNewRows = rows.some((r) => !r.id);
 
@@ -85,7 +85,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
         const windows = (res.data as { windows: ShiftWindowDef[] }).windows;
         setShiftWindowRegistry(windows);
         setRows(windows.map(fromDef));
-        tell("success", "המשבצות והמחירים נשמרו. השינוי חל על הזמנות חדשות.");
+        tell("success", "שעות המשמרות והמחירים נשמרו. השינוי חל על הזמנות חדשות.");
         onChanged();
       } else {
         tell("error", res.data.error ?? "לא ניתן לשמור");
@@ -95,10 +95,10 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
 
   return (
     <section className="space-y-4" data-testid="windows-tab">
-      <SectionTitle hint="מחיר לכל 4 מפגשים (ססיה של 12 מפגשים משולמת במחיר כפול שלושה, בעסקה אחת), כולל מע&quot;מ. חדר סדנאות במחיר נפרד (ברירת מחדל: כפול)">משבצות ומחירים</SectionTitle>
+      <SectionTitle hint="מחיר לכל 4 מפגשים (משמרת של 12 מפגשים משולמת במחיר כפול שלושה, בעסקה אחת), כולל מע&quot;מ. חדר סדנאות במחיר נפרד (ברירת מחדל: כפול)">שעות משמרות ומחירים</SectionTitle>
       <p className="text-sm text-stone-600">
         שינוי שעות או מחיר חל על <strong>הזמנות חדשות ועל שינויים שיאושרו מכאן והלאה</strong>. משמרות קיימות, מופעים וחיובים שכבר נקבעו אינם משתנים.
-        משבצת שאינה נחוצה אפשר להשבית (אין מחיקה, כי משמרות קיימות מצביעות עליה). המחיר הוא בשקלים שלמים.
+        שעות משמרת שאינן נחוצות אפשר להשבית (אין מחיקה, כי משמרות קיימות מצביעות עליהן). המחיר הוא בשקלים שלמים.
       </p>
       <div className="card overflow-x-auto">
         <table className="table-base [&_td]:px-2! [&_th]:px-2!">
@@ -122,7 +122,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
               return (
                 <tr key={r.key}>
                   <td>
-                    <input aria-label="שם משבצת" className="field min-w-32" maxLength={40} value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} />
+                    <input aria-label="שם המשמרת" className="field min-w-32" maxLength={40} value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} />
                   </td>
                   <td>
                     <input aria-label="שעת התחלה" type="time" step={900} dir="ltr" className="field" value={r.start} onChange={(e) => update(r.key, { start: e.target.value })} />
@@ -137,7 +137,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
                     <input aria-label="מחיר ל-4 מפגשים בחדר סדנאות" type="number" min={1} step={1} inputMode="numeric" dir="ltr" className="field" placeholder={r.price.trim() === "" ? "" : String(Number(r.price) * 2)} value={r.workshopPrice} onChange={(e) => update(r.key, { workshopPrice: e.target.value })} />
                   </td>
                   <td>
-                    <input aria-label="משבצת פעילה" type="checkbox" className="w-5 h-5" checked={r.active} onChange={(e) => update(r.key, { active: e.target.checked })} />
+                    <input aria-label="שעות המשמרת פעילות" type="checkbox" className="w-5 h-5" checked={r.active} onChange={(e) => update(r.key, { active: e.target.checked })} />
                   </td>
                   {hasNewRows && <td>{!r.id && <RemoveRowButton onClick={() => removeRow(r.key)} disabled={busy} />}</td>}
                 </tr>
@@ -149,7 +149,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
       {problem && <Alert tone="error">{problem}</Alert>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-secondary" onClick={addRow} disabled={busy}>
-          הוספת משבצת
+          הוספת שעות משמרת
         </button>
         <button type="button" className="btn btn-primary" onClick={save} disabled={busy || problem !== null}>
           {busy ? "שומר..." : "שמירה"}

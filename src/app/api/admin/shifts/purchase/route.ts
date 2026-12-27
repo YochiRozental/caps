@@ -5,7 +5,7 @@ import { adminPurchaseErrorResponse, adminPurchaseProvider } from "@/lib/shifts/
 import { mutationGuard, readJson, requireAdminUser, str } from "@/lib/shifts/http";
 
 /**
- * ססיה שממתינה לתשלום, מצד המנהל: GET ?shiftId מחזיר את קישור התשלום הקיים; POST verify מאמת מול Grow ומפעיל אם שולם;
+ * משמרת שממתינה לתשלום, מצד המנהל: GET ?shiftId מחזיר את קישור התשלום הקיים; POST verify מאמת מול Grow ומפעיל אם שולם;
  * POST cancel מבטל (רק אחרי שהספק אישר שלא שולם). אין כאן סימון ידני כשולם.
  */
 export async function GET(request: Request) {
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const shift = shiftId
       ? await prisma.shift.findUnique({ where: { id: shiftId }, select: { id: true, userId: true, purchasePaymentId: true } })
       : await prisma.shift.findFirst({ where: { purchasePaymentId: paymentId ?? "" }, select: { id: true, userId: true, purchasePaymentId: true } });
-    if (!shift?.purchasePaymentId) return NextResponse.json({ error: "לא נמצאה עסקה לססיה זו" }, { status: 404 });
+    if (!shift?.purchasePaymentId) return NextResponse.json({ error: "לא נמצאה עסקה למשמרת זו" }, { status: 404 });
     if (action === "verify") return NextResponse.json(await finalizeShiftPayment({ paymentId: shift.purchasePaymentId, provider: gate.provider }));
     if (action === "cancel") return NextResponse.json(await cancelShiftPurchase({ userId: shift.userId, shiftId: shift.id, provider: gate.provider }));
     return NextResponse.json({ error: "פעולה לא תקינה" }, { status: 400 });

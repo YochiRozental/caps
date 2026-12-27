@@ -1,5 +1,5 @@
 /**
- * תווית מצב התשלום של רשומה במסכי הניהול (הזמנות, כרטיסיות, ססיות). לתצוגה בלבד: נגזרת מהנתונים של מנגנון התשלומים
+ * תווית מצב התשלום של רשומה במסכי הניהול (הזמנות, כרטיסיות, משמרות). לתצוגה בלבד: נגזרת מהנתונים של מנגנון התשלומים
  * הקיים (Payment, Debt, יתרות), ואינה משנה מצב ואינה מחליטה על זכאות. "תשלום דחוי" = הזמנה שאושרה עם חוב.
  */
 export type Tone = "ok" | "pending" | "bad" | "neutral";
@@ -30,14 +30,14 @@ export function bookingPaymentState(a: BookingPaymentInput, now: number): Paymen
   if (a.debts.some((d) => d.status === "WAIVED")) return { label: "החוב נמחל", tone: "neutral" };
   if (a.paidCashAgorot > 0) return { label: a.paidFromBalanceMinutes > 0 ? "שולם: כסף ויתרת שעות" : "שולם", tone: "ok" };
   if (a.paidFromBalanceMinutes > 0) return { label: "שולם מיתרת שעות", tone: "ok" };
-  if (a.isSession) return { label: "חלק מססיה", tone: "neutral" };
+  if (a.isSession) return { label: "חלק ממשמרת", tone: "neutral" };
   if (a.paymentStatus === "PAID") return { label: "שולם", tone: "ok" };
   return { label: "ללא תשלום באתר", tone: "neutral" };
 }
 
 type DebtSummary = { status: string };
 
-/** כרטיסייה או ססיה בתשלום דחוי: מצב החוב שנרשם עליה */
+/** כרטיסייה או משמרת בתשלום דחוי: מצב החוב שנרשם עליה */
 function deferredState(debt?: DebtSummary | null): PaymentState {
   if (debt?.status === "PAID") return { label: "שולם (תשלום דחוי)", tone: "ok" };
   if (debt?.status === "WAIVED") return { label: "החוב נסגר בוויתור", tone: "neutral" };
@@ -57,7 +57,7 @@ export function packagePaymentState(source: string, refundPending: boolean, debt
   return { label: "שולם באתר", tone: "ok" };
 }
 
-/** ססיה: עסקה אחת ב-Grow, או יתרות מהסדר התשלומים הקודם */
+/** משמרת: עסקה אחת ב-Grow, או יתרות מהסדר התשלומים הקודם */
 export function shiftPaymentState(s: { status: string; onlinePurchase: boolean; unpaidCharges: number; unknownCharges: number; manualMethod?: string | null; debt?: DebtSummary | null }): PaymentState {
   if (s.debt) return deferredState(s.debt);
   if (s.onlinePurchase && s.manualMethod && s.status !== "CANCELLED") return { label: s.manualMethod === "CASH" ? "שולם במזומן" : "שולם בהעברה בנקאית", tone: "ok" };

@@ -11,7 +11,7 @@ import { PaymentFlowError, audit, environmentOf, isUniqueViolation, lockPaymentR
 
 /**
  * תשלום באשראי (Grow) על חוב של תשלום דחוי, שמנהל פותח עבור הלקוח. Payment אחד (purpose = DEBT) שמקושר לחוב; החוב
- * מסומן כמשולם רק אחרי אימות בצד השרת. אינו יוצר הזמנה, כרטיסייה או ססיה נוספת. קישור פתוח אחד לכל חוב (אינדקס במסד),
+ * מסומן כמשולם רק אחרי אימות בצד השרת. אינו יוצר הזמנה, כרטיסייה או משמרת נוספת. קישור פתוח אחד לכל חוב (אינדקס במסד),
  * ותשלום שמגיע אחרי שהחוב כבר נסגר בדרך אחרת מוחזר ולא נספר פעמיים.
  */
 
@@ -78,7 +78,7 @@ export async function startDebtCardPayment(params: { debtId: string; adminId: st
   return { paymentId: payment.id, checkoutUrl: request.checkoutUrl, amountAgorot: payment.amountAgorot };
 }
 
-/** בקשת התשלום לספק. זהה בכל ניסיון (אידמפוטנטיות); פריסה לתשלומים כמו ברכישה המקורית (כרטיסייה/ססיה בלבד) */
+/** בקשת התשלום לספק. זהה בכל ניסיון (אידמפוטנטיות); פריסה לתשלומים כמו ברכישה המקורית (כרטיסייה/משמרת בלבד) */
 export function debtPaymentRequest(payment: { id: string; debtId: string | null; userId: string; amountAgorot: number; idempotencyKey: string }, installments: boolean) {
   return {
     amountAgorot: payment.amountAgorot,

@@ -2,17 +2,17 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@/generated/prisma/client";
 
-// בדיקות מודל 12 המפגשים לססיות מול PostgreSQL מקומי ייעודי (SESSIONS12_TEST_DATABASE_URL, מסד *_test בלבד):
+// בדיקות מודל 12 המפגשים למשמרות מול PostgreSQL מקומי ייעודי (SESSIONS12_TEST_DATABASE_URL, מסד *_test בלבד):
 // יצירה, שלושה תשלומים מראש, 1+2 במחיר כפול, חגים (לפני ואחרי היצירה), היעדרות, ביטול ע"י הקפסולה ומפגש חלופי,
-// התנגשויות, חידוש, תצוגה, והמרת ססיות קיימות (dry-run, המרה, אידמפוטנטיות, בדיקה ידנית, שימור תשלומים).
+// התנגשויות, חידוש, תצוגה, והמרת משמרות קיימות (dry-run, המרה, אידמפוטנטיות, בדיקה ידנית, שימור תשלומים).
 const testUrl = process.env.SESSIONS12_TEST_DATABASE_URL;
 const HOUR = 3600_000;
 // יום שני 15.2.2027 = היום ותאריך ההתחלה
 const NOW = new Date("2027-02-15T05:00:00Z");
 const START = "2027-02-15";
-const PRICE = 48000; // מחיר קבוצת 4 מפגשים (משבצת בוקר)
+const PRICE = 48000; // מחיר קבוצת 4 מפגשים (משמרת בוקר)
 
-describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", { skip: !testUrl && "SESSIONS12_TEST_DATABASE_URL לא מוגדר" }, () => {
+describe("משמרות: מודל 12 המפגשים מול PostgreSQL מקומי", { skip: !testUrl && "SESSIONS12_TEST_DATABASE_URL לא מוגדר" }, () => {
   let prisma: PrismaClient;
   let svc: typeof import("@/lib/shifts/testing/legacy-shift");
   let s12: typeof import("@/lib/shifts/sessions12");
@@ -82,7 +82,7 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
   const live = (shiftId: string) => prisma.shiftOccurrence.findMany({ where: { shiftId, status: "SCHEDULED" }, orderBy: { date: "asc" } });
   const charges = (shiftId: string) => prisma.shiftCharge.findMany({ where: { shiftId }, orderBy: { month: "asc" } });
 
-  test("ססיה חדשה: 12 מפגשים, 3 קבוצות של 4, שלושה תשלומים קבועים מראש; חודש עם 5 ימי שני אינו משנה דבר", async () => {
+  test("משמרת חדשה: 12 מפגשים, 3 קבוצות של 4, שלושה תשלומים קבועים מראש; חודש עם 5 ימי שני אינו משנה דבר", async () => {
     const res = await create();
     assert.equal(res.status, "ACTIVE");
     const shift = await prisma.shift.findUniqueOrThrow({ where: { id: res.shiftId } });
@@ -109,7 +109,7 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     await assert.rejects(create({ userId: ids.b, roomKey: "ROOM1" }), /התנגשויות|תפוס/);
   });
 
-  test("חג לפני היצירה: המועד נדחה, לא נספר, הססיה מתארכת בשבוע ומועדי התשלום זזים", async () => {
+  test("חג לפני היצירה: המועד נדחה, לא נספר, המשמרת מתארכת בשבוע ומועדי התשלום זזים", async () => {
     await closeDate("2027-03-08");
     const res = await create();
     const occ = await live(res.shiftId);
@@ -176,7 +176,7 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     assert.equal(v.total, 12);
   });
 
-  test("תשלומים מההסדר הקודם: תשלום שמועדו עבר אינו נכנס לחסד ואינו משעה; הססיה מסתיימת בתום התקופה והיתרה נשארת פתוחה", async () => {
+  test("תשלומים מההסדר הקודם: תשלום שמועדו עבר אינו נכנס לחסד ואינו משעה; המשמרת מסתיימת בתום התקופה והיתרה נשארת פתוחה", async () => {
     const res = await create();
     const c = await charges(res.shiftId);
     await life.recordManualPayment({ chargeId: c[0].id, adminId: ids.admin, amountAgorot: PRICE, paidOn: START, confirm: true, now: NOW });
@@ -211,17 +211,17 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     assert.equal((await live(renewed.shiftId)).length, 12);
   });
 
-  test("המרת ססיות קיימות: dry-run בלי כתיבה; המרה חד-משמעית שומרת תשלום ששולם ומשייכת לקבוצה; חריגים לבדיקה ידנית; אידמפוטנטי", async () => {
-    // ססיה ישנה רגילה: 13 מפגשים (שלושה חודשים) -> לבדיקה ידנית (המרה הייתה גורעת מפגש)
+  test("המרת משמרות קיימות: dry-run בלי כתיבה; המרה חד-משמעית שומרת תשלום ששולם ומשייכת לקבוצה; חריגים לבדיקה ידנית; אידמפוטנטי", async () => {
+    // משמרת ישנה רגילה: 13 מפגשים (שלושה חודשים) -> לבדיקה ידנית (המרה הייתה גורעת מפגש)
     const thirteen = await create({ legacyModel: true });
-    // ססיה ישנה עם 12 מפגשים זכאים (מפגש אחד בוטל בעבר) ותשלום ראשון ששולם -> המרה אוטומטית
+    // משמרת ישנה עם 12 מפגשים זכאים (מפגש אחד בוטל בעבר) ותשלום ראשון ששולם -> המרה אוטומטית
     const twelve = await create({ legacyModel: true, userId: ids.b, roomKey: "ROOM4" });
     const lastOcc = (await live(twelve.shiftId)).at(-1)!;
     await prisma.shiftOccurrence.update({ where: { id: lastOcc.id }, data: { status: "CANCELLED", statusNote: "test" } });
     await prisma.appointment.update({ where: { id: lastOcc.appointmentId! }, data: { status: "CANCELLED" } });
     const tc = await charges(twelve.shiftId);
     await life.recordManualPayment({ chargeId: tc[0].id, adminId: ids.admin, amountAgorot: PRICE, paidOn: START, confirm: true, now: NOW });
-    // ססיה ישנה עם 11 מפגשים -> המרה עם השלמה בסוף התקופה
+    // משמרת ישנה עם 11 מפגשים -> המרה עם השלמה בסוף התקופה
     const eleven = await create({ legacyModel: true, roomKey: "WORKSHOP" });
     for (const o of (await live(eleven.shiftId)).slice(-2)) {
       await prisma.shiftOccurrence.update({ where: { id: o.id }, data: { status: "CANCELLED" } });
@@ -252,14 +252,14 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     assert.match(th.conversionNote ?? "", /MANUAL_REVIEW/);
     assert.equal((await live(thirteen.shiftId)).length, 13); // לא שונה דבר
 
-    // אידמפוטנטי: הרצה חוזרת אינה משנה ססיות שהומרו ואינה יוצרת חיובים
+    // אידמפוטנטי: הרצה חוזרת אינה משנה משמרות שהומרו ואינה יוצרת חיובים
     const chargesBefore = await prisma.shiftCharge.count();
     const again = await conv.convertLegacyShifts({ apply: true, adminId: ids.admin, now: NOW });
     assert.equal(again.filter((r) => r.outcome === "SKIP").length, 2);
     assert.equal(await prisma.shiftCharge.count(), chargesBefore);
   });
 
-  test("המרה: ססיה ישנה עם זכויות לשעה חלופית או תשלום במצב לא ידוע מסומנת לבדיקה ידנית בלי שינוי", async () => {
+  test("המרה: משמרת ישנה עם זכויות לשעה חלופית או תשלום במצב לא ידוע מסומנת לבדיקה ידנית בלי שינוי", async () => {
     await closeDate("2027-03-08");
     const withMakeup = await create({ legacyModel: true });
     const unknown = await create({ legacyModel: true, userId: ids.b, roomKey: "ROOM4" });
@@ -269,7 +269,7 @@ describe("ססיות: מודל 12 המפגשים מול PostgreSQL מקומי", 
     assert.ok(dry.find((r) => r.shiftId === unknown.shiftId)!.reasons.includes("charge_status_unknown"));
   });
 
-  test("שינוי חדר/משבצת באישור מנהל: אותו מספר מפגשים עתידיים מועבר בבדיקת זמינות; מעבר משבצת מתמחר תשלומים שטרם שולמו בלבד", async () => {
+  test("שינוי חדר/משמרת באישור מנהל: אותו מספר מפגשים עתידיים מועבר בבדיקת זמינות; מעבר משמרת מתמחר תשלומים שטרם שולמו בלבד", async () => {
     const { MockPaymentProvider } = await import("@/lib/payments/testing/mock-provider");
     const { PrismaMockStore } = await import("@/lib/payments/mock-store");
     const provider = new MockPaymentProvider("s12-secret-0123456789abcdef", new PrismaMockStore(prisma));

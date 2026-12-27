@@ -72,7 +72,7 @@ async function pending(s: Session): Promise<void> {
   });
   if (!payment) return;
   const user = await currentUser(s);
-  const item = payment.purpose === "PACKAGE" ? `כרטיסיית ${payment.packageHours} שעות` : "ססיה";
+  const item = payment.purpose === "PACKAGE" ? `כרטיסיית ${payment.packageHours} שעות` : "משמרת";
   const sim = s.payments.sim;
   const canComplete = user.status === "APPROVED" && sim?.name === payment.provider && payment.idempotencyKey.includes(":ivr-") && !!payment.providerPaymentId;
   const keys = canComplete ? (["1", "2", "3"] as const) : (["2", "3"] as const);
@@ -112,7 +112,7 @@ export async function payments(s: Session): Promise<void> {
     () => d.menu("לרכישה 1, להיסטוריית התנועות 2", ["1", "2"]),
     async (key) => {
       if (key === "2") return history(s);
-      const item = await d.menu("לכרטיסיית שעות 1, לססיה 2, להזמנת קליניקה 3", ["1", "2", "3"]);
+      const item = await d.menu("לכרטיסיית שעות 1, למשמרת 2, להזמנת קליניקה 3", ["1", "2", "3"]);
       if (item === "1") await cards(s);
       else if (item === "2") await sessions(s);
       else await booking(s);

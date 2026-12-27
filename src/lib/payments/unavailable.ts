@@ -13,7 +13,7 @@ export function paymentUnavailableProblem(): string | null {
   return problem;
 }
 
-/** context: ההקשר שבו המשתמש נתקל בכשל (הזמנה, רכישת כרטיסייה או רכישת ססיה), לניסוח מתאים */
+/** context: ההקשר שבו המשתמש נתקל בכשל (הזמנה, רכישת כרטיסייה או רכישת משמרת), לניסוח מתאים */
 export function paymentUnavailableResponse(problem: string, context: "booking" | "package" | "session" = "booking") {
   return NextResponse.json(
     {

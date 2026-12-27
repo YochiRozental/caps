@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { toDebtView } from "@/lib/finance/debts";
 import { listRefundExceptions } from "@/lib/finance/refunds";
 
-/** משלים לשורות ההזמנות של המנהל את נתוני התשלום: חובות (כולל חובות מדיניות), תשלומים, החזרים, חריגי החזר וססיה */
+/** משלים לשורות ההזמנות של המנהל את נתוני התשלום: חובות (כולל חובות מדיניות), תשלומים, החזרים, חריגי החזר ומשמרת */
 export async function withPaymentDetails<T extends { id: string; source: string }>(rows: T[]) {
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return [];

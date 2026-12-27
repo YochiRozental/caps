@@ -2,17 +2,17 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@/generated/prisma/client";
 
-// רכישה מקוונת של ססיה בעסקה אחת (Grow דרך Make, כאן ספק מדומה) מול PostgreSQL מקומי ייעודי (SHIFTPURCHASE_TEST_DATABASE_URL,
+// רכישה מקוונת של משמרת בעסקה אחת (Grow דרך Make, כאן ספק מדומה) מול PostgreSQL מקומי ייעודי (SHIFTPURCHASE_TEST_DATABASE_URL,
 // מסד *_test בלבד): הצלחה, כישלון, רכישה מקבילית, פקיעה, תשלום מאוחר, webhook כפול, חידוש, תשלום ידני ושאין חוב/חסד/השעיה.
 const testUrl = process.env.SHIFTPURCHASE_TEST_DATABASE_URL;
 const NOW = new Date("2027-02-15T03:00:00Z");
 const START = "2027-02-22"; // יום שני
-const PRICE = 48000; // מחיר קבוצת 4 מפגשים (משבצת בוקר)
+const PRICE = 48000; // מחיר קבוצת 4 מפגשים (משמרת בוקר)
 const TOTAL = PRICE * 3;
 const SECRET = "shift-purchase-test-secret-0123456789";
 const MIN = 60_000;
 
-describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", { skip: !testUrl && "SHIFTPURCHASE_TEST_DATABASE_URL לא מוגדר" }, () => {
+describe("רכישה מקוונת של משמרת: מול PostgreSQL מקומי", { skip: !testUrl && "SHIFTPURCHASE_TEST_DATABASE_URL לא מוגדר" }, () => {
   let prisma: PrismaClient;
   let buy: typeof import("@/lib/shifts/purchase");
   let svc: typeof import("@/lib/shifts/testing/legacy-shift");
@@ -97,7 +97,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
   const charges = (shiftId: string) => prisma.shiftCharge.findMany({ where: { shiftId }, orderBy: { month: "asc" } });
   const minutes = (m: number) => new Date(NOW.getTime() + m * MIN);
 
-  test("רכישה: ססיה PENDING, 12 מפגשים שמורים, עסקה אחת במחיר הכולל, ו-3 שורות פריסה ממתינות", async () => {
+  test("רכישה: משמרת PENDING, 12 מפגשים שמורים, עסקה אחת במחיר הכולל, ו-3 שורות פריסה ממתינות", async () => {
     const s = await start();
     assert.equal(s.totalAgorot, TOTAL);
     assert.equal(s.maxPayments, 3);
@@ -143,7 +143,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     await prisma.shiftWindow.update({ where: { id: "MORNING" }, data: { monthlyPriceAgorot: PRICE } });
   });
 
-  test("הצלחה: אימות מלא מפעיל את הססיה אטומית, שלושת החיובים נסגרים, עסקה אחת נספרת, ולא נוצר חוב/חסד/השעיה", async () => {
+  test("הצלחה: אימות מלא מפעיל את המשמרת אטומית, שלושת החיובים נסגרים, עסקה אחת נספרת, ולא נוצר חוב/חסד/השעיה", async () => {
     const s = await start();
     assert.equal((await fin(s.paymentId)).outcome, "PENDING");
     await paid(s.paymentId);
@@ -177,7 +177,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(first.outcome, "PROCESSED");
     assert.equal(first.finalize?.outcome, "SHIFT_ACTIVATED");
     assert.equal(second.outcome, "DUPLICATE");
-    // התראה חדשה על אותה עסקה (אירוע אחר) וקריאות מקבילות: אותה ססיה, בלי הפעלה נוספת
+    // התראה חדשה על אותה עסקה (אירוע אחר) וקריאות מקבילות: אותה משמרת, בלי הפעלה נוספת
     const results = await Promise.all([fin(s.paymentId), fin(s.paymentId), pay.finalizePayment({ paymentId: s.paymentId, provider, now: NOW, recheck: true })]);
     assert.ok(results.every((r) => r.outcome === "ALREADY_ACTIVATED"));
     assert.equal(await prisma.shift.count({ where: { status: "ACTIVE" } }), 1);
@@ -231,34 +231,34 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(unpaid, 0);
   });
 
-  test("רכישה כפולה: אותו מפתח מחזיר אותה רכישה; רכישה פתוחה אחרת נחסמת; ללקוח אחר אותה משבצת נחסמת", async () => {
+  test("רכישה כפולה: אותו מפתח מחזיר אותה רכישה; רכישה פתוחה אחרת נחסמת; ללקוח אחר אותה משמרת נחסמת", async () => {
     const k = key();
     const a1 = await start({ clientKey: k });
     const a2 = await start({ clientKey: k });
     assert.equal(a2.paymentId, a1.paymentId);
     assert.equal(a2.shiftId, a1.shiftId);
-    // אותה משבצת בלי מפתח זהה: ממשיכים את הפתוחה
+    // אותה משמרת בלי מפתח זהה: ממשיכים את הפתוחה
     const a3 = await start({ clientKey: key() });
     assert.equal(a3.paymentId, a1.paymentId);
     assert.equal(a3.resumed, true);
     // רכישה אחרת בזמן שיש פתוחה
     await assert.rejects(start({ windowId: "NOON" }), (e: Error & { code?: string }) => e.code === "PURCHASE_OPEN");
-    // לקוח אחר, אותה משבצת, בזמן שההחזקה בתוקף
+    // לקוח אחר, אותה משמרת, בזמן שההחזקה בתוקף
     await assert.rejects(start({ userId: ids.b }), /תפוס|התנגשויות/);
     assert.equal(await prisma.payment.count(), 1);
     assert.equal(await prisma.shift.count(), 1);
   });
 
-  test("רכישה מקבילית של שני לקוחות על אותה משבצת: בדיוק אחד מצליח", async () => {
+  test("רכישה מקבילית של שני לקוחות על אותה משמרת: בדיוק אחד מצליח", async () => {
     const res = await Promise.allSettled([start({ userId: ids.a }), start({ userId: ids.b })]);
     assert.equal(res.filter((r) => r.status === "fulfilled").length, 1);
     assert.equal(await prisma.shift.count(), 1);
     assert.equal(await prisma.appointment.count({ where: { source: "SHIFT" } }), 12);
   });
 
-  test("תפוגה: החזקה שפקעה אינה חוסמת גם לפני הניקוי, וניקוי משחרר את הססיה", async () => {
+  test("תפוגה: החזקה שפקעה אינה חוסמת גם לפני הניקוי, וניקוי משחרר את המשמרת", async () => {
     await start();
-    // אחרי 31 דקות (לפני ניקוי): לקוח אחר יכול לרכוש את אותה משבצת
+    // אחרי 31 דקות (לפני ניקוי): לקוח אחר יכול לרכוש את אותה משמרת
     const b = await start({ userId: ids.b, now: minutes(31) });
     assert.equal(b.status, "PENDING");
     // ניקוי החזקה של הלקוח הראשון
@@ -267,8 +267,8 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(await prisma.shift.count({ where: { status: "PENDING" } }), 1);
   });
 
-  test("תשלום מאוחר אחרי שחרור: אם המשבצות עדיין פנויות הססיה משוחזרת; אם נתפסו - החזר ידני וחריגה, ללא הפעלה", async () => {
-    // א. משבצות פנויות: משוחזרת
+  test("תשלום מאוחר אחרי שחרור: אם המשמרות עדיין פנויות המשמרת משוחזרת; אם נתפסו - החזר ידני וחריגה, ללא הפעלה", async () => {
+    // א. משמרות פנויות: משוחזרת
     const s1 = await start();
     await buy.expireStaleShiftPurchases({ provider, now: minutes(31) });
     assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: s1.paymentId } })).status, "CANCELLED");
@@ -301,7 +301,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     const cancelled = await buy.cancelShiftPurchase({ userId: ids.a, shiftId: s.shiftId, provider, now: minutes(2) });
     assert.equal(cancelled.cancelled, true);
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId } })).status, "CANCELLED");
-    // משבצות פנויות מיד
+    // משמרות פנויות מיד
     const again = await start({ userId: ids.b, now: minutes(3) });
     assert.equal(again.status, "PENDING");
     // לקוח אחר אינו יכול לבטל
@@ -312,7 +312,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId } })).status, "CANCELLED");
   });
 
-  test("ביטול רכישה ששולמה בינתיים אינו משחרר: הססיה מופעלת", async () => {
+  test("ביטול רכישה ששולמה בינתיים אינו משחרר: המשמרת מופעלת", async () => {
     const s = await start();
     await paid(s.paymentId);
     const r = await buy.cancelShiftPurchase({ userId: ids.a, shiftId: s.shiftId, provider, now: minutes(2) });
@@ -320,7 +320,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId } })).status, "ACTIVE");
   });
 
-  test("התאוששות: התשלום הממתין נסרק ומופעל; ססיה שוחררה בפקיעה נסרקת גם היא", async () => {
+  test("התאוששות: התשלום הממתין נסרק ומופעל; משמרת שוחררה בפקיעה נסרקת גם היא", async () => {
     const s = await start();
     await paid(s.paymentId);
     const sum = await recovery.runPaymentRecovery({ provider, now: minutes(10) });
@@ -350,7 +350,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     await assert.rejects(start(), /18/);
   });
 
-  test("חידוש עצמאי: ססיה חדשה ממתינה מהשבוע שאחרי הסיום, עם אישור מפורש בלבד, ואחרי תשלום פעילה", async () => {
+  test("חידוש עצמאי: משמרת חדשה ממתינה מהשבוע שאחרי הסיום, עם אישור מפורש בלבד, ואחרי תשלום פעילה", async () => {
     const s = await start();
     await paid(s.paymentId);
     await fin(s.paymentId, minutes(1));
@@ -371,7 +371,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(await prisma.shift.count({ where: { status: "ACTIVE" } }), 2);
   });
 
-  test("ססיה קיימת מההסדר הקודם: ללא עסקה מקוונת, ותיעוד תשלום שהתקבל ממשיך לעבוד בלי איחור או חסד", async () => {
+  test("משמרת קיימת מההסדר הקודם: ללא עסקה מקוונת, ותיעוד תשלום שהתקבל ממשיך לעבוד בלי איחור או חסד", async () => {
     const res = await svc.createLegacyShift({ userId: ids.a, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW });
     assert.equal(res.status, "ACTIVE");
     const shift = await prisma.shift.findUniqueOrThrow({ where: { id: res.shiftId } });
@@ -386,7 +386,7 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(view.onlinePurchase, false);
   });
 
-  test("מנהל פותח ססיה עבור לקוח באותה עסקה אחת: ממתינה עד אימות, נרשם ביומן, ואין תשלום ידני", async () => {
+  test("מנהל פותח משמרת עבור לקוח באותה עסקה אחת: ממתינה עד אימות, נרשם ביומן, ואין תשלום ידני", async () => {
     await assert.rejects(start({ adminId: ids.b }), { code: "FORBIDDEN" }, "רק מנהל");
     const s = await start({ adminId: ids.admin });
     assert.equal(s.totalAgorot, TOTAL);

@@ -73,7 +73,7 @@ async function purchaseBlock(s: Session): Promise<string | null> {
   const user = await currentUser(s);
   if (user.status !== "APPROVED") return renderMessage("NOT_APPROVED", "ivr");
   if (needsAdultDeclaration(user)) return "לפני רכישה יש להצהיר על גיל 18 בשלוחה 6";
-  if (!s.payments.sim || !isOnlineShiftPaymentEnabled()) return "לקביעת ססיה פנו להנהלה בשלוחה 9";
+  if (!s.payments.sim || !isOnlineShiftPaymentEnabled()) return "לקביעת משמרת פנו להנהלה בשלוחה 9";
   return null;
 }
 
@@ -117,7 +117,7 @@ async function purchase(s: Session, choice: Choice): Promise<"done" | "change"> 
           d.say("המחיר השתנה");
           continue;
         }
-        d.say(`המפגשים שמורים עד ${say.clock(new Date(started.holdExpiresAt))}, הססיה תופעל רק אחרי אימות התשלום`);
+        d.say(`המפגשים שמורים עד ${say.clock(new Date(started.holdExpiresAt))}, המשמרת תופעל רק אחרי אימות התשלום`);
         if (!(await simulatePayment(s, started.providerPaymentId!, started.totalAgorot))) {
           d.say(G.cancelled);
           return "done";
@@ -125,7 +125,7 @@ async function purchase(s: Session, choice: Choice): Promise<"done" | "change"> 
         const { outcome } = await committing(finalizeShiftPayment({ paymentId: started.paymentId, provider }));
         settled = outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED" || outcome === "PAYMENT_REVIEW";
         if (outcome === "PAYMENT_REVIEW") d.say(G.unknown);
-        else if (settled) d.say(`תשלום הבדיקה התקבל, הססיה הופעלה, המפגש הראשון ב${day(quote.dates[0])}`);
+        else if (settled) d.say(`תשלום הבדיקה התקבל, המשמרת הופעלה, המפגש הראשון ב${day(quote.dates[0])}`);
         else d.say("התשלום לא בוצע, לא חויבתם");
         return "done";
       } finally {
@@ -150,7 +150,7 @@ async function newSession(s: Session) {
   const choice: Choice = { roomKey: await pickRoom(s), window: await pickWindow(s, windows), startDate: await pickDate(s) };
   for (;;) {
     if ((await purchase(s, choice)) === "done") return;
-    const key = await s.d.menu("לשינוי משבצת 1, תאריך 2, קליניקה 3", ["1", "2", "3"]);
+    const key = await s.d.menu("לשינוי משמרת 1, תאריך 2, קליניקה 3", ["1", "2", "3"]);
     if (key === "1") choice.window = await pickWindow(s, windows);
     else if (key === "2") choice.startDate = await pickDate(s);
     else choice.roomKey = await pickRoom(s);
@@ -165,14 +165,14 @@ async function renew(s: Session, shift: ShiftView) {
   }
   const window = (await listShiftWindows({ activeOnly: true })).find((w) => w.id === shift.windowId);
   if (!window) {
-    s.d.say("המשבצת אינה פעילה עוד, לשירות 9");
+    s.d.say("המשמרת אינה פעילה עוד, לשירות 9");
     return;
   }
   const choice = { roomKey: shift.room.key as RoomKey, window, startDate: renewalStartDate(shift), renewedFromShiftId: shift.id };
   if ((await purchase(s, choice)) === "change") s.d.say("לחידוש במועד אחר פנו להנהלה בשלוחה 9");
 }
 
-const REQUEST_NOTICE = "זו בקשה להנהלה, היא אינה משנה דבר ואינה מחזירה כסף, הססיה והתשלום נשארים עד להחלטה";
+const REQUEST_NOTICE = "זו בקשה להנהלה, היא אינה משנה דבר ואינה מחזירה כסף, המשמרת והתשלום נשארים עד להחלטה";
 
 async function submit(s: Session, shift: ShiftView, kind: "CHANGE" | "CANCEL", proposed?: { roomKey?: RoomKey; weekday?: number; windowId?: string }) {
   if ((await s.d.menu(`${REQUEST_NOTICE}, לשליחה 1, לחזרה 2`, ["1", "2"])) !== "1") return;
@@ -185,8 +185,8 @@ async function changeRequest(s: Session, shift: ShiftView) {
   const windows = await listShiftWindows({ activeOnly: true });
   const proposed: { roomKey?: RoomKey; weekday?: number; windowId?: string } = {};
   for (;;) {
-    const [room, weekdayLabel, slot, send, back] = "לשינוי קליניקה 1, יום 2, משבצת 3, לשליחת הבקשה 4, לחזרה כוכבית".split(", ");
-    // אין משבצות פעילות: אין ממה לבחור, והאפשרות אינה מוצעת
+    const [room, weekdayLabel, slot, send, back] = "לשינוי קליניקה 1, יום 2, משמרת 3, לשליחת הבקשה 4, לחזרה כוכבית".split(", ");
+    // אין משמרות פעילות: אין ממה לבחור, והאפשרות אינה מוצעת
     const key = await s.d.choose("", [["1", room], ["2", weekdayLabel], windows.length > 0 && ["3", slot], ["4", send]], back);
     if (key === "1") {
       proposed.roomKey = await pickRoom(s);
@@ -222,7 +222,7 @@ async function describe(shift: ShiftView) {
     SHIFT_STATUS_TEXT[shift.status]?.label ?? "",
     next ? `המפגש הבא ${day(next.date)}` : "",
     shift.sessions ? shift.sessions.remaining === 1 ? "נותר מפגש אחד" : `נותרו ${shift.sessions.remaining} מפגשים` : "",
-    shift.status === "SUSPENDED" ? `הססיה מושעית: ${suspensionText(shift.suspensionReason)}` : "",
+    shift.status === "SUSPENDED" ? `המשמרת מושעית: ${suspensionText(shift.suspensionReason)}` : "",
     shift.makeupMinutesRemaining ? `מגיעות לכם ${say.duration(shift.makeupMinutesRemaining)} חלופיות` : "",
     request ? `בקשה ${{ PENDING: "ממתינה", APPROVED: "אושרה", REJECTED: "נדחתה" }[request.status]}` : "",
   ]
@@ -236,7 +236,7 @@ async function mine(s: Session) {
     async () => {
       const list = (await getMyShifts({ userId: s.userId })).shifts.filter((x) => x.status !== "CANCELLED" && x.status !== "PENDING");
       if (!list.length) {
-        s.d.say("אין לכם ססיות");
+        s.d.say("אין לכם משמרות");
         throw new Nav("back");
       }
       index = Math.min(index, list.length - 1);
@@ -310,7 +310,7 @@ export async function sessions(s: Session): Promise<void> {
   }
 
   await menuLoop(
-    () => d.menu("לססיות שלכם 1, למשבצות ומחירים 2, לססיה חדשה 3", ["1", "2", "3"]),
+    () => d.menu("למשמרות שלכם 1, למשמרות ומחירים 2, למשמרת חדשה 3", ["1", "2", "3"]),
     async (key) => {
       if (key === "1") await mine(s);
       else if (key === "2") await prices(s);

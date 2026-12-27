@@ -22,7 +22,7 @@ export interface Session extends Line {
 }
 
 export interface LinePayments {
-  /** ספק לפעולות בקו. null = זרימת התשלום אינה פעילה: אין הזמנה, כרטיסיות וססיות בקו */
+  /** ספק לפעולות בקו. null = זרימת התשלום אינה פעילה: אין הזמנה, כרטיסיות ומשמרות בקו */
   provider: PaymentProvider | null;
   /** ספק ההדמיה (בדיקות): רק איתו אפשר לשלם בכסף בטלפון */
   sim: SimPaymentProvider | null;

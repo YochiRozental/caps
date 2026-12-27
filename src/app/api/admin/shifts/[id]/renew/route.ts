@@ -4,7 +4,7 @@ import { startShiftRenewal } from "@/lib/shifts/purchase";
 import { adminPurchaseErrorResponse, adminPurchaseProvider } from "@/lib/shifts/admin-purchase-http";
 import { mutationGuard, readJson, requireAdminUser, str } from "@/lib/shifts/http";
 
-/** חידוש ססיה של לקוח לתקופה נוספת של 12 מפגשים: באישור מפורש, במחיר הנוכחי, בעסקה אחת ב-Grow. אין חידוש אוטומטי */
+/** חידוש משמרת של לקוח לתקופה נוספת של 12 מפגשים: באישור מפורש, במחיר הנוכחי, בעסקה אחת ב-Grow. אין חידוש אוטומטי */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = adminPurchaseProvider();
   if (gate.response) return gate.response;

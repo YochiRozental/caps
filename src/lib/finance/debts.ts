@@ -113,7 +113,7 @@ export async function applyDebtPayment(
     where: { id: debt.id },
     data: { paidAgorot, ...(closes ? { status: closedStatus({ paidAgorot, waivedAgorot: debt.waivedAgorot }), resolvedAt: p.now, resolvedById: p.adminId } : {}) },
   });
-  // ססיה בתשלום דחוי שהחוב שלה נסגר: שורות הפריסה מסומנות כשולמות
+  // משמרת בתשלום דחוי שהחוב שלה נסגר: שורות הפריסה מסומנות כשולמות
   if (closes && debt.shiftId) {
     await tx.shiftCharge.updateMany({ where: { shiftId: debt.shiftId, status: "PENDING" }, data: { status: "PAID", paidAt: p.now, note: `debt_paid:${debt.id}` } });
   }
@@ -214,7 +214,7 @@ const include = {
   payments: { where: { status: "PENDING" as const }, select: { id: true } },
 } satisfies Prisma.DebtInclude;
 
-/** הקשרים לכרטיסייה/ססיה/קישור פתוח אינם חובה: מסכים שאינם צריכים אותם לא טוענים אותם */
+/** הקשרים לכרטיסייה/משמרת/קישור פתוח אינם חובה: מסכים שאינם צריכים אותם לא טוענים אותם */
 type FullDebtRow = Prisma.DebtGetPayload<{ include: typeof include }>;
 type DebtRow = Omit<FullDebtRow, "package" | "shift" | "payments"> & Partial<Pick<FullDebtRow, "package" | "shift" | "payments">>;
 

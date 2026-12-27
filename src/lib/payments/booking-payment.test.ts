@@ -479,7 +479,7 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     assert.equal((await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider: lateSuccessProvider, now: afterExpiry })).outcome, "LATE_REFUNDED");
     assert.equal(await prisma.refund.count({ where: { paymentId: started.paymentId } }), 1);
 
-    // והחדר פנוי למשתמש אחר (ההזמנה אכן שוחררה, לא רק "סומנה" כמבוטלת תוך השארת המשבצת תפוסה)
+    // והחדר פנוי למשתמש אחר (ההזמנה אכן שוחררה, לא רק "סומנה" כמבוטלת תוך השארת המשמרת תפוסה)
     await hold(userB, "ROOM3", 10, { now: afterExpiry });
   });
 

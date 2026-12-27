@@ -217,7 +217,7 @@ enum PaymentPurpose {
   PACKAGE
   SHIFT_MONTH
   DEBT
-  /// רכישה מקוונת של ססיה שלמה (12 מפגשים) בעסקה אחת מול Grow, עם פריסה לעד 3 תשלומים. קשורה לססיה דרך Shift.purchasePaymentId
+  /// רכישה מקוונת של משמרת שלמה (12 מפגשים) בעסקה אחת מול Grow, עם פריסה לעד 3 תשלומים. קשורה למשמרת דרך Shift.purchasePaymentId
   SHIFT_PURCHASE
 }
 
@@ -271,7 +271,7 @@ model Payment {
   adminPricedById      String?
   hoursPackage      HoursPackage?
   shiftCharge       ShiftCharge?
-  /// רכישה מקוונת של ססיה (purpose = SHIFT_PURCHASE): הססיה שהתשלום הזה מפעיל
+  /// רכישה מקוונת של משמרת (purpose = SHIFT_PURCHASE): המשמרת שהתשלום הזה מפעיל
   shiftPurchase     Shift?             @relation("ShiftPurchasePayment")
   debtSettlement    DebtSettlement?
   /// תשלום על חוב (purpose = DEBT): החוב שהתשלום מסדיר. באינדקס חלקי במסד: תשלום ממתין אחד בלבד לכל חוב
@@ -562,7 +562,7 @@ model Debt {
   kind          String      @default("BOOKING")
   /// ההזמנה שבגינה נוצר חוב מדיניות (ביטול מאוחר / אי הגעה / חריגה). ייחודי לסוג: אין חיוב כפול על אותו אירוע
   sourceAppointmentId String?
-  /// חוב על כרטיסייה או ססיה שהופעלו בתשלום דחוי. לכל היותר אחד מהשלושה: הזמנה, כרטיסייה, ססיה
+  /// חוב על כרטיסייה או משמרת שהופעלו בתשלום דחוי. לכל היותר אחד מהשלושה: הזמנה, כרטיסייה, משמרת
   packageId     String?     @unique
   package       HoursPackage? @relation(fields: [packageId], references: [id], onDelete: Restrict)
   shiftId       String?     @unique
@@ -708,7 +708,7 @@ model PaymentAuthorization {
 }
 
 // ───────────────────────── משמרות קבועות (שלב G) ─────────────────────────
-// משמרת = הזמנה קבועה של אותו חדר, באותו יום בשבוע ובאותה משבצת, לשלושה חודשים קלנדריים (החודש שבו היא מתחילה ועוד
+// משמרת = הזמנה קבועה של אותו חדר, באותו יום בשבוע ובאותן שעות, לשלושה חודשים קלנדריים (החודש שבו היא מתחילה ועוד
 // שניים). כל מופע הוא Appointment מאושר (source = SHIFT), ולכן כל מנגנון הזמינות וההתנגשויות הקיים חל עליו כמות שהוא.
 // כל הסכומים באגורות. ShiftCharge הוא פריסה פנימית של התשלום (עסקה אחת ב-Grow); שורות חודשיות נשארו מהסדר התשלומים הקודם.
 
@@ -720,18 +720,18 @@ enum ShiftMakeupStatus {
 }
 
 enum ShiftStatus {
-  /// נוצרה והמשבצות שמורות, ממתינה לאישור החיוב הראשון (או לבירור מנהל אם מצב החיוב לא ידוע)
+  /// נוצרה והמשמרות שמורות, ממתינה לאישור החיוב הראשון (או לבירור מנהל אם מצב החיוב לא ידוע)
   PENDING
   ACTIVE
-  /// חיוב נכשל ותקופת החסד חלפה. המשבצות נשמרות; אין שימוש עד החלטת מנהל
+  /// חיוב נכשל ותקופת החסד חלפה. המשמרות נשמרות; אין שימוש עד החלטת מנהל
   SUSPENDED
   CANCELLED
   /// תקופת המשמרת הסתיימה
   ENDED
 }
 
-/// משבצות המשמרות (שעות ומחיר חודשי), ניתנות לעריכה ע"י מנהל. משמרת שומרת רק את ה-id, ולכן עריכה משפיעה על הזמנות חדשות
-/// ועל שינויים מאושרים בלבד: מופעים וחיובים קיימים נשארים כפי שנקבעו. אין מחיקה (משבצת שאינה בשימוש מושבתת)
+/// שעות המשמרות (ומחיר חודשי), ניתנות לעריכה ע"י מנהל. משמרת שומרת רק את ה-id, ולכן עריכה משפיעה על הזמנות חדשות
+/// ועל שינויים מאושרים בלבד: מופעים וחיובים קיימים נשארים כפי שנקבעו. אין מחיקה (שעות משמרת שאינן בשימוש מושבתות)
 model ShiftWindow {
   id                 String   @id
   name               String
@@ -783,7 +783,7 @@ model Shift {
   status         ShiftStatus   @default(PENDING)
   /// מחיר מופע ממוצע (חודשי ÷ 4) בעת היצירה. מידע בלבד: החיוב בפועל הוא סכום מחירי המופעים (ShiftOccurrence.priceAgorot)
   occurrencePriceAgorot Int
-  /// המחיר החודשי של המשבצת בעת היצירה (תמונת מצב), באגורות. 0 = משמרת ישנה שתומחרה לפי מופע
+  /// המחיר החודשי של המשמרת בעת היצירה (תמונת מצב), באגורות. 0 = משמרת ישנה שתומחרה לפי מופע
   monthlyPriceAgorot Int @default(0)
   /// מפתח אידמפוטנטיות ליצירה (לחיצה כפולה/רענון מחזירים את אותה משמרת)
   idempotencyKey String?       @unique
@@ -794,17 +794,17 @@ model Shift {
   resumedById    String?
   cancelledAt    DateTime?
   cancelReason   String?
-  /// מודל הססיה: SESSIONS_12 (המודל המאושר: 12 מפגשים זכאים בשלוש קבוצות של 4, שלושה תשלומים מראש) או MONTHS_3
+  /// מודל המשמרת: SESSIONS_12 (המודל המאושר: 12 מפגשים זכאים בשלוש קבוצות של 4, שלושה תשלומים מראש) או MONTHS_3
   /// (מודל ישן של שלושה חודשים קלנדריים; נשאר רק עד ההמרה). קבוצות התשלום ב-SESSIONS_12 הן ShiftCharge.month = S1..S3
   sessionModel   String        @default("MONTHS_3")
   sessionsTotal  Int           @default(12)
-  /// רכישה מקוונת: העסקה היחידה (Payment, purpose = SHIFT_PURCHASE) שמכסה את כל 12 המפגשים. null = ססיה שנוצרה ע"י מנהל
+  /// רכישה מקוונת: העסקה היחידה (Payment, purpose = SHIFT_PURCHASE) שמכסה את כל 12 המפגשים. null = משמרת שנוצרה ע"י מנהל
   /// (תשלום ידני). שלושת ה-ShiftCharge נשארים כשורות פריסה פנימיות ומסומנים כשולמים יחד, בלי Payment נפרד לכל אחד
   purchasePaymentId String? @unique
   purchasePayment Payment? @relation("ShiftPurchasePayment", fields: [purchasePaymentId], references: [id], onDelete: Restrict)
-  /// ססיה ממתינה לתשלום מקוון (PENDING): עד מתי המפגשים שמורים. אחרי המועד המפגשים אינם חוסמים והססיה משוחררת
+  /// משמרת ממתינה לתשלום מקוון (PENDING): עד מתי המפגשים שמורים. אחרי המועד המפגשים אינם חוסמים והמשמרת משוחררת
   holdExpiresAt  DateTime?
-  /// חידוש: הססיה הקודמת שממנה נוצרה תקופה זו (באישור מפורש)
+  /// חידוש: המשמרת הקודמת שממנה נוצרה תקופה זו (באישור מפורש)
   renewedFromShiftId String?
   /// המרה מהמודל הישן: מועד ותיעוד (או סיבת העברה לבדיקה ידנית)
   convertedAt    DateTime?
@@ -812,7 +812,7 @@ model Shift {
   occurrences    ShiftOccurrence[]
   charges        ShiftCharge[]
   requests       ShiftChangeRequest[]
-  /// ססיה שהופעלה בתשלום דחוי: החוב שנרשם עליה (purchasePaymentId = null)
+  /// משמרת שהופעלה בתשלום דחוי: החוב שנרשם עליה (purchasePaymentId = null)
   debt           Debt?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
@@ -941,7 +941,7 @@ model ShiftChangeRequest {
   kind             ShiftRequestKind
   status           ShiftRequestStatus @default(PENDING)
   reason           String?
-  /// שינוי מבוקש (רק ל-CHANGE): חדר / יום בשבוע / משבצת
+  /// שינוי מבוקש (רק ל-CHANGE): חדר / יום בשבוע / שעות המשמרת
   proposedRoomKey  String?
   proposedWeekday  Int?
   proposedWindowId String?
@@ -985,7 +985,7 @@ enum CronRunStatus {
   FAILED
 }
 
-/// תיעוד הרצות של עבודות מתוזמנות (תחזוקת ססיות, התאוששות תשלומים). שורת RUNNING אחת לכל עבודה בכל רגע (אינדקס ייחודי חלקי) = מניעת ריצה מקבילה
+/// תיעוד הרצות של עבודות מתוזמנות (תחזוקת משמרות, התאוששות תשלומים). שורת RUNNING אחת לכל עבודה בכל רגע (אינדקס ייחודי חלקי) = מניעת ריצה מקבילה
 model CronRun {
   id         String        @id @default(cuid())
   job        String

@@ -82,7 +82,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     if (new Date(at).getUTCDay() === 6) at += 86_400_000;
     bookingDate = new Date(at).toISOString().slice(0, 10);
     await prisma.openingWindow.create({ data: { date: bookingDate, startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
-    // שעות שבועיות לאותו יום: בסיס לססיה של 12 שבועות
+    // שעות שבועיות לאותו יום: בסיס למשמרת של 12 שבועות
     await prisma.openingWindow.create({ data: { weekday: new Date(at).getUTCDay(), startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
 
     app = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig()) }));
@@ -1443,8 +1443,8 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(after.status, "PENDING");
   });
 
-  test("ססיה: ביטול בתשלום משחרר את המפגשים, הצלחה מפעילה, ובקשת ביטול נרשמת", async () => {
-    // משבצת שבתוך שעות הפעילות ופנויה ל-12 המפגשים
+  test("משמרת: ביטול בתשלום משחרר את המפגשים, הצלחה מפעילה, ובקשת ביטול נרשמת", async () => {
+    // משמרת שבתוך שעות הפעילות ופנויה ל-12 המפגשים
     const { quoteShiftPurchase } = await import("@/lib/shifts/purchase");
     const { listShiftWindows } = await import("@/lib/shifts/windows-db");
     let free = 0;
@@ -1455,7 +1455,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
         break;
       }
     }
-    assert.ok(free, "אין משבצת פנויה לבדיקה");
+    assert.ok(free, "אין משמרת פנויה לבדיקה");
     const toPayment = [PASSWORD, "4", "3", "1", String(free), ddmm(), "1"];
     const cancelled = await dial();
     await cancelled.press(...toPayment);
@@ -1466,7 +1466,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const call = await dial();
     await call.press(...toPayment);
     await call.press("1");
-    assert.match(call.reply, /הססיה הופעלה/);
+    assert.match(call.reply, /המשמרת הופעלה/);
     const [shift] = await prisma.shift.findMany({ where: { userId, status: "ACTIVE" } });
     assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: "CONFIRMED" } }), 12);
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: shift.purchasePaymentId! } });
@@ -1815,7 +1815,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     }
   }
 
-  test("הססיות שלכם: הבאה 1 וקודמת 6 רק כשיש לאן, ורשימה ריקה", async () => {
+  test("המשמרות שלכם: הבאה 1 וקודמת 6 רק כשיש לאן, ורשימה ריקה", async () => {
     await setShifts(3);
     const call = await dial();
     await call.press(PASSWORD, "4", "1");
@@ -1843,7 +1843,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await setShifts(0);
     const none = await dial();
     await none.press(PASSWORD, "4", "1");
-    assert.match(none.reply, /אין לכם ססיות/, none.reply);
+    assert.match(none.reply, /אין לכם משמרות/, none.reply);
     assert.doesNotMatch(none.reply, /לבאה|לקודמת|לתשלומים/);
     await none.hangup();
   });

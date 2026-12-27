@@ -23,7 +23,7 @@ import { windowPriceFor, type ShiftWindowDef } from "@/lib/shifts/windows";
 import { ShiftError, type ShiftConflict } from "@/lib/shifts/errors";
 
 /**
- * תכנון ססיה קבועה (היצירה עצמה ברכישה: purchase.ts). כל מופע הוא Appointment מאושר (source = SHIFT), ולכן מנגנון הזמינות וההתנגשויות הקיים
+ * תכנון משמרת קבועה (היצירה עצמה ברכישה: purchase.ts). כל מופע הוא Appointment מאושר (source = SHIFT), ולכן מנגנון הזמינות וההתנגשויות הקיים
  * (blockingAppointmentWhere + נעילת ה-advisory של אזור החדר) חל עליו כמות שהוא: הזמנות רגילות, החזקות פעילות ומשמרות
  * אחרות חוסמות, והבדיקה והיצירה אטומיות תחת אותה נעילה. הבדיקה בממשק (preview) היא הצעה בלבד.
  */
@@ -46,7 +46,7 @@ export interface ShiftPlan {
   conflicts: ShiftConflict[];
   startDate: string;
   endDate: string;
-  /** המחיר ל-4 מפגשים של המשבצת (תמונת מצב ליצירה) */
+  /** המחיר ל-4 מפגשים של המשמרת (תמונת מצב ליצירה) */
   monthlyPriceAgorot: number;
   /** שלוש שורות הפריסה הפנימיות (S1..S3), כולן במסגרת העסקה האחת */
   groups: { month: string; dueDate: string; count: number; amountAgorot: number; isFirst: boolean }[];
@@ -61,18 +61,18 @@ export interface PlanInput {
   windowId: string;
   startDate: string;
   now?: Date;
-  /** שינוי מאושר של משמרת קיימת רשאי להמשיך להשתמש במשבצת שהושבתה מאז (לא מזמינים אותה מחדש ללקוחות) */
+  /** שינוי מאושר של משמרת קיימת רשאי להמשיך להשתמש במשמרת שהושבתה מאז (לא מזמינים אותה מחדש ללקוחות) */
   allowInactiveWindow?: boolean;
   /**
-   * מחיר חודשי לתמחור המופעים, במקום מחיר המשבצת הנוכחי (ראו decideShiftRequest): שינוי מאושר שאינו כולל מעבר
-   * מפורש למשבצת אחרת ממשיך לתמחר לפי המחיר שהלקוח כבר התחייב אליו, גם אם מחיר המשבצת עצמה נערך מאז.
+   * מחיר חודשי לתמחור המופעים, במקום מחיר המשמרת הנוכחי (ראו decideShiftRequest): שינוי מאושר שאינו כולל מעבר
+   * מפורש למשמרת אחרת ממשיך לתמחר לפי המחיר שהלקוח כבר התחייב אליו, גם אם מחיר המשמרת עצמה נערך מאז.
    */
   priceOverrideAgorot?: number;
 }
 
 /**
- * תכנון ססיה חדשה: 12 מפגשים זכאים מתאריך ההתחלה. התשלום הוא עסקה אחת על המחיר הכולל; שלוש הקבוצות של 4 נשמרות כשורות
- * פריסה פנימיות (לדוחות ולהחזרים). חג נדחה ומאריך את הססיה. לא כולל זמינות החדר.
+ * תכנון משמרת חדשה: 12 מפגשים זכאים מתאריך ההתחלה. התשלום הוא עסקה אחת על המחיר הכולל; שלוש הקבוצות של 4 נשמרות כשורות
+ * פריסה פנימיות (לדוחות ולהחזרים). חג נדחה ומאריך את המשמרת. לא כולל זמינות החדר.
  */
 export async function buildPlan(input: PlanInput, db: PrismaClient = defaultDb): Promise<ShiftPlan> {
   const { startDate, now = new Date() } = input;
@@ -111,7 +111,7 @@ export async function planOccurrences(
   if (!track) throw new ShiftError(msg("ACCOUNT_SETUP_PENDING"), "INVALID");
 
   const baseWindow = await requireActiveWindow(windowId, db, { allowInactive: allowInactiveWindow });
-  // חדר סדנאות מתומחר במחיר חודשי נפרד; מכאן והלאה monthlyPriceAgorot של המשבצת הוא המחיר החל על החדר שנבחר
+  // חדר סדנאות מתומחר במחיר חודשי נפרד; מכאן והלאה monthlyPriceAgorot של המשמרת הוא המחיר החל על החדר שנבחר
   const shiftWindow: ShiftWindowDef = { ...baseWindow, monthlyPriceAgorot: windowPriceFor(baseWindow, roomKey) };
   const windows = await loadWindows();
   const conflicts: ShiftConflict[] = [];
@@ -132,7 +132,7 @@ export async function planOccurrences(
       return occ;
     }
     const rejection = hoursRejection(windows, startTime, endTime, "SHIFT", track);
-    // לקוח בלי מגדר יכול לקבוע ססיה רק כשכל המפגשים בחלונות משפחות
+    // לקוח בלי מגדר יכול לקבוע משמרת רק כשכל המפגשים בחלונות משפחות
     if (rejection && track === "FAMILIES") throw new ShiftError(rejection, "INVALID");
     if (rejection) conflicts.push({ date, reason: renderMessage(rejection) });
     return occ;
@@ -180,7 +180,7 @@ export async function assertShiftEligible(userId: string, db: PrismaClient = def
 // ───────────────────────────── יום בשבוע ─────────────────────────────
 
 /**
- * היום בשבוע של ססיה נגזר מתאריך ההתחלה, ולכן תאריך ההתחלה הוא תמיד מועד המפגש הראשון. יום שנשלח במפורש חייב להתאים
+ * היום בשבוע של משמרת נגזר מתאריך ההתחלה, ולכן תאריך ההתחלה הוא תמיד מועד המפגש הראשון. יום שנשלח במפורש חייב להתאים
  * לתאריך (אחרת INVALID); שבת נדחית בבדיקת היום הקיימת (planOccurrences)
  */
 export function shiftWeekdayForStart(startDate: string, requested?: number): number {

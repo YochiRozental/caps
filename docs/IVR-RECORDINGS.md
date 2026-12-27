@@ -140,7 +140,7 @@
 | `001.wav` | `booking.menu1` | להזמנת קליניקה 1 |
 | `002.wav` | `booking.menu2` | להזמנות שלי 2 |
 | `003.wav` | `booking.menu3` | לכרטיסיות ויתרה 3 |
-| `004.wav` | `booking.menu4` | לססיות 4 |
+| `004.wav` | `booking.menu4` | למשמרות 4 |
 | `005.wav` | `booking.menu5` | לתשלומים ורכישות 5 |
 | `006.wav` | `booking.menu6` | לחשבון שלי 6 |
 | `007.wav` | `booking.menu7` | להסבר 7 |
@@ -196,7 +196,7 @@
 | `010.wav` | `myBookings.noRefund` | בלי החזר |
 | `011.wav` | `myBookings.refunded` | התשלום הוחזר, מועד הופעת הזיכוי תלוי בחברת האשראי |
 | `012.wav` | `myBookings.refundPending` | החזר הכסף נרשם ויטופל |
-| `013.wav` | `myBookings.sessionMeeting` | זה מפגש ססיה, ביטול מחייב אישור הנהלה, לבקשה, שלוחה 4 |
+| `013.wav` | `myBookings.sessionMeeting` | זה מפגש משמרת, ביטול מחייב אישור הנהלה, לבקשה, שלוחה 4 |
 | `014.wav` | `myBookings.blockedCancel` | החשבון חסום ולא ניתן לבטל, לפתיחת פנייה להנהלה 1 |
 | `015.wav` | `myBookings.inquiryExists` | כבר קיימת פנייה להזמנה זו |
 | `016.wav` | `myBookings.notFound` | ההזמנה לא נמצאה |
@@ -232,27 +232,27 @@
 | `021.wav` | `payments.alreadyActivated` | הרכישה כבר שולמה והופעלה |
 | `022.wav` | `payments.cannotVerify` | לא הצלחנו לוודא את מצב התשלום, אל תשלמו שוב, פנו לשירות |
 | `023.wav` | `payments.menu` | לרכישה 1, להיסטוריית התנועות 2 |
-| `024.wav` | `payments.buyWhat` | לכרטיסיית שעות 1, לססיה 2, להזמנת קליניקה 3 |
+| `024.wav` | `payments.buyWhat` | לכרטיסיית שעות 1, למשמרת 2, להזמנת קליניקה 3 |
 | `025.wav` | `payments.requestCancelOption` | לבקשת ביטול 3 |
 | `026.wav` | `payments.usedOrExpiredOption` | לשנוצלו או פגו 4 |
 | `027.wav` | `payments.repeat3` | לשמיעה חוזרת 3 |
 | `028.wav` | `payments.cardsMenuNoCancel` | לפרטים 1, לרכישה 2 |
 
-## ססיות: תיקייה `90/8`
+## משמרות: תיקייה `90/8`
 
 | קובץ | מזהה | נוסח |
 |---|---|---|
-| `001.wav` | `sessions.menu` | לססיות שלכם 1, למשבצות ומחירים 2, לססיה חדשה 3 |
+| `001.wav` | `sessions.menu` | למשמרות שלכם 1, למשמרות ומחירים 2, למשמרת חדשה 3 |
 | `002.wav` | `sessions.pendingPurchase` | יש רכישה הממתינה לתשלום, להמשך 1, לביטולה 2 |
-| `003.wav` | `sessions.none` | אין לכם ססיות |
-| `004.wav` | `sessions.windowInactive` | המשבצת אינה פעילה עוד, לשירות 9 |
+| `003.wav` | `sessions.none` | אין לכם משמרות |
+| `004.wav` | `sessions.windowInactive` | המשמרת אינה פעילה עוד, לשירות 9 |
 | `005.wav` | `sessions.renewByManagement` | לחידוש במועד אחר פנו להנהלה בשלוחה 9 |
-| `006.wav` | `sessions.bookByManagement` | לקביעת ססיה פנו להנהלה בשלוחה 9 |
-| `007.wav` | `sessions.changeChoice` | לשינוי משבצת 1, תאריך 2, קליניקה 3 |
+| `006.wav` | `sessions.bookByManagement` | לקביעת משמרת פנו להנהלה בשלוחה 9 |
+| `007.wav` | `sessions.changeChoice` | לשינוי משמרת 1, תאריך 2, קליניקה 3 |
 | `008.wav` | `sessions.firstDate` | הקישו תאריך המפגש הראשון בארבע ספרות, יום וחודש, וסולמית |
-| `009.wav` | `sessions.requestNotice` | זו בקשה להנהלה, היא אינה משנה דבר ואינה מחזירה כסף, הססיה והתשלום נשארים עד להחלטה |
+| `009.wav` | `sessions.requestNotice` | זו בקשה להנהלה, היא אינה משנה דבר ואינה מחזירה כסף, המשמרת והתשלום נשארים עד להחלטה |
 | `010.wav` | `sessions.sendOrBack` | לשליחה 1, לחזרה 2 |
-| `011.wav` | `sessions.changeMenu` | לשינוי קליניקה 1, יום 2, משבצת 3, לשליחת הבקשה 4, לחזרה כוכבית |
+| `011.wav` | `sessions.changeMenu` | לשינוי קליניקה 1, יום 2, משמרת 3, לשליחת הבקשה 4, לחזרה כוכבית |
 | `012.wav` | `sessions.weekdays` | לראשון 1, לשני 2, לשלישי 3, לרביעי 4, לחמישי 5, לשישי 6 |
 | `013.wav` | `sessions.nothingChanged` | לא נבחר שינוי |
 | `014.wav` | `sessions.paidOnce` | שולמה בעסקה אחת |
@@ -276,7 +276,7 @@
 | `007.wav` | `info.sectionNumber` | הקישו את מספר הסעיף וסולמית |
 | `008.wav` | `info.noSection` | אין סעיף כזה |
 | `009.wav` | `info.documentUnavailable` | המסמך אינו זמין כרגע, לשירות 9 |
-| `010.wav` | `info.pricingMenu` | להזמנה בודדת 1, לכרטיסיות 2, לססיות 3, להטבת התנסות 4 |
+| `010.wav` | `info.pricingMenu` | להזמנה בודדת 1, לכרטיסיות 2, למשמרות 3, להטבת התנסות 4 |
 | `011.wav` | `info.cardKind` | לקפסולות 1, לסדנאות 2 |
 | `012.wav` | `info.workshopCards` | כרטיסיית סדנאות מנוצלת רק בחדר הסדנאות |
 | `013.wav` | `info.priceUnavailable` | המחירון אינו זמין כרגע |
@@ -297,7 +297,7 @@
 | `008.wav` | `service.guestMessagePrompt` | אמרו את שמכם ואז הקליטו את ההודעה אחרי הצפצוף |
 | `009.wav` | `service.finishHash` | וסיימו בסולמית |
 | `010.wav` | `service.messageSent` | ההודעה נשלחה, נחזור אליכם בהקדם |
-| `011.wav` | `service.cancelKind` | להזמנת חדר 1, לכרטיסיית שעות 2, למסלול ססיות 3, לאחר 4 |
+| `011.wav` | `service.cancelKind` | להזמנת חדר 1, לכרטיסיית שעות 2, למסלול משמרות 3, לאחר 4 |
 | `012.wav` | `service.callbackNumber` | הקישו מספר לחזרה וסולמית |
 | `013.wav` | `service.confirmCallback` | לאישור 1, למספר אחר 2 |
 | `014.wav` | `service.cancelReceived` | בקשת הביטול נמסרה |

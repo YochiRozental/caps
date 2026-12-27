@@ -2,7 +2,7 @@ import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Line, Session } from "@/ivr/session";
 
-// מחירון הססיות בקו (שלוחות 4 ו-8): מחיר לשעה, זהה לזה שבעמוד המחירון באתר. ללא מסד נתונים.
+// מחירון המשמרות בקו (שלוחות 4 ו-8): מחיר לשעה, זהה לזה שבעמוד המחירון באתר. ללא מסד נתונים.
 
 const windows = [
   { id: "A", name: "בוקר", startMinutes: 7 * 60, endMinutes: 11 * 60, monthlyPriceAgorot: 48000, workshopMonthlyPriceAgorot: 96000, active: true, sortOrder: 0 },
@@ -39,7 +39,7 @@ test("שלוחה 8 בחירה 3: מחיר לשעה לקפסולה ולסדנאו
   );
 });
 
-test("שלוחה 4, למשבצות ומחירים: אותו מחירון כמו בשלוחה 8", async () => {
+test("שלוחה 4, למשמרות ומחירים: אותו מחירון כמו בשלוחה 8", async () => {
   process.env.SHIFTS_ENABLED = "true";
   const { sessions } = await import("@/ivr/flows/sessions");
   const { sessionPriceList } = await import("@/ivr/flows/pricing");

@@ -145,7 +145,7 @@ test("קפסולה 1+2: מחיר שעה כפול ממחיר חדר רגיל, מ�
   assert.equal(hourlyAgorotFor({ ...p, hourlyAgorot: 8000 }, "ROOM1_2"), 16000);
 });
 
-test("קפסולה 1+2: שעת שכירות מנכה שעתיים מהיתרה, וססיה במחיר כפול; חדרים אחרים ללא שינוי", async () => {
+test("קפסולה 1+2: שעת שכירות מנכה שעתיים מהיתרה, ומשמרת במחיר כפול; חדרים אחרים ללא שינוי", async () => {
   const { balanceMinutesFor } = await import("@/lib/payments/pricing");
   const { windowPriceFor } = await import("@/lib/shifts/windows");
   assert.equal(balanceMinutesFor("ROOM1_2", 60), 120);

@@ -5,7 +5,7 @@ import { weekdayOf } from "@/lib/shifts/calendar";
 
 const open = () => null;
 
-test("ססיה: 12 מפגשים שבועיים בשלוש קבוצות של 4, שלושה תשלומים במחיר קבוע (ללא חודשים קלנדריים)", () => {
+test("משמרת: 12 מפגשים שבועיים בשלוש קבוצות של 4, שלושה תשלומים במחיר קבוע (ללא חודשים קלנדריים)", () => {
   // 2027-03-01 הוא יום שני
   const plan = planTwelveSessions({ startDate: "2027-03-01", weekday: weekdayOf("2027-03-01"), groupPriceAgorot: 48000, closedReason: open, confirmedOn: "2027-02-20" });
   assert.equal(plan.sessions.length, SESSIONS_TOTAL);
@@ -28,7 +28,7 @@ test("חודש עם חמישה מועדים של היום הקבוע: התשלו
   assert.ok(plan.groups.every((g) => g.amountAgorot === 48000));
 });
 
-test("חג אחד: המועד נדחה, לא נספר כמפגש שנוצל, והססיה מתארכת בשבוע; עדיין 12 מפגשים זכאים", () => {
+test("חג אחד: המועד נדחה, לא נספר כמפגש שנוצל, והמשמרת מתארכת בשבוע; עדיין 12 מפגשים זכאים", () => {
   const plan = planTwelveSessions({ startDate: "2027-03-01", weekday: 1, groupPriceAgorot: 48000, closedReason: (d) => (d === "2027-03-22" ? "חג" : null) });
   assert.equal(plan.sessions.length, 12);
   assert.deepEqual(plan.postponed, [{ date: "2027-03-22", reason: "חג" }]);
@@ -64,7 +64,7 @@ test("ספירת מפגשים: היעדרות לקוח נחשבת כנוצל, ח
   assert.deepEqual(after, { used: 1, remaining: 11, replacementsOwed: 0 });
 });
 
-test("ססיה: אין מועד בשבת, וקלט לא תקין נדחה", () => {
+test("משמרת: אין מועד בשבת, וקלט לא תקין נדחה", () => {
   assert.throws(() => planTwelveSessions({ startDate: "2027-03-06", weekday: 6, groupPriceAgorot: 1, closedReason: open }));
   assert.throws(() => planTwelveSessions({ startDate: "not-a-date", weekday: 1, groupPriceAgorot: 1, closedReason: open }));
   assert.throws(() => planTwelveSessions({ startDate: "2027-03-01", weekday: 1, groupPriceAgorot: 1, closedReason: () => "סגור" }), /12 מועדים/);

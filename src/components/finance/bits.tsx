@@ -12,7 +12,7 @@ export const PAYMENT_STATUS: Record<string, { label: string; tone: "ok" | "pendi
   CANCELLED: { label: "בוטל", tone: "neutral" },
 };
 
-export const PURPOSE_LABEL: Record<string, string> = { BOOKING: "הזמנה", PACKAGE: "חבילת שעות", SHIFT_MONTH: "תשלום ססיה (הסדר קודם)", SHIFT_PURCHASE: "רכישת ססיה", DEBT: "חוב" };
+export const PURPOSE_LABEL: Record<string, string> = { BOOKING: "הזמנה", PACKAGE: "חבילת שעות", SHIFT_MONTH: "תשלום משמרת (הסדר קודם)", SHIFT_PURCHASE: "רכישת משמרת", DEBT: "חוב" };
 
 export const DEBT_STATUS: Record<string, { label: string; tone: "ok" | "pending" | "bad" | "neutral" }> = {
   OPEN: { label: "פתוח", tone: "bad" },
@@ -38,15 +38,15 @@ export const AUDIT_ACTION: Record<string, string> = {
   "shift_makeup.granted": "שעות חלופיות ניתנו",
   "shift_makeup.scheduled": "שעה חלופית שובצה",
   "shift_makeup.waived": "ויתור על שעה חלופית",
-  "shift_window.update": "עדכון משבצת משמרת",
-  "shift_window.create": "משבצת משמרת חדשה",
+  "shift_window.update": "עדכון שעות משמרת",
+  "shift_window.create": "שעות משמרת חדשות",
   "pricing.update": "עדכון מחירון (שעה בודדת / כרטיסיות)",
   BOOKING_APPROVED_WITH_DEBT: "אישור הזמנה עם חוב",
   BOOKING_MANUAL_PAYMENT: "אישור הזמנה עם תשלום ידני",
   PACKAGE_DEFERRED_PURCHASE: "כרטיסייה בתשלום דחוי",
   PACKAGE_CARD_OPENED_BY_ADMIN: "קישור אשראי לכרטיסייה (מנהל)",
-  "shift_purchase.created_by_admin": "יצירת ססיה ע״י מנהל",
-  "shift_purchase.opened_by_admin": "קישור אשראי לססיה (מנהל)",
+  "shift_purchase.created_by_admin": "יצירת משמרת ע״י מנהל",
+  "shift_purchase.opened_by_admin": "קישור אשראי למשמרת (מנהל)",
   DEBT_SETTLED: "הסדרת חוב",
   DEBT_WAIVED: "ויתור על חוב",
   DEBT_REVIEW_OPENED: "חוב הועבר לבירור",
@@ -86,10 +86,10 @@ export const AUDIT_ACTION: Record<string, string> = {
   "shift_session.attendance": "תיעוד נוכחות במפגש",
   "shift_session.cancelled_by_capsule": "ביטול מפגש ע״י הקפסולה",
   "shift_session.replacement_scheduled": "תיאום מפגש חלופי",
-  "shift.extended": "הארכת ססיה (מועד שנדחה)",
-  "shift.change_applied": "שינוי ססיה",
-  "shift.converted_to_sessions12": "המרת ססיה למודל 12 מפגשים",
-  "shift.conversion_manual_review": "ססיה לבדיקה ידנית בהמרה",
+  "shift.extended": "הארכת משמרת (מועד שנדחה)",
+  "shift.change_applied": "שינוי משמרת",
+  "shift.converted_to_sessions12": "המרת משמרת למודל 12 מפגשים",
+  "shift.conversion_manual_review": "משמרת לבדיקה ידנית בהמרה",
 };
 
 export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" });

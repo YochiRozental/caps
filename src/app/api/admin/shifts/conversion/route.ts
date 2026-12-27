@@ -3,7 +3,7 @@ import { conversionSummary, convertLegacyShifts } from "@/lib/shifts/convert";
 import { gateProvider, notFound, requireAdminUser, shiftErrorResponse } from "@/lib/shifts/http";
 
 /**
- * dry-run בלבד של המרת ססיות קיימות למודל 12 המפגשים: מצב לפני/אחרי וחריגים, בלי לכתוב דבר. ההמרה בפועל רצה רק
+ * dry-run בלבד של המרת משמרות קיימות למודל 12 המפגשים: מצב לפני/אחרי וחריגים, בלי לכתוב דבר. ההמרה בפועל רצה רק
  * מהסקריפט scripts/convert-sessions.ts, באישור מפורש ואחרי גיבוי.
  */
 export async function GET() {

@@ -5,7 +5,7 @@ import { writeAudit } from "@/lib/finance/audit";
 import { ShiftError } from "@/lib/shifts/errors";
 import { validateWindowInputs, type ShiftWindowDef, type WindowInput } from "@/lib/shifts/windows";
 
-/** גישה למסד של משבצות המשמרת (שרת בלבד). הסדר: sortOrder ואז שעת התחלה */
+/** גישה למסד של שעות המשמרות (שרת בלבד). הסדר: sortOrder ואז שעת התחלה */
 
 type Row = { id: string; name: string; startMinutes: number; endMinutes: number; monthlyPriceAgorot: number; workshopMonthlyPriceAgorot: number; active: boolean; sortOrder: number };
 const toDef = (r: Row): ShiftWindowDef => ({
@@ -28,7 +28,7 @@ export async function listShiftWindows(opts: { activeOnly?: boolean; db?: Pick<P
   return rows.map(toDef);
 }
 
-/** משבצת להזמנה חדשה או לשינוי מאושר: חייבת להתקיים ולהיות פעילה */
+/** משמרת להזמנה חדשה או לשינוי מאושר: חייבת להתקיים ולהיות פעילה */
 export async function requireActiveWindow(
   id: string,
   db: Pick<PrismaClient, "shiftWindow"> = defaultDb,
@@ -42,8 +42,8 @@ export async function requireActiveWindow(
 const newId = () => `W${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
 
 /**
- * שמירת כל המשבצות בבת אחת (עריכה והוספה; אין מחיקה). עריכה משפיעה רק על הזמנות חדשות ועל שינויים מאושרים:
- * מופעים וחיובים קיימים נשמרים כפי שנקבעו. משבצת שהוסרה מהרשימה מושבתת ולא נמחקת. נרשם ביומן הביקורת.
+ * שמירת כל המשמרות בבת אחת (עריכה והוספה; אין מחיקה). עריכה משפיעה רק על הזמנות חדשות ועל שינויים מאושרים:
+ * מופעים וחיובים קיימים נשמרים כפי שנקבעו. משמרת שהוסרה מהרשימה מושבתת ולא נמחקת. נרשם ביומן הביקורת.
  */
 export async function saveShiftWindows(params: { adminId: string; windows: WindowInput[]; db?: PrismaClient }): Promise<ShiftWindowDef[]> {
   const { adminId, windows, db = defaultDb } = params;
@@ -55,11 +55,11 @@ export async function saveShiftWindows(params: { adminId: string; windows: Windo
     const byId = new Map(existing.map((w) => [w.id, w]));
     const seen = new Set<string>();
     for (const [index, w] of windows.entries()) {
-      if (w.id && !byId.has(w.id)) throw new ShiftError("משבצת לא קיימת", "NOT_FOUND");
-      if (w.id && seen.has(w.id)) throw new ShiftError("משבצת מופיעה פעמיים", "INVALID");
+      if (w.id && !byId.has(w.id)) throw new ShiftError("שעות המשמרת לא נמצאו", "NOT_FOUND");
+      if (w.id && seen.has(w.id)) throw new ShiftError("שעות המשמרת מופיעות פעמיים", "INVALID");
       if (w.id) seen.add(w.id);
       const existingRow = w.id ? byId.get(w.id) : undefined;
-      // מחיר סדנאות שלא נשלח: משבצת קיימת שומרת את מחירה, ומשבצת חדשה מקבלת כפול מהרגיל
+      // מחיר סדנאות שלא נשלח: משמרת קיימת שומרת את מחירה, ומשמרת חדשה מקבלת כפול מהרגיל
       const workshopMonthlyPriceAgorot = w.workshopMonthlyPriceShekel !== undefined
         ? w.workshopMonthlyPriceShekel * 100
         : existingRow?.workshopMonthlyPriceAgorot ?? w.monthlyPriceShekel * 200;

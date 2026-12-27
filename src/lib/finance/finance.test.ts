@@ -1771,9 +1771,9 @@ describe(
       return { shiftId: res.shiftId, NOW };
     }
 
-    test("21-22. יתרה מההסדר הקודם וססיה מושעית מוצגות בתמונה הכספית בלי ספירה כפולה עם חובות", async () => {
+    test("21-22. יתרה מההסדר הקודם ומשמרת מושעית מוצגות בתמונה הכספית בלי ספירה כפולה עם חובות", async () => {
       const { shiftId } = await shiftWorld();
-      // מצב היסטורי: תשלום מרץ סומן בזמנו כאיחור והססיה הושעתה. המערכת כבר אינה יוצרת מצב כזה
+      // מצב היסטורי: תשלום מרץ סומן בזמנו כאיחור והמשמרת הושעתה. המערכת כבר אינה יוצרת מצב כזה
       const march = await prisma.shiftCharge.update({
         where: { shiftId_month: { shiftId, month: "2027-03" } },
         data: { status: "FAILED", failureCode: "manual_payment_overdue" },
@@ -1791,12 +1791,12 @@ describe(
       const sf = await overview.getShiftFinance(at);
       assert.equal(sf.suspendedShifts[0].id, shiftId);
       assert.equal(sf.charges[0].shiftId, shiftId);
-      // יתרת ססיה מיוצגת רק ב-ShiftCharge: אין Debt על הזמנות של ססיה
+      // יתרת משמרת מיוצגת רק ב-ShiftCharge: אין Debt על הזמנות של משמרת
       assert.equal(await prisma.debt.count({ where: { appointment: { shiftOccurrence: { isNot: null } } } }), 0);
       const card = await overview.getCustomerFinance(ids.a, true, at);
       assert.equal(card!.shifts[0].status, "SUSPENDED");
       assert.equal(card!.debts.length, 0);
-      // מודול הססיות סגור: אין יתרות ססיה בסכומים
+      // מודול המשמרות סגור: אין יתרות משמרת בסכומים
       assert.equal((await overview.getFinanceOverview({}, false)).shifts, null);
     });
 

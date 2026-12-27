@@ -5,8 +5,8 @@ import { isOnlineShiftPurchaseAvailable } from "@/lib/payments/online-scope";
 import { SESSIONS_TOTAL } from "@/lib/shifts/sessions-model";
 
 /**
- * הססיות שלי: רשימה וזכאות. הנתיב קיים רק כשהשער פתוח (404 אחרת) ומחזיר נתוני המשתמש עצמו בלבד.
- * רכישה עצמאית (POST /api/shifts/purchase) זמינה רק עם ONLINE_SHIFT_PAYMENT_ENABLED; בלעדיו ססיה נקבעת ע"י ההנהלה ומשולמת בתשלום ידני.
+ * המשמרות שלי: רשימה וזכאות. הנתיב קיים רק כשהשער פתוח (404 אחרת) ומחזיר נתוני המשתמש עצמו בלבד.
+ * רכישה עצמאית (POST /api/shifts/purchase) זמינה רק עם ONLINE_SHIFT_PAYMENT_ENABLED; בלעדיו משמרת נקבעת ע"י ההנהלה ומשולמת בתשלום ידני.
  * onlinePurchase מאפשר לממשק להציג או להסתיר את הרכישה (הנתיבים עצמם נאכפים בשרת).
  */
 export async function GET() {

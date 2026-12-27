@@ -43,7 +43,7 @@ export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת הססיות מהשרת בעת פתיחת העמוד
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- טעינת המשמרות מהשרת בעת פתיחת העמוד
     load();
     // קריאת פרמטר החזרה מהכתובת (קיים רק בדפדפן)
     setReturnId(parseReturnPaymentId(new URLSearchParams(window.location.search).get("purchase")));
@@ -65,9 +65,9 @@ export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
       {data.onlinePurchase?.available && !returnId && <OpenShiftPurchase onChanged={() => void load()} />}
 
       <section className="space-y-4">
-        <SectionTitle hint="שינוי או ביטול של ססיה מחייבים אישור מנהל">הססיות שלי</SectionTitle>
+        <SectionTitle hint="שינוי או ביטול של משמרת מחייבים אישור מנהל">המשמרות שלי</SectionTitle>
         {data.shifts.length === 0 ? (
-          <EmptyState icon="calendar">אין לכם ססיות.</EmptyState>
+          <EmptyState icon="calendar">אין לכם משמרות.</EmptyState>
         ) : (
           <ul className="space-y-4">
             {data.shifts.map((s) => (
@@ -83,14 +83,14 @@ export function ShiftsCenter({ windows }: { windows: ShiftWindowDef[] }) {
 
       {!(data.eligible && data.onlinePurchase?.available) && (
       <section className="space-y-4">
-        <SectionTitle hint="ססיה: 12 מפגשים שבועיים באותו חדר, יום ושעה">ססיה חדשה</SectionTitle>
+        <SectionTitle hint="משמרת: 12 מפגשים שבועיים באותו חדר, יום ושעה">משמרת חדשה</SectionTitle>
         {!data.eligible ? (
           <p className="card p-5 text-sm text-stone-600" data-testid="not-eligible">
-            ססיות זמינות ללקוחות שחשבונם אושר. לשאלות אפשר לפנות אלינו.
+            משמרות זמינות ללקוחות שחשבונם אושר. לשאלות אפשר לפנות אלינו.
           </p>
         ) : (
           <p className="card p-5 text-sm text-stone-600" data-testid="new-shift-contact">
-            רכישת ססיה באתר אינה זמינה כרגע. לקביעת ססיה פנו אלינו. התשלום מתבצע בעסקה אחת ב-Grow על מלוא הסכום.
+            רכישת משמרת באתר אינה זמינה כרגע. לקביעת משמרת פנו אלינו. התשלום מתבצע בעסקה אחת ב-Grow על מלוא הסכום.
           </p>
         )}
       </section>
@@ -114,7 +114,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
       const quote = await api<{ totalAgorot: number }>(`/api/shifts/${shift.id}/renew`);
       if (!quote.ok) return setRenewError(quote.data.error ?? renderMessage("GENERIC_ERROR"));
       const { totalAgorot } = quote.data as { totalAgorot: number };
-      if (!window.confirm(`לחדש את הססיה ל-12 מפגשים נוספים באותו חדר, יום ושעה, במחיר ${shekel(totalAgorot)}? תועברו לדף התשלום.`)) return;
+      if (!window.confirm(`לחדש את המשמרת ל-12 מפגשים נוספים באותו חדר, יום ושעה, במחיר ${shekel(totalAgorot)}? תועברו לדף התשלום.`)) return;
       if (!renewKey.current) renewKey.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
       const res = await api<{ checkoutUrl?: string }>(`/api/shifts/${shift.id}/renew`, { body: { confirm: true, clientKey: renewKey.current, expectedAmountAgorot: totalAgorot } });
       if (!res.ok) return setRenewError(paymentAttemptError(res));
@@ -146,7 +146,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
               {shift.status === "PENDING" ? "ממתינה לתשלום בעסקה אחת (תשלום אחד, ובסכומים גבוהים אפשר לפרוס לתשלומים)." : "שולמה בעסקה אחת. אין תשלומים נוספים."}
             </p>
           ) : (
-            <p className="text-xs text-stone-500 mt-1">ססיה מהסדר תשלומים קודם.</p>
+            <p className="text-xs text-stone-500 mt-1">משמרת מהסדר תשלומים קודם.</p>
           )}
         </div>
         <ToneBadge tone={st.tone}>{st.label}</ToneBadge>
@@ -154,10 +154,10 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
 
       {shift.status === "SUSPENDED" && (
         <Alert tone="error">
-          המשמרת מושעית: {suspensionText(shift.suspensionReason)}. המשבצות שלכם נשמרות, אך אין אפשרות להשתמש במשמרת עד החלטת מנהל.
+          המשמרת מושעית: {suspensionText(shift.suspensionReason)}. המשמרת שלכם נשמרת, אך אין אפשרות להשתמש במשמרת עד החלטת מנהל.
         </Alert>
       )}
-      {shift.status === "PENDING" && !shift.onlinePurchase && <p className="text-sm text-bronze-700">התשלום הראשון ממתין לאישור ההנהלה. המשבצות שמורות עד לאישור.</p>}
+      {shift.status === "PENDING" && !shift.onlinePurchase && <p className="text-sm text-bronze-700">התשלום הראשון ממתין לאישור ההנהלה. המשמרת שמורה עד לאישור.</p>}
       {shift.makeups.length > 0 && (
         <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-3 text-sm space-y-2" data-testid="makeups">
           <p className="font-semibold text-stone-800">
@@ -236,7 +236,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
       {canRenew && (
         <div>
           <button type="button" className="btn btn-primary btn-sm" disabled={renewing} onClick={renew} data-testid="renew-shift">
-            חידוש הססיה ל-12 מפגשים נוספים
+            חידוש המשמרת ל-12 מפגשים נוספים
           </button>
         </div>
       )}
@@ -297,10 +297,10 @@ function RequestDialog({ shift, windows, kind, onClose, onSent }: { shift: Shift
   }
 
   return (
-    <Dialog title={kind === "CANCEL" ? "פנייה למנהל: ביטול ססיה" : "פנייה למנהל: שינוי ססיה"} labelId={`req-${shift.id}`} onClose={onClose}>
+    <Dialog title={kind === "CANCEL" ? "פנייה למנהל: ביטול משמרת" : "פנייה למנהל: שינוי משמרת"} labelId={`req-${shift.id}`} onClose={onClose}>
       <p className="text-sm text-stone-600">
-        הססיה היא התחייבות ל-12 מפגשים, ולכן שינוי או ביטול אפשריים רק באישור מנהל. הפנייה <strong>אינה משנה דבר ואינה מבצעת החזר אוטומטי</strong>:
-        היא תיבדק על ידי מנהל, ועד להחלטתו הססיה והתשלום נשארים כפי שהם. היעדרות ממפגש אינה מזכה בהחזר או בזיכוי.
+        המשמרת היא התחייבות ל-12 מפגשים, ולכן שינוי או ביטול אפשריים רק באישור מנהל. הפנייה <strong>אינה משנה דבר ואינה מבצעת החזר אוטומטי</strong>:
+        היא תיבדק על ידי מנהל, ועד להחלטתו המשמרת והתשלום נשארים כפי שהם. היעדרות ממפגש אינה מזכה בהחזר או בזיכוי.
       </p>
       {kind === "CHANGE" && (
         <div className="grid sm:grid-cols-3 gap-3">
@@ -323,7 +323,7 @@ function RequestDialog({ shift, windows, kind, onClose, onSent }: { shift: Shift
             </select>
           </div>
           <div>
-            <label className="field-label" htmlFor="rq-win">משבצת</label>
+            <label className="field-label" htmlFor="rq-win">שעות המשמרת</label>
             <select id="rq-win" className="field" value={windowId} onChange={(e) => setWindowId(e.target.value)}>
               <option value="">ללא שינוי</option>
               {windows.filter((w) => w.active).map((w) => (
