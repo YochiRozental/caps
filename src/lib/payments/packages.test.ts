@@ -1158,7 +1158,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.equal(d.holdExpiresAt, h.holdExpiresAt!.toISOString());
     assert.ok(Math.abs(Date.parse(d.serverNow) - Date.now()) < 5000);
     assert.deepEqual([d.fullPriceAgorot, d.availableBalanceMinutes, d.durationMinutes], [7500, 30, 60]);
-    assert.deepEqual(d.plan, { packageMinutes: 30, cashAgorot: 3750, discountAgorot: 0, fullyCoveredByBalance: false });
+    assert.deepEqual(d.plan, { packageMinutes: 30, cashAgorot: 3750, discountAgorot: 0, discountLabel: null, fullyCoveredByBalance: false });
     assert.equal(d.payment, null);
 
     await assert.rejects(() => views.getHoldDetails(h.id, userB), { code: "NOT_FOUND" });
@@ -1954,17 +1954,18 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     const cards = await (await import("@/lib/payments/catalog-db")).listCatalog();
     assert.deepEqual(cards.filter((c) => !c.workshop).map((c) => c.hours), [5, 10, 20]);
     assert.deepEqual(cards.filter((c) => c.workshop).map((c) => c.hours), [5, 10, 20]);
-    assert.deepEqual(cards.filter((c) => c.trialEligible).map((c) => c.id), ["regular-5"]);
+    const intro = await prisma.promotion.findUniqueOrThrow({ where: { id: "intro-25" } });
+    assert.deepEqual(intro.cardIds, ["regular-5"]);
+    assert.deepEqual([intro.discountType, intro.discountValue, intro.appliesToBooking, intro.usageLimit, intro.active, intro.published], ["PERCENT", 25, true, "INTRO", true, true]);
   });
 
   test("קטלוג: הוספה, שינוי והשבתה חלים על רכישות חדשות בלבד; רכישה שבתהליך וכרטיסייה שנרכשה אינן משתנות", async () => {
     const catalog = await import("@/lib/payments/catalog-db");
     const original = await catalog.listCatalog();
-    const save = (cards: typeof original | (Omit<(typeof original)[number], "id" | "trialEligible"> & { id?: string })[]) => catalog.saveCatalog({ adminId, cards });
+    const save = (cards: typeof original | (Omit<(typeof original)[number], "id"> & { id?: string })[]) => catalog.saveCatalog({ adminId, cards });
     try {
       const added = await save([...original, { name: "7 שעות", hours: 7, priceAgorot: 42000, workshop: false, active: true }]);
       const seven = added.find((c) => c.hours === 7)!;
-      assert.equal(seven.trialEligible, false, "כרטיסייה חדשה אינה מקבלת את הנחת ההיכרות");
       const key = nextKey();
       const started = await pkgs.startPackagePurchase({ userId: userA, hours: 7, clientKey: key, provider });
       assert.equal(started.amountAgorot, 42000);

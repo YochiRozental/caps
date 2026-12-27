@@ -14,7 +14,6 @@ export interface CatalogCard {
   priceAgorot: number;
   workshop: boolean;
   active: boolean;
-  trialEligible: boolean;
 }
 
 export interface CatalogInput {

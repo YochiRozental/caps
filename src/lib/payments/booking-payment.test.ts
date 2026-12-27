@@ -1548,4 +1548,139 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     assert.equal((await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, expectedAmountAgorot: shown })).amountAgorot, shown);
     assert.equal(await prisma.payment.count({ where: { appointmentId: h.id } }), 1);
   });
+
+  // ───────────── ניהול מבצעים ─────────────
+
+  test("מבצעים: כיבוי מבטל את ההנחה, פרסום אינו משפיע, וסכום/אחוז נאכפים בחיוב", async () => {
+    const userId = await mkEligibleUser();
+    const set = (data: object) => prisma.promotion.update({ where: { id: "intro-25" }, data });
+    try {
+      const h = await hold(userId, "ROOM3", 10);
+      const quote = () => svc.quoteHold({ appointmentId: h.id, userId });
+      await set({ active: false });
+      assert.equal((await quote()).discountAgorot, 0);
+      await set({ active: true, published: false, discountType: "AMOUNT", discountValue: 1000, discountLabel: "מבצע" });
+      const q = await quote();
+      assert.deepEqual([q.discountAgorot, q.discountLabel, q.cashAgorot], [1000, "מבצע", q.fullPriceAgorot - 1000]);
+      const started = await svc.startBookingPayment({ appointmentId: h.id, userId, provider });
+      const pay = await payOf(started.paymentId);
+      assert.deepEqual([pay.amountAgorot, pay.discountAgorot, pay.promotionId, pay.discountOnce], [q.cashAgorot, 1000, "intro-25", true]);
+    } finally {
+      await set({ active: true, published: true, discountType: "PERCENT", discountValue: 25, discountLabel: "הנחת היכרות" });
+    }
+  });
+
+  test("מבצעים: מבצע שאינו חד-פעמי חל גם על מי שניצל את ההטבה, ואינו מנצל אותה ללקוח זכאי", async () => {
+    const promo = await prisma.promotion.create({
+      data: { title: "קבוע", discountLabel: "הנחה קבועה", discountType: "PERCENT", discountValue: 30, appliesToBooking: true, usageLimit: "UNLIMITED", active: true },
+    });
+    try {
+      for (const [userId, hour] of [[userA, 10], [await mkEligibleUser(), 12]] as const) {
+        const before = (await userOf(userId)).trialDiscountUsedAt;
+        const { hold: h, started } = await holdAndStart(userId, "ROOM3", hour);
+        const pay = await payOf(started.paymentId);
+        assert.deepEqual([pay.promotionId, pay.discountOnce], [promo.id, false]);
+        await provider.completeCheckout(started.providerPaymentId!, "success");
+        await svc.finalizeBookingPayment({ paymentId: started.paymentId, provider });
+        assert.equal((await apptOf(h.id)).status, "CONFIRMED");
+        const user = await userOf(userId);
+        assert.deepEqual(user.trialDiscountUsedAt, before);
+        assert.equal(user.trialDiscountReservedAppointmentId, null);
+      }
+    } finally {
+      await prisma.promotion.delete({ where: { id: promo.id } });
+    }
+  });
+
+  const specific = (data: object = {}) =>
+    prisma.promotion.create({
+      data: { title: "ספציפי", discountLabel: "הנחת מבצע", discountType: "PERCENT", discountValue: 40, appliesToBooking: true, cardIds: ["regular-5"], usageLimit: "ONCE", active: true, ...data },
+    });
+  const redemption = (userId: string, promotionId: string) => prisma.promotionRedemption.findUnique({ where: { userId_promotionId: { userId, promotionId } } });
+  const pay = async (userId: string, hour: number, outcome: "success" | "failure" = "success") => {
+    const flow = await holdAndStart(userId, "ROOM3", hour);
+    await provider.completeCheckout(flow.started.providerPaymentId!, outcome);
+    await svc.finalizeBookingPayment({ paymentId: flow.started.paymentId, provider });
+    return payOf(flow.started.paymentId);
+  };
+
+  test("מבצע חד-פעמי ספציפי: ניתן גם למי שניצל את ההיכרות, פעם אחת, ואינו נוגע בהטבת ההיכרות", async () => {
+    const promo = await specific();
+    try {
+      assert.equal((await pay(userA, 10, "failure")).promotionId, promo.id);
+      assert.deepEqual([(await redemption(userA, promo.id))?.usedAt, (await redemption(userA, promo.id))?.reservedAppointmentId], [null, null]);
+      await wipe();
+      assert.equal((await pay(userA, 11)).promotionId, promo.id);
+      assert.ok((await redemption(userA, promo.id))?.usedAt);
+      assert.equal((await pay(userA, 12)).discountAgorot, 0);
+
+      const fresh = await mkEligibleUser();
+      assert.equal((await pay(fresh, 13)).promotionId, promo.id);
+      assert.equal((await userOf(fresh)).trialDiscountUsedAt, null);
+      assert.equal((await pay(fresh, 14)).promotionId, "intro-25");
+      assert.ok((await userOf(fresh)).trialDiscountUsedAt);
+      assert.equal((await pay(fresh, 15)).discountAgorot, 0);
+    } finally {
+      await prisma.promotion.delete({ where: { id: promo.id } });
+    }
+  });
+
+  test("מבצע חד-פעמי ספציפי: שתי הזמנות מקבילות מקבלות אותו פעם אחת, ושמירה שפגה משתחררת", async () => {
+    const promo = await specific();
+    try {
+      const h1 = await hold(userA, "ROOM3", 10);
+      const h2 = await extraHold(userA, "ROOM4", 12);
+      const started = await Promise.all([h1, h2].map((h) => svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider })));
+      const discounts = await Promise.all(started.map(async (s) => (await payOf(s.paymentId)).discountAgorot));
+      assert.equal(discounts.filter((d) => d > 0).length, 1);
+      await prisma.appointment.updateMany({ data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+      const h3 = await hold(userA, "ROOM3", 14);
+      assert.ok((await svc.quoteHold({ appointmentId: h3.id, userId: userA })).discountAgorot > 0);
+    } finally {
+      await prisma.promotion.delete({ where: { id: promo.id } });
+    }
+  });
+
+  test("תאריכי תוקף: לפני ההתחלה ואחרי הסיום אין הנחה בהצעה ובחיוב; היום הראשון והאחרון כלולים", async () => {
+    const { jerusalemParts } = await import("@/lib/opening-hours");
+    const day = (offset: number) => jerusalemParts(new Date(Date.now() + offset * 86_400_000)).date;
+    const promo = await specific({ usageLimit: "UNLIMITED" });
+    try {
+      const h = await hold(userA, "ROOM3", 10);
+      const set = (startDate: string | null, endDate: string | null) => prisma.promotion.update({ where: { id: promo.id }, data: { startDate, endDate } });
+      const quoted = async () => (await svc.quoteHold({ appointmentId: h.id, userId: userA })).discountAgorot;
+      await set(day(2), null);
+      assert.equal(await quoted(), 0);
+      await set(null, day(-2));
+      assert.equal(await quoted(), 0);
+      const started = await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider });
+      assert.equal((await payOf(started.paymentId)).discountAgorot, 0);
+      await set(day(0), day(0));
+      assert.ok((await quoted()) > 0);
+    } finally {
+      await prisma.promotion.delete({ where: { id: promo.id } });
+    }
+  });
+
+  test("מבצע חד-פעמי ספציפי לכרטיסייה: נשמר לרכישה, משתחרר כשנכשלה ומנוצל כשהופעלה", async () => {
+    const promo = await specific();
+    const pkgs = await import("@/lib/payments/packages");
+    await prisma.user.update({ where: { id: userA }, data: { adultDeclaredAt: new Date() } });
+    try {
+      const buy = async (n: number, outcome: "success" | "failure") => {
+        const started = await pkgs.startPackagePurchase({ userId: userA, hours: 5, clientKey: `promo-card-key-000${n}`, provider });
+        assert.equal((await redemption(userA, promo.id))?.reservedPaymentId ?? null, (await payOf(started.paymentId)).discountAgorot > 0 ? started.paymentId : null);
+        await provider.completeCheckout(started.providerPaymentId!, outcome);
+        await pkgs.finalizePackagePayment({ paymentId: started.paymentId, provider });
+        return payOf(started.paymentId);
+      };
+      assert.equal((await buy(1, "failure")).promotionId, promo.id);
+      assert.equal((await redemption(userA, promo.id))?.reservedPaymentId, null);
+      assert.equal((await buy(2, "success")).promotionId, promo.id);
+      assert.ok((await redemption(userA, promo.id))?.usedAt);
+      assert.equal((await buy(3, "success")).discountAgorot, 0);
+    } finally {
+      await prisma.promotion.delete({ where: { id: promo.id } });
+    }
+  });
 });

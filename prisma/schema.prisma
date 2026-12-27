@@ -108,6 +108,7 @@ model User {
   shiftChangeRequests ShiftChangeRequest[]
   /// הטבת 25% להזמנה ראשונה בכסף: מועד הניצול בפועל (הזמנה אושרה עם ההנחה). null = עדיין זכאי. לעולם לא מתאפס לאחור
   trialDiscountUsedAt DateTime?
+  promotionRedemptions PromotionRedemption[]
   /// שמורה בלבד: מזהה ההזמנה (PENDING_PAYMENT) שעבורה ה"מקום" בהטבה שמור כרגע, כדי למנוע ניצול כפול ע"י הזמנות מקבילות.
   /// מתאפסת כשההזמנה המחזיקה אותה מתבטלת/נכשלת, ומתקבעת ל-trialDiscountUsedAt כשהיא מאושרת בפועל
   trialDiscountReservedAppointmentId String?
@@ -257,6 +258,12 @@ model Payment {
   packageMinutes    Int                @default(0)
   /// תשלום הזמנה (purpose = BOOKING): כמה מתוך amountAgorot הוא הנחת 25% להזמנה ראשונה שכבר נכלל בסכום (0 = אין הנחה)
   discountAgorot    Int                @default(0)
+  /// המבצע שנתן את discountAgorot, שם ההנחה שהוצג, והאם היא מנצלת את ההטבה החד-פעמית של הלקוח
+  promotionId       String?
+  discountLabel     String?
+  discountOnce      Boolean            @default(true)
+  /// ההנחה מנצלת את המימוש החד-פעמי של המבצע promotionId (ולא את הטבת ההיכרות, ש-discountOnce מציין)
+  discountPromoOnce Boolean            @default(false)
   /// תמחור מנהל להזמנה ידנית הזו בלבד (purpose = BOOKING, packageMinutes = 0): MANUAL (מחיר סופי) או PERCENT (אחוז הנחה).
   /// amountAgorot הוא המחיר הסופי; adminListPriceAgorot המחיר הרגיל המקורי; adminDiscountAgorot ההנחה; adminDiscountBp האחוז
   /// בנקודות בסיס (1% = 100), רק בהנחה באחוזים. adminPricedById המנהל שקבע. לא מתערבב עם discountAgorot (הנחת הזמנה ראשונה). null = תמחור רגיל
@@ -1082,6 +1089,44 @@ model LegalAcceptance {
 /// קטלוג הכרטיסיות (ניהול כרטיסיות > כרטיסיות ומחירים): מקור האמת היחיד למה שאפשר לרכוש באתר, בטלפון ובניהול.
 /// אין מחיקה, רק השבתה. כרטיסיות שנרכשו ותשלומים בתהליך שומרים שעות ומחיר משלהם ואינם תלויים בשורות כאן.
 /// במסד: אינדקס חלקי - כרטיסייה פעילה אחת לכל (hours, workshop)
+/// מבצעים (ניהול מבצעים). ההנחה נאכפת בשרת; אין מחיקה, רק כיבוי
+model Promotion {
+  id               String   @id @default(cuid())
+  title            String
+  badge            String   @default("")
+  description      String   @default("")
+  discountLabel    String
+  discountType     String
+  discountValue    Int
+  appliesToBooking Boolean  @default(false)
+  cardIds          String[] @default([])
+  /// לא בשימוש (הוחלף ב-usageLimit). נשאר לצורך חזרה לגרסה קודמת
+  oncePerCustomer  Boolean  @default(true)
+  /// INTRO = הטבת היכרות משותפת, ONCE = פעם אחת לכל לקוח במבצע הזה, UNLIMITED = ללא הגבלה
+  usageLimit       String   @default("INTRO")
+  /// תאריכי תוקף (YYYY-MM-DD, שעון ירושלים, כולל). null = ללא הגבלה
+  startDate        String?
+  endDate          String?
+  redemptions      PromotionRedemption[]
+  active           Boolean  @default(false)
+  published        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+}
+
+/// מימוש חד-פעמי של מבצע מסוים ע"י לקוח: שמירה להזמנה/לרכישה בתהליך, וניצול סופי
+model PromotionRedemption {
+  userId                String
+  promotionId           String
+  usedAt                DateTime?
+  reservedAppointmentId String?
+  reservedPaymentId     String?
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  promotion             Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, promotionId])
+}
+
 model PackageCatalogItem {
   id            String   @id @default(cuid())
   name          String
@@ -1089,7 +1134,7 @@ model PackageCatalogItem {
   priceAgorot   Int
   workshop      Boolean  @default(false)
   active        Boolean  @default(true)
-  /// הנחת ההיכרות (רק כשהיא כרטיסייה רגילה של 5 שעות). נקבע במיגרציה בלבד: כרטיסייה חדשה אינה מקבלת אותה
+  /// לא בשימוש: הזכאות למבצעים נקבעת ב-Promotion.cardIds. העמודה נשארת לצורך חזרה לגרסה קודמת
   trialEligible Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @default(now()) @updatedAt

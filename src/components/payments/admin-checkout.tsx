@@ -369,6 +369,7 @@ export function AdminCheckout({
                   details.paidCashAgorot + details.payment.discountAgorot
                 }
                 discountAgorot={details.payment.discountAgorot}
+                discountLabel={details.payment.discountLabel ?? undefined}
                 finalAgorot={details.paidCashAgorot}
                 finalLabel="שולם בכסף"
                 shekel={shekel}
@@ -479,6 +480,7 @@ export function AdminCheckout({
           <TrialDiscountBreakdown
             regularAgorot={details.fullPriceAgorot}
             discountAgorot={plan.discountAgorot}
+            discountLabel={plan.discountLabel ?? undefined}
             finalAgorot={plan.cashAgorot}
             finalLabel="לתשלום"
             shekel={shekel}
@@ -516,6 +518,7 @@ export function AdminCheckout({
             <TrialDiscountBreakdown
               regularAgorot={pending.amountAgorot + pending.discountAgorot}
               discountAgorot={pending.discountAgorot}
+              discountLabel={pending.discountLabel ?? undefined}
               finalAgorot={pending.amountAgorot}
               finalLabel="סכום לתשלום"
               shekel={shekel}
@@ -564,7 +567,7 @@ export function AdminCheckout({
           const manualAvailable = details.manualPaymentAvailable === true;
           const active: PayMethod | null = method ?? (hasBalance ? "balance" : cardAvailable ? "card" : null);
           // מחיר התשלום המלא באשראי לפני תמחור מנהל (כולל הנחת הזמנה ראשונה אם חלה), כפי שחושב בשרת
-          const cardRegular = hasBalance ? details.cashOnlyPlan : plan ? { cashAgorot: plan.cashAgorot, discountAgorot: plan.discountAgorot } : null;
+          const cardRegular = hasBalance ? details.cashOnlyPlan : plan ? { cashAgorot: plan.cashAgorot, discountAgorot: plan.discountAgorot, discountLabel: plan.discountLabel } : null;
           const resolved = resolvePricing(details.fullPriceAgorot, pricing);
           const cardFinal = resolved.result?.finalAgorot ?? cardRegular?.cashAgorot ?? details.fullPriceAgorot;
           return (
@@ -649,6 +652,7 @@ export function AdminCheckout({
                       <TrialDiscountBreakdown
                         regularAgorot={details.fullPriceAgorot}
                         discountAgorot={cardRegular.discountAgorot}
+                        discountLabel={cardRegular.discountLabel ?? undefined}
                         finalAgorot={cardRegular.cashAgorot}
                         finalLabel="לתשלום באשראי"
                         shekel={shekel}
