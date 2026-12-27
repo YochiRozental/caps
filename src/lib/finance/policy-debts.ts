@@ -50,7 +50,7 @@ export function overrunFromAgreedAgorot(minutes: number, agreedPriceAgorot: numb
 export const durationMinutes = (a: { startTime: Date; endTime: Date }) => Math.round((a.endTime.getTime() - a.startTime.getTime()) / 60_000);
 
 /** מחיר מחירון של הזמנה לפי התעריף הנוכחי של החדר — לתמונת המצב בעת יצירה בלבד, לא לחיוב בדיעבד (לפי דקה, כך שגם משך שאינו ברבעי שעה מתומחר) */
-export function fullBookingPriceAgorot(a: { startTime: Date; endTime: Date; room: { key: string } }, pricing: Pick<RegularPricingDef, "hourlyAgorot" | "workshopHourlyAgorot">): number {
+export function fullBookingPriceAgorot(a: { startTime: Date; endTime: Date; room: { key: string } }, pricing: Pick<RegularPricingDef, "hourlyAgorot" | "workshopHourlyAgorot" | "roomHourlyAgorot">): number {
   return Math.round((durationMinutes(a) * hourlyAgorotFor(pricing, a.room.key)) / 60);
 }
 
