@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Loading, SectionTitle } from "@/components/ui";
+import { Alert, Icon, Loading, SectionTitle } from "@/components/ui";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { validateCatalog, MAX_CARD_NAME, type CatalogCard, type CatalogInput } from "@/lib/payments/catalog";
 
@@ -56,6 +56,12 @@ export function CatalogTab() {
   };
   const addRow = () => setRows([...rows, { key: `new-${++newRowCounter}`, name: "", hours: "", price: "", workshop: false, active: true }]);
 
+  // רק שורה שטרם נשמרה אפשר להסיר; כרטיסייה שמורה רק מושבתת
+  const removeRow = (key: string) => {
+    setNotice(null);
+    setRows(rows.filter((r) => r.key !== key));
+  };
+
   const inputs = rows.map(toInput);
   const problem = validateCatalog(inputs);
 
@@ -77,7 +83,7 @@ export function CatalogTab() {
         כרטיסייה שאינה נחוצה אפשר להשבית. כרטיסיות חדר סדנאות מוצגות במחירון ואינן נמכרות ברכישה עצמאית.
       </p>
       <div className="card overflow-x-auto">
-        <table className="table-base">
+        <table className="table-base [&_td]:px-2! [&_th]:px-2!">
           <thead>
             <tr>
               <th scope="col">שם הכרטיסייה</th>
@@ -86,6 +92,11 @@ export function CatalogTab() {
               <th scope="col">מחיר לשעה</th>
               <th scope="col">חדר סדנאות</th>
               <th scope="col">פעילה</th>
+              {rows.some((r) => !r.id) && (
+                <th scope="col">
+                  <span className="sr-only">ביטול הוספה</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -94,13 +105,13 @@ export function CatalogTab() {
               return (
                 <tr key={r.key}>
                   <td>
-                    <input aria-label="שם הכרטיסייה" className="field min-w-40" maxLength={MAX_CARD_NAME} value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} />
+                    <input aria-label="שם הכרטיסייה" className="field min-w-32" maxLength={MAX_CARD_NAME} value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} />
                   </td>
                   <td>
-                    <input aria-label="מספר שעות" inputMode="numeric" dir="ltr" className="field w-24" value={r.hours} onChange={(e) => update(r.key, { hours: e.target.value })} />
+                    <input aria-label="מספר שעות" inputMode="numeric" dir="ltr" className="field w-20" value={r.hours} onChange={(e) => update(r.key, { hours: e.target.value })} />
                   </td>
                   <td>
-                    <input aria-label="מחיר כולל" inputMode="decimal" dir="ltr" className="field w-28" value={r.price} onChange={(e) => update(r.key, { price: e.target.value })} />
+                    <input aria-label="מחיר כולל" inputMode="decimal" dir="ltr" className="field w-24" value={r.price} onChange={(e) => update(r.key, { price: e.target.value })} />
                   </td>
                   <td className="whitespace-nowrap tabular-nums">{v.hours > 0 && v.priceAgorot > 0 ? shekel(Math.round(v.priceAgorot / v.hours)) : "—"}</td>
                   <td>
@@ -110,6 +121,15 @@ export function CatalogTab() {
                   <td>
                     <input aria-label="כרטיסייה פעילה" type="checkbox" className="w-5 h-5" checked={r.active} onChange={(e) => update(r.key, { active: e.target.checked })} />
                   </td>
+                  {rows.some((x) => !x.id) && (
+                    <td>
+                      {!r.id && (
+                        <button type="button" className="btn btn-ghost px-3! py-2.5!" aria-label="ביטול הוספת השורה" title="ביטול הוספת השורה" onClick={() => removeRow(r.key)} disabled={busy}>
+                          <Icon name="x" className="w-4 h-4" />
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
