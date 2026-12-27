@@ -62,7 +62,7 @@ type CreateStateProvider = PaymentProvider & {
   findExistingPaymentRequest?(idempotencyKey: string): Promise<{ providerPaymentId: string; checkoutUrl?: string } | null>;
 };
 
-/** הנחת ההתנסות חלה רק על כרטיסייה רגילה של 5 שעות (לא על כרטיסיות אחרות, סדנאות או ססיות) */
+/** הנחת ההתנסות חלה רק על כרטיסייה רגילה של 5 שעות (לא על כרטיסיות אחרות, סדנאות או משמרות) */
 export const TRIAL_CARD_HOURS = 5;
 export const isTrialCardOffer = (hours: number, workshop: boolean) => hours === TRIAL_CARD_HOURS && !workshop;
 

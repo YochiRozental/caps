@@ -24,7 +24,7 @@ const MIN_SECRET_LENGTH = 24;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
-/** תחזוקת הססיות היומית רוכבת על אותו Cron (בלי שירות נוסף). לעולם אינה משנה את תוצאת ההתאוששות */
+/** תחזוקת המשמרות היומית רוכבת על אותו Cron (בלי שירות נוסף). לעולם אינה משנה את תוצאת ההתאוששות */
 async function maintainSessions(now: Date) {
   if (!isShiftsEnabled()) return;
   try {
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
       console.error("[payments] expire stale holds failed", err instanceof Error ? err.name : "unknown");
       return { expired: 0, failed: true as const };
     });
-    // רכישות ססיה שהחזקתן פקעה: אימות מול הספק, ואז הפעלה (אם שולם) או שחרור המפגשים. כשל כאן אינו עוצר את ההתאוששות
+    // רכישות משמרת שהחזקתן פקעה: אימות מול הספק, ואז הפעלה (אם שולם) או שחרור המפגשים. כשל כאן אינו עוצר את ההתאוששות
     const shiftHolds = await expireStaleShiftPurchases({ provider, now }).catch((err) => {
       console.error("[payments] expire stale shift purchases failed", err instanceof Error ? err.name : "unknown");
       return { checked: 0, released: 0, activated: 0, failed: true as const };

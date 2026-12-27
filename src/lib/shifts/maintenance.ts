@@ -9,14 +9,14 @@ import { writeAudit } from "@/lib/finance/audit";
 import { CRON_STALE_RUN_MS, MAKEUP_CREDIT_VALIDITY_DAYS, SHIFT_MAINTENANCE_JOB } from "@/lib/shifts/policy";
 
 /**
- * תחזוקת ססיות: ריצה יומית (ואפשרות להפעלה ידנית) שנותנת שעות חלופיות שטרם ניתנו ומעדכנת את הסטטוס של ססיות שהסתיימו.
- * אינה גובה, אינה יוצרת חיובים, אינה קובעת חוב ואינה משעה: ססיה משולמת בעסקה אחת מול Grow (purchase.ts).
+ * תחזוקת משמרות: ריצה יומית (ואפשרות להפעלה ידנית) שנותנת שעות חלופיות שטרם ניתנו ומעדכנת את הסטטוס של משמרות שהסתיימו.
+ * אינה גובה, אינה יוצרת חיובים, אינה קובעת חוב ואינה משעה: משמרת משולמת בעסקה אחת מול Grow (purchase.ts).
  */
 
 // ───────────────────────────── הרצה יומית ─────────────────────────────
 
 export interface MaintenanceSummary {
-  /** ססיות שתקופתן הסתיימה והסטטוס שלהן עודכן */
+  /** משמרות שתקופתן הסתיימה והסטטוס שלהן עודכן */
   ended: number;
   /** זיכויי שעות חלופיות שניתנו בריצה זו (רשת ביטחון להשלמה) */
   makeupGranted: number;
@@ -49,7 +49,7 @@ async function acquireRun(db: PrismaClient, params: { period: string; trigger: s
 
 /**
  * אידמפוטנטית לחלוטין (Render Cron, מדי יום; הרצה חוזרת/כפולה בטוחה):
- *  1) זיכוי שעות חלופיות שטרם ניתן  2) ססיה פעילה שתאריך הסיום שלה עבר מסומנת ENDED.
+ *  1) זיכוי שעות חלופיות שטרם ניתן  2) משמרת פעילה שתאריך הסיום שלה עבר מסומנת ENDED.
  * שורות התשלום אינן משתנות: יתרה שנשארה מהסדר תשלומים קודם נשארת כפי שהיא וממשיכה להופיע בדוחות.
  * ריצה אחת בכל רגע (CronRun). כל ריצה ותוצאותיה מתועדות.
  */
@@ -111,8 +111,8 @@ export async function refundChargeAmount(params: {
     where: { id: chargeId },
     include: { payment: { include: { refunds: true } }, shift: { select: { purchasePayment: { include: { refunds: true } }, debt: { select: { payments: { where: { status: "SUCCEEDED" }, include: { refunds: true }, orderBy: { createdAt: "asc" } } } } } } },
   });
-  // ססיה שנרכשה מקוונת בעסקה אחת: ההחזר החלקי נגזר מהעסקה היחידה של הססיה (בגבול הסכום ששולם)
-  // ססיה בתשלום דחוי שהוסדר: ההחזר מתוך תשלום ההסדרה שנותרה בו יתרה (או זה שכבר נושא את ההחזר הזה)
+  // משמרת שנרכשה מקוונת בעסקה אחת: ההחזר החלקי נגזר מהעסקה היחידה של המשמרת (בגבול הסכום ששולם)
+  // משמרת בתשלום דחוי שהוסדר: ההחזר מתוך תשלום ההסדרה שנותרה בו יתרה (או זה שכבר נושא את ההחזר הזה)
   const settlements = charge.shift.debt?.payments ?? [];
   const settled = settlements.find((p) => p.refunds.some((r) => r.idempotencyKey === key)) ?? settlements.find((p) => p.amountAgorot > p.refunds.filter((r) => r.status !== "FAILED").reduce((n, r) => n + r.amountAgorot, 0));
   const payment = charge.payment ?? charge.shift.purchasePayment ?? settled;
@@ -154,7 +154,7 @@ export async function refundChargeAmount(params: {
   }
 }
 
-// ───────────────────────────── שחרור משבצות של משמרת שלא אושרה ─────────────────────────────
+// ───────────────────────────── שחרור משמרות של משמרת שלא אושרה ─────────────────────────────
 
 /** משחרר משמרת שלא אושרה: מבטל את הזמנות המפגשים, מסמן את המפגשים והמשמרת כמבוטלים. לא מוחק היסטוריה */
 export async function abortPendingShift(db: PrismaClient, shiftId: string, reason: string, now: Date) {

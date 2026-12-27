@@ -3,7 +3,7 @@ import { listShiftWindows, saveShiftWindows } from "@/lib/shifts/windows-db";
 import type { WindowInput } from "@/lib/shifts/windows";
 import { gateProvider, mutationGuard, notFound, readJson, requireAdminUser, shiftErrorResponse } from "@/lib/shifts/http";
 
-/** כל המשבצות (כולל מושבתות) לעריכה. הרשאת מנהל נבדקת בשרת מול המסד */
+/** כל המשמרות (כולל מושבתות) לעריכה. הרשאת מנהל נבדקת בשרת מול המסד */
 export async function GET() {
   if (!gateProvider()) return notFound();
   const admin = await requireAdminUser();
@@ -31,7 +31,7 @@ function parseWindows(value: unknown): WindowInput[] | null {
 }
 
 /**
- * שמירת המשבצות (שעות ומחיר ל-4 מפגשים בשקלים שלמים). משפיע על הזמנות חדשות ועל שינויים מאושרים בלבד: מופעים וחיובים קיימים
+ * שמירת המשמרות (שעות ומחיר ל-4 מפגשים בשקלים שלמים). משפיע על הזמנות חדשות ועל שינויים מאושרים בלבד: מופעים וחיובים קיימים
  * אינם משתנים. האימות נעשה בשרת, וכל שינוי נרשם ביומן הביקורת.
  */
 export async function PUT(request: Request) {

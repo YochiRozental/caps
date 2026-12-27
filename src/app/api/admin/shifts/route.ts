@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 }
 
 /**
- * פתיחת ססיה עבור לקוח ע"י מנהל: אותה רכישה כמו באתר, בעסקה אחת ב-Grow על מלוא הסכום. הססיה נוצרת כממתינה לתשלום
+ * פתיחת משמרת עבור לקוח ע"י מנהל: אותה רכישה כמו באתר, בעסקה אחת ב-Grow על מלוא הסכום. המשמרת נוצרת כממתינה לתשלום
  * (המפגשים שמורים לזמן ההחזקה) ומופעלת רק אחרי אימות התשלום בשרת. המחיר נקבע בשרת; אידמפוטנטי לפי clientKey.
  */
 export async function POST(request: Request) {
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   const startDate = str(body?.startDate);
   const clientKey = str(body?.clientKey);
   if (!userId || !roomKey || !windowId || !startDate || !clientKey) {
-    return NextResponse.json({ error: "חסרים פרטים ליצירת הססיה" }, { status: 400 });
+    return NextResponse.json({ error: "חסרים פרטים ליצירת המשמרת" }, { status: 400 });
   }
   try {
     const started = await startShiftPurchase({ userId, roomKey, windowId, startDate, clientKey, provider: gate.provider, adminId: admin.user.id });

@@ -11,11 +11,11 @@ import { SESSIONS_PER_PAYMENT, PAYMENTS_COUNT, SESSIONS_TOTAL } from "@/lib/shif
 import type { ShiftWindowDef } from "@/lib/shifts/windows";
 
 /**
- * חיבור מודל 12 המפגשים (sessions-model.ts) לססיות הפעילות. המבנה הקיים נשמר: כל מפגש הוא ShiftOccurrence עם Appointment
+ * חיבור מודל 12 המפגשים (sessions-model.ts) למשמרות הפעילות. המבנה הקיים נשמר: כל מפגש הוא ShiftOccurrence עם Appointment
  * מאושר (source = SHIFT), ולכן מנגנון הזמינות וההתנגשויות הקיים חל עליו כמות שהוא. ההבדלים מהמודל הישן:
  *  - מפגש זכאי מקבל sessionNumber 1..12, וקבוצת התשלום שלו היא occurrence.month = S1/S2/S3 (4 מפגשים לכל קבוצה).
  *  - שלושה ShiftCharge (month = S1..S3) במחיר קבוע לקבוצה, כשורות פריסה פנימיות של העסקה האחת.
- *  - חג/סגירה: המועד נדחה (SKIPPED_CLOSED_DAY, ללא זיכוי), ונוסף מפגש בסוף הססיה.
+ *  - חג/סגירה: המועד נדחה (SKIPPED_CLOSED_DAY, ללא זיכוי), ונוסף מפגש בסוף המשמרת.
  *  - היעדרות לקוח = מפגש שנוצל. היעדרות מוצדקת (חריג מנהל) או ביטול ע"י הקפסולה = מפגש חלופי שמתאם מנהל.
  */
 
@@ -99,7 +99,7 @@ export async function rebalanceSessions12(tx: Tx, shiftId: string) {
   const notLive = await tx.shiftOccurrence.findMany({ where: { shiftId, status: { not: "SCHEDULED" }, sessionNumber: { not: null } }, select: { id: true } });
   if (notLive.length) await tx.shiftOccurrence.updateMany({ where: { id: { in: notLive.map((o) => o.id) } }, data: { sessionNumber: null } });
 
-  // לססיה בעסקת Grow אחת אין מועדי תשלום עתידיים; מועדים זזים רק בשורות של הסדר התשלומים הקודם
+  // למשמרת בעסקת Grow אחת אין מועדי תשלום עתידיים; מועדים זזים רק בשורות של הסדר התשלומים הקודם
   const { purchasePaymentId } = await tx.shift.findUniqueOrThrow({ where: { id: shiftId }, select: { purchasePaymentId: true } });
   const charges = await tx.shiftCharge.findMany({ where: { shiftId } });
   for (let g = 1; g <= PAYMENTS_COUNT; g++) {
@@ -117,7 +117,7 @@ export async function rebalanceSessions12(tx: Tx, shiftId: string) {
 }
 
 /**
- * הארכת ססיה במפגש אחד בסוף התקופה (אחרי מועד שנדחה עקב חג או בהשלמה). אין תוספת מחיר. מועדים סגורים נוספים מדולגים.
+ * הארכת משמרת במפגש אחד בסוף התקופה (אחרי מועד שנדחה עקב חג או בהשלמה). אין תוספת מחיר. מועדים סגורים נוספים מדולגים.
  * אם המועד הבא תפוס — לא נוצר מפגש, והמנהל מתאם מפגש חלופי (המועד הנדחה מסומן כממתין לתיאום). מחזיר את התאריך שנוסף.
  */
 export async function extendSessions12(params: { shiftId: string; reason: string; adminId?: string | null; now?: Date; db?: Db; postponedOccurrenceId?: string }): Promise<{ addedDate: string | null; conflict: boolean }> {
@@ -147,7 +147,7 @@ export async function extendSessions12(params: { shiftId: string; reason: string
           await tx.shiftOccurrence.create({ data: { shiftId, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: 0, status: "SKIPPED_CLOSED_DAY", statusNote: occ.skipReason } });
           continue;
         }
-        const appointment = await tx.appointment.create({ data: { userId: shift.userId, roomId: shift.roomId, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "ססיה: הארכה עקב מועד שנדחה" } });
+        const appointment = await tx.appointment.create({ data: { userId: shift.userId, roomId: shift.roomId, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "משמרת: הארכה עקב מועד שנדחה" } });
         const data = { month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, status: "SCHEDULED" as const, statusNote: `extension:${reason}` };
         if (existing) await tx.shiftOccurrence.update({ where: { id: existing.id }, data });
         else await tx.shiftOccurrence.create({ data: { shiftId, date: occ.date, ...data } });
@@ -171,7 +171,7 @@ async function assertAdminUser(db: Db, adminId: string) {
 async function loadSessionOccurrence(db: Db, occurrenceId: string) {
   const occ = await db.shiftOccurrence.findUnique({ where: { id: occurrenceId }, include: { shift: true } });
   if (!occ) throw new ShiftError("המפגש לא נמצא", "NOT_FOUND");
-  if (occ.shift.sessionModel !== SESSIONS_MODEL) throw new ShiftError("הפעולה זמינה לססיות במודל 12 המפגשים בלבד", "INVALID");
+  if (occ.shift.sessionModel !== SESSIONS_MODEL) throw new ShiftError("הפעולה זמינה למשמרות במודל 12 המפגשים בלבד", "INVALID");
   return occ;
 }
 
@@ -232,8 +232,8 @@ export async function scheduleReplacementSession(params: { occurrenceId: string;
   if (occ.status !== "CANCELLED" || occ.makeupStatus !== "OWED") throw new ShiftError("אין מפגש חלופי לתיאום עבור מפגש זה", "CONFLICT");
   const date = jerusalemTodayIso(startTime);
   if (weekdayOf(date) === 6) throw new ShiftError("המתחם סגור בשבת", "INVALID");
-  if (await db.shiftOccurrence.findUnique({ where: { shiftId_date: { shiftId: occ.shiftId, date } } })) throw new ShiftError("כבר קיים מפגש של הססיה בתאריך זה", "CONFLICT");
-  const appointment = await createAppointment({ userId: occ.shift.userId, roomKey, startTime, endTime, notes: "ססיה: מפגש חלופי", source: "ADMIN" }).catch((err) => {
+  if (await db.shiftOccurrence.findUnique({ where: { shiftId_date: { shiftId: occ.shiftId, date } } })) throw new ShiftError("כבר קיים מפגש של המשמרת בתאריך זה", "CONFLICT");
+  const appointment = await createAppointment({ userId: occ.shift.userId, roomKey, startTime, endTime, notes: "משמרת: מפגש חלופי", source: "ADMIN" }).catch((err) => {
     throw err instanceof BookingError ? new ShiftError(err.message, "CONFLICT") : err;
   });
   try {

@@ -5,7 +5,7 @@ import { CONFLICTING_ROOM_KEYS } from "@/lib/rooms";
 import type { RoomKey } from "@/generated/prisma/client";
 
 /**
- * פעולות מנהל על מפגש בססיה (מודל 12 המפגשים):
+ * פעולות מנהל על מפגש במשמרת (מודל 12 המפגשים):
  *  - action "attendance": attendance = ATTENDED | ABSENT (נחשב כמנוצל) | ABSENT_EXCUSED (חריג מנהל, סיבה חובה, מתואם חלופי)
  *  - action "capsule-cancel": ביטול ע"י הקפסולה (סיבה חובה); המפגש אינו נחשב ומתואם חלופי
  *  - action "replacement": תיאום מפגש חלופי (חדר, התחלה, סיום) בבדיקת זמינות והתנגשויות

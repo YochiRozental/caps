@@ -12,7 +12,7 @@ import { STUCK_PAYMENT_MS } from "@/lib/finance/unknown";
 /**
  * תמונת מצב כספית. ההפרדה בין סוגי הכסף היא מהותית ואינה מחושבת מהזמנות:
  *   נגבה בפועל      = תשלומים שהספק אישר (Payment SUCCEEDED), ברוטו, ופחות מזה: החזרים שבוצעו בפועל (Refund SUCCEEDED).
- *   חוב שטרם נגבה   = יתרת חובות פתוחים (Debt) + יתרות ססיה מהסדר התשלומים הקודם (ShiftCharge). שתי הקבוצות זרות זו לזו: חוב נוצר רק
+ *   חוב שטרם נגבה   = יתרת חובות פתוחים (Debt) + יתרות משמרת מהסדר התשלומים הקודם (ShiftCharge). שתי הקבוצות זרות זו לזו: חוב נוצר רק
  *                     להזמנת מנהל ללא תשלום, וחיוב משמרת הוא ההתחייבות של המשמרת עצמה; לעולם אין Debt על מופע של משמרת.
  *   החזר שממתין     = Refund PENDING (כולל כאלה שמצבם לא ידוע) + חריגי החזר שממתינים להכרעה (סכום פוטנציאלי בלבד).
  *   נמחל            = ויתורי מנהל; אינו הכנסה ואינו חוב.
@@ -235,7 +235,7 @@ export async function getLedger(f: LedgerFilters = {}): Promise<LedgerRow[]> {
 export async function getShiftFinance(now: Date = new Date()) {
   const [charges, suspended] = await Promise.all([
     prisma.shiftCharge.findMany({
-      // יתרות מהסדר התשלומים הקודם: שורה ממתינה נחשבת חוב רק כשמועדה הגיע. ססיה בעסקת Grow אחת אינה יוצרת חוב
+      // יתרות מהסדר התשלומים הקודם: שורה ממתינה נחשבת חוב רק כשמועדה הגיע. משמרת בעסקת Grow אחת אינה יוצרת חוב
       where: { OR: [{ status: { in: ["FAILED", "UNKNOWN"] } }, { status: "PENDING", shift: { status: { not: "PENDING" } }, OR: [{ dueDate: null }, { dueDate: { lte: jerusalemTodayIso(now) } }] }] },
       include: { shift: { include: { user: { select: { id: true, name: true } }, room: { select: { name: true } } } } },
       orderBy: { updatedAt: "desc" },

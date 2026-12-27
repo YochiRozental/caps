@@ -607,13 +607,13 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
     assert.ok((await pkgs.startPackagePurchase({ userId: ids.a, hours: 5, clientKey: key(), provider })).paymentId);
   });
 
-  test("הזמנת ססיה (גם שבוטלה ונותקה מהמפגש) אינה מקבלת פעולות מדיניות: אין חוב ביטול, אי הגעה או העברה", async () => {
+  test("הזמנת משמרת (גם שבוטלה ונותקה מהמפגש) אינה מקבלת פעולות מדיניות: אין חוב ביטול, אי הגעה או העברה", async () => {
     const room = await prisma.room.findUniqueOrThrow({ where: { key: "ROOM3" } });
     const s = slot();
     const orphan = await prisma.appointment.create({ data: { userId: ids.a, roomId: room.id, ...s, status: "CANCELLED", source: "SHIFT", agreedPriceAgorot: 7500 } });
-    await assert.rejects(charges.createLateCancelDebtManually({ appointmentId: orphan.id, adminId: ids.admin, confirm: true, expectedAmountAgorot: 7500, reason: "בדיקה" }), /ססיה/);
+    await assert.rejects(charges.createLateCancelDebtManually({ appointmentId: orphan.id, adminId: ids.admin, confirm: true, expectedAmountAgorot: 7500, reason: "בדיקה" }), /משמרת/);
     const live = await prisma.appointment.create({ data: { userId: ids.a, roomId: room.id, ...slot(), status: "CONFIRMED", source: "SHIFT", agreedPriceAgorot: 7500 } });
-    await assert.rejects(charges.transferAppointmentRoom({ appointmentId: live.id, adminId: ids.admin, toRoomKey: "ROOM4", reason: "בדיקה" }), /ססיה/);
+    await assert.rejects(charges.transferAppointmentRoom({ appointmentId: live.id, adminId: ids.admin, toRoomKey: "ROOM4", reason: "בדיקה" }), /משמרת/);
     assert.equal(await prisma.debt.count({ where: { sourceAppointmentId: { in: [orphan.id, live.id] } } }), 0);
   });
 });

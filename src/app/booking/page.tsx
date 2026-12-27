@@ -511,7 +511,7 @@ export default function BookingPage() {
           </span>
           <span className="flex-1">
             <span className="block font-display font-bold text-stone-900">
-              ססיה: 12 מפגשים קבועים
+              משמרת: 12 מפגשים קבועים
             </span>
             <span className="block text-sm text-stone-500">
               אותו חדר, אותו יום ואותן שעות בכל שבוע, 12 מפגשים. למחירון

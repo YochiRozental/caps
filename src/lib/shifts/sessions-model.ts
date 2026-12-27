@@ -1,10 +1,10 @@
 import { addDays, occurrenceDatesBetween, parseIso, SHIFT_WEEKDAYS } from "@/lib/shifts/calendar";
 
 /**
- * המודל העסקי המאושר לססיות (הצעה למימוש; עדיין אינו מחובר ליצירת ססיות או למועדי התשלום — ראו הדוח):
+ * המודל העסקי המאושר למשמרות (הצעה למימוש; עדיין אינו מחובר ליצירת משמרות או למועדי התשלום — ראו הדוח):
  *  - התחייבות ל-12 מפגשים שבועיים זכאים, בשלוש קבוצות של 4 מפגשים. כל קבוצה = תשלום אחד במחיר קבוע, מראש.
  *  - הבסיס הוא מופעים זכאים ולא חודשים קלנדריים: חודש עם 5 מופעים של היום הקבוע עדיין מקנה 4 מפגשים לתשלום.
- *  - חג/יום שהמתחם סגור בו: המועד מדולג (נדחה), אינו נחשב כמפגש שנוצל, והססיה מתארכת בשבוע לכל מועד שנדחה.
+ *  - חג/יום שהמתחם סגור בו: המועד מדולג (נדחה), אינו נחשב כמפגש שנוצל, והמשמרת מתארכת בשבוע לכל מועד שנדחה.
  *  - היעדרות הלקוח = מפגש שנוצל (למעט חריג מנהל). ביטול מצד הקפסולה = מפגש חלופי (אינו מאריך ואינו גורע).
  * פונקציות טהורות בלבד (ללא מסד), כדי שאפשר יהיה לבדוק את כל המקרים לפני חיבור המודל לזרימה.
  */
@@ -31,7 +31,7 @@ export interface PostponedDate {
 export interface PaymentGroup {
   /** 1..3 */
   index: number;
-  /** מועד התשלום: לפני המפגש הראשון בקבוצה (התשלום מראש). לקבוצה הראשונה — מועד אישור הססיה */
+  /** מועד התשלום: לפני המפגש הראשון בקבוצה (התשלום מראש). לקבוצה הראשונה — מועד אישור המשמרת */
   dueDate: string;
   sessionDates: string[];
   amountAgorot: number;
@@ -56,12 +56,12 @@ export function planTwelveSessions(input: {
   weekday: number;
   groupPriceAgorot: number;
   closedReason: (dateIso: string) => string | null;
-  /** מועד אישור הססיה (YYYY-MM-DD): מועד התשלום הראשון. ברירת מחדל: תאריך ההתחלה */
+  /** מועד אישור המשמרת (YYYY-MM-DD): מועד התשלום הראשון. ברירת מחדל: תאריך ההתחלה */
   confirmedOn?: string;
 }): TwelveSessionPlan {
   const { startDate, weekday, groupPriceAgorot, closedReason } = input;
   if (!parseIso(startDate)) throw new RangeError("תאריך התחלה לא תקין");
-  if (!SHIFT_WEEKDAYS.includes(weekday as (typeof SHIFT_WEEKDAYS)[number])) throw new RangeError("יום שבוע לא תקין לססיה");
+  if (!SHIFT_WEEKDAYS.includes(weekday as (typeof SHIFT_WEEKDAYS)[number])) throw new RangeError("יום שבוע לא תקין למשמרת");
   if (!Number.isInteger(groupPriceAgorot) || groupPriceAgorot < 0) throw new RangeError("מחיר לא תקין");
 
   const candidates = occurrenceDatesBetween(startDate, addDays(startDate, MAX_WEEKS * 7), weekday);

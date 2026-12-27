@@ -69,7 +69,7 @@ test("אין דליפת מידע פנימי או טכני בהודעות (מסל
   }
 });
 
-test("ערכים כמו מכסת החזקות, זמן פקיעה ומכסת ססיות מגיעים מפרמטרים ולא נכתבים בהודעה", () => {
+test("ערכים כמו מכסת החזקות, זמן פקיעה ומכסת משמרות מגיעים מפרמטרים ולא נכתבים בהודעה", () => {
   for (const code of ["HOLD_LIMIT", "SESSION_LIMIT", "DURATION_TOO_SHORT", "DURATION_TOO_LONG", "DURATION_STEP"] as const) {
     assert.doesNotMatch(renderMessage(code), /\d/, `${code} מכיל מספר קשיח`);
   }
@@ -323,10 +323,10 @@ test("רכישה פתוחה: ההודעה אינה מציעה רכישה מחד�
   }
 });
 
-test("PAYMENT_UNAVAILABLE מותאמת להקשר: הזמנה, כרטיסייה או ססיה", () => {
+test("PAYMENT_UNAVAILABLE מותאמת להקשר: הזמנה, כרטיסייה או משמרת", () => {
   assert.match(renderMessage("PAYMENT_UNAVAILABLE"), /ההזמנה לא נקבעה/);
   assert.match(renderMessage("PAYMENT_UNAVAILABLE", "client", { context: "package" }), /הכרטיסייה לא נרכשה/);
-  assert.match(renderMessage("PAYMENT_UNAVAILABLE", "client", { context: "session" }), /הססיה לא נרכשה/);
+  assert.match(renderMessage("PAYMENT_UNAVAILABLE", "client", { context: "session" }), /המשמרת לא נרכשה/);
 });
 
 test("DAY_CLOSED: ההערה שמוצגת היא 'הערה לציבור' שהמנהל מזין ביודעין; ללא הערה אין סוגריים; בטלפון אין סוגריים", () => {

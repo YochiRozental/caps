@@ -7,11 +7,11 @@
  * מה נבדק:
  *  1. Postgres מקומי וזמני; מוחלות המיגרציות של main בלבד (מצב Production המשוער לפני ההשקה).
  *  2. נטענים נתונים מייצגים: משתמשים (כולל 4 ספרות ותוקף כרטיס ישנים), כרטיס שמור, הזמנות, תשלומים, כרטיסיות, זיכוי, חוב,
- *     ססיה במודל הישן עם מפגשים וחיובים (אחד שולם), הרשאת PAY_CARD.
+ *     משמרת במודל הישן עם מפגשים וחיובים (אחד שולם), הרשאת PAY_CARD.
  *  3. שלב A (expand): prisma/migrations כפי שהיא, בדיוק כמו prisma migrate deploy בהשקה. אימות: שום נתון לא נמחק (גם
  *     פרטי הכרטיס הישנים עדיין קיימים, כך שהקוד הקודם ממשיך לעבוד), וברירות המחדל החדשות נכונות.
  *  4. שלב B (contract): prisma/migrations + prisma/deferred-migrations. אימות: כל השורות העסקיות נשמרו (משתמשים, הזמנות,
- *     תשלומים, כרטיסיות, יתרות, חובות, ססיות, מפגשים, חיובים), ערכי ברירת המחדל של העמודות החדשות נכונים, ומה שנמחק
+ *     תשלומים, כרטיסיות, יתרות, חובות, משמרות, מפגשים, חיובים), ערכי ברירת המחדל של העמודות החדשות נכונים, ומה שנמחק
  *     במכוון (פרטי כרטיס) — ורק הוא — נמחק; והסכמה הסופית זהה ל-schema.prisma.
  * מדפיס דוח ויוצא בקוד 1 אם משהו אינו תקין. אינו קורא ל-DATABASE_URL של הסביבה.
  */
@@ -172,7 +172,7 @@ try {
   check((await count("User", `WHERE "adultDeclaredAt" IS NULL`)) === after.User, "existing users not auto-declared 18+ (asked before next action)");
   check((await count("HoursPackage", `WHERE "regularHourlyAgorotAtPurchase" IS NULL`)) === after.HoursPackage, "existing cards need admin-verified hourly price for refunds");
   check((await count("ShiftCharge", `WHERE status='PAID' AND "manualPaidOn"='2026-11-30'`)) === 1, "manual session payment record intact");
-  // dry-run של המרת הססיות על הנתונים שהוגרו (קריאה בלבד)
+  // dry-run של המרת המשמרות על הנתונים שהוגרו (קריאה בלבד)
   const dry = spawnSync(process.execPath, [path.join(root, "node_modules", "tsx", "dist", "cli.mjs"), "scripts/convert-sessions.ts"], { cwd: root, env: { ...process.env, DATABASE_URL: url }, encoding: "utf8" });
   console.log((dry.stdout || "").split(String.fromCharCode(10)).filter((l) => l.includes("outcome") || l.includes("DRY-RUN")).map((l) => l.slice(0, 400)).join(String.fromCharCode(10)));
   if (dry.status !== 0) console.log((dry.stderr || "").slice(-1500));

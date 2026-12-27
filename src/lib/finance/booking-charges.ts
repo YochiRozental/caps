@@ -29,8 +29,8 @@ async function loadAppt(tx: Tx, appointmentId: string) {
   await lockAppointmentRow(tx, appointmentId);
   const appt = await tx.appointment.findUnique({ where: { id: appointmentId }, include: { room: true, shiftOccurrence: { select: { id: true } } } });
   if (!appt) throw new FinanceError("ההזמנה לא נמצאה", "NOT_FOUND");
-  // הזמנה של ססיה (גם כזו שבוטלה ונותקה מהמפגש) מנוהלת רק במסך הססיות: אין עליה חובות/העברות/ביטולי מדיניות
-  if (appt.shiftOccurrence || appt.source === "SHIFT") throw new FinanceError("זוהי הזמנה של ססיה; הטיפול בה נעשה במסך הססיות", "INVALID");
+  // הזמנה של משמרת (גם כזו שבוטלה ונותקה מהמפגש) מנוהלת רק במסך המשמרות: אין עליה חובות/העברות/ביטולי מדיניות
+  if (appt.shiftOccurrence || appt.source === "SHIFT") throw new FinanceError("זוהי הזמנה של משמרת; הטיפול בה נעשה במסך המשמרות", "INVALID");
   return appt;
 }
 
@@ -54,7 +54,7 @@ export async function recordNoShow(input: { appointmentId: string; adminId: stri
   const note = typeof input.reason === "string" ? input.reason.trim().slice(0, 300) : "";
   return prisma.$transaction(async (tx) => {
     const appt = await loadAppt(tx, input.appointmentId);
-    if (appt.shiftOccurrence) throw new FinanceError("היעדרות ממפגש ססיה מתועדת במסך הססיות", "INVALID");
+    if (appt.shiftOccurrence) throw new FinanceError("היעדרות ממפגש משמרת מתועדת במסך המשמרות", "INVALID");
     if (appt.status !== "CONFIRMED") throw new FinanceError("ניתן לתעד אי הגעה רק להזמנה מאושרת", "CONFLICT");
     if (appt.startTime.getTime() > now.getTime()) throw new FinanceError("לא ניתן לתעד אי הגעה לפני תחילת ההזמנה", "INVALID");
     if (appt.noShowAt) return { replayed: true, debtId: null as string | null, chargedAgorot: 0 };
@@ -206,7 +206,7 @@ export async function transferAppointmentRoom(input: { appointmentId: string; ad
     }
     const appt = await loadAppt(tx, current.id);
     if (appt.status !== "CONFIRMED") throw new FinanceError("ניתן להעביר רק הזמנה מאושרת", "CONFLICT");
-    if (appt.shiftOccurrence) throw new FinanceError("שינוי חדר למפגש ססיה נעשה במסך הססיות", "INVALID");
+    if (appt.shiftOccurrence) throw new FinanceError("שינוי חדר למפגש משמרת נעשה במסך המשמרות", "INVALID");
     if (appt.endTime.getTime() <= now.getTime()) throw new FinanceError("לא ניתן להעביר הזמנה שהסתיימה", "INVALID");
     const target = await tx.room.findUnique({ where: { key: toKey } });
     if (!target || !target.active) throw new FinanceError("חדר היעד אינו זמין", "INVALID");

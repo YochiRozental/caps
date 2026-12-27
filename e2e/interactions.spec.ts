@@ -112,7 +112,7 @@ test("הזמנה מלאה מהיתרה: החזקה, אישור, הופעה ב'ה
   await page.getByRole("button", { name: /21 בדצמבר 2026/ }).click();
   await expect(page.locator("main")).toContainText(/07:00\D+24:00/);
   const h = page.getByRole("textbox", { name: "שעות (00–23)" });
-  // מוצאים משבצת פנויה (ייתכנו הזמנות/החזקות קיימות ב-Staging)
+  // מוצאים משמרת פנויה (ייתכנו הזמנות/החזקות קיימות ב-Staging)
   const cont = page.getByRole("button", { name: "המשך לתשלום" });
   let found = false;
   for (const room of ["קפסולה 3", "קפסולה 4", "קפסולה 2"]) {
@@ -128,7 +128,7 @@ test("הזמנה מלאה מהיתרה: החזקה, אישור, הופעה ב'ה
     }
     if (found) break;
   }
-  expect(found, "לא נמצאה משבצת פנויה").toBe(true);
+  expect(found, "לא נמצאה משמרת פנויה").toBe(true);
   await page.getByRole("button", { name: "המשך לתשלום" }).click();
   await page.waitForURL(/\/booking\/checkout\//);
   await expect(page.getByText("החדר שמור עבורכם").first()).toBeVisible();

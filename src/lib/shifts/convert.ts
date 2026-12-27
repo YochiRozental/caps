@@ -8,15 +8,15 @@ import { groupKey, planSessions12, rebalanceSessions12, SESSIONS_MODEL } from "@
 import { SESSIONS_PER_PAYMENT, SESSIONS_TOTAL } from "@/lib/shifts/sessions-model";
 
 /**
- * המרת ססיות קיימות (מודל שלושה חודשים) למודל 12 המפגשים. עקרונות:
+ * המרת משמרות קיימות (מודל שלושה חודשים) למודל 12 המפגשים. עקרונות:
  *  - אין מחיקה: כל המפגשים, ההזמנות, החיובים, הזיכויים והחובות נשמרים; משתנים רק מפתחות הקבוצה, מספור המפגשים,
  *    מועדי תשלום שטרם שולמו, ותאריך הסיום. מחיר שסוכם אינו משתנה (המחיר החודשי = מחיר קבוצת 4 מפגשים).
  *  - תשלום שהתקבל נשאר שולם ומשויך לקבוצה המקבילה (חיוב חודשי 1/2/3 -> קבוצה 1/2/3). אין יצירת חיוב חדש.
  *  - המרה אוטומטית רק כשהיא חד-משמעית: מחיר חודשי קבוע, שלושה חיובים בלי מצב לא ידוע ובלי החזרים, בלי זכויות לשעה
  *    חלופית פתוחות, ועד 12 מפגשים זכאים (פחות מ-12 = השלמה בסוף התקופה, אם המועדים פנויים). כל מקרה אחר מסומן לבדיקה
  *    ידנית בלי שינוי נתונים (למשל 13 מפגשים: המרה הייתה גורעת מפגש שהלקוח כבר זכאי לו).
- *  - dry-run מחזיר את המצב לפני ואחרי לכל ססיה, בלי לכתוב דבר. ההחלה טרנזקציונית לכל ססיה (נעילת שורה + נעילת חדר)
- *    ואידמפוטנטית: ססיה שכבר הומרה מדולגת.
+ *  - dry-run מחזיר את המצב לפני ואחרי לכל משמרת, בלי לכתוב דבר. ההחלה טרנזקציונית לכל משמרת (נעילת שורה + נעילת חדר)
+ *    ואידמפוטנטית: משמרת שכבר הומרה מדולגת.
  */
 
 export type ConversionOutcome = "CONVERT" | "MANUAL_REVIEW" | "SKIP";
@@ -83,8 +83,8 @@ async function analyse(db: PrismaClient, shiftId: string, now: Date): Promise<Co
 }
 
 /**
- * מריץ dry-run (ברירת מחדל) או המרה בפועל (apply=true, דורש מזהה מנהל לתיעוד). מחזיר דוח לכל ססיה.
- * בהחלה: ססיה שסומנה לבדיקה ידנית מקבלת רק הערת תיעוד (conversionNote), בלי שינוי בנתונים העסקיים.
+ * מריץ dry-run (ברירת מחדל) או המרה בפועל (apply=true, דורש מזהה מנהל לתיעוד). מחזיר דוח לכל משמרת.
+ * בהחלה: משמרת שסומנה לבדיקה ידנית מקבלת רק הערת תיעוד (conversionNote), בלי שינוי בנתונים העסקיים.
  */
 export async function convertLegacyShifts(params: { apply?: boolean; adminId?: string; shiftIds?: string[]; now?: Date; db?: PrismaClient } = {}): Promise<ConversionReport[]> {
   const { apply = false, adminId, now = new Date(), db = defaultDb } = params;
@@ -121,8 +121,8 @@ export async function convertLegacyShifts(params: { apply?: boolean; adminId?: s
               await tx.shiftOccurrence.create({ data: { shiftId: id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: 0, status: "SKIPPED_CLOSED_DAY", statusNote: occ.skipReason } });
               continue;
             }
-            const appointment = await tx.appointment.create({ data: { userId: shiftRow.userId, roomId: shiftRow.roomId, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "ססיה: השלמה במעבר למודל 12 מפגשים" } });
-            // תאריך שכבר יש לו שורת מפגש שבוטל נשאר עם אותה שורה (ההיסטוריה נשמרת בהערה), כמו בשינוי ססיה
+            const appointment = await tx.appointment.create({ data: { userId: shiftRow.userId, roomId: shiftRow.roomId, startTime: occ.startTime, endTime: occ.endTime, status: "CONFIRMED", source: "SHIFT", notes: "משמרת: השלמה במעבר למודל 12 מפגשים" } });
+            // תאריך שכבר יש לו שורת מפגש שבוטל נשאר עם אותה שורה (ההיסטוריה נשמרת בהערה), כמו בשינוי משמרת
             const existing = await tx.shiftOccurrence.findUnique({ where: { shiftId_date: { shiftId: id, date: occ.date } } });
             const data = { month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, status: "SCHEDULED" as const, statusNote: existing ? `conversion_extension (was:${existing.status})` : "conversion_extension" };
             if (existing) await tx.shiftOccurrence.update({ where: { id: existing.id }, data });

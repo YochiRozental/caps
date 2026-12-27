@@ -22,8 +22,8 @@ export function CustomerSections({ customer, financeEnabled, shiftsEnabled }: { 
         <CardsManager customer={customer} financeEnabled={financeEnabled} version={version} onChanged={changed} />
       </section>
       {shiftsEnabled && (
-        <section aria-label="המשמרות והססיות של הלקוח" className="space-y-3">
-          <SectionTitle>המשמרות והססיות של הלקוח</SectionTitle>
+        <section aria-label="המשמרות של הלקוח" className="space-y-3">
+          <SectionTitle>המשמרות של הלקוח</SectionTitle>
           <AdminShifts customer={customer} version={version} onChanged={changed} />
         </section>
       )}

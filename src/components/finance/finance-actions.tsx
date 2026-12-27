@@ -147,11 +147,11 @@ const SETTLE_METHOD: Record<string, string> = { CASH: "מזומן", BANK_TRANSFE
 function debtSourceText(source: DebtView["source"]): string {
   if (source.kind === "BOOKING") return `הזמנה (${source.roomName}, ${fmtDateTime(source.startTime)}, ${APPOINTMENT_STATUS[source.appointmentStatus] ?? source.appointmentStatus})`;
   if (source.kind === "PACKAGE") return `${source.workshop ? "כרטיסיית סדנאות" : "כרטיסיית"} ${source.hours} שעות`;
-  if (source.kind === "SHIFT") return `ססיה (${source.roomName}, ${source.startDate} – ${source.endDate})`;
+  if (source.kind === "SHIFT") return `משמרת (${source.roomName}, ${source.startDate} – ${source.endDate})`;
   return "ידני";
 }
 
-/** אותו חלון חוב, מתוך רשימה שמחזיקה רק את מזהה החוב (כרטיסיות, ססיות) */
+/** אותו חלון חוב, מתוך רשימה שמחזיקה רק את מזהה החוב (כרטיסיות, משמרות) */
 export function DebtByIdDialog({ debtId, onClose, onDone, onError }: { debtId: string; onClose: () => void; onDone: (t: string) => void; onError: (t: string) => void }) {
   const [debt, setDebt] = useState<DebtView | null>(null);
   const [failed, setFailed] = useState<string | null>(null);

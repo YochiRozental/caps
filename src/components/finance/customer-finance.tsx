@@ -91,7 +91,7 @@ export function CustomerFinance({ id }: { id: string }) {
                   return (
                     <tr key={a.id}>
                       <td className="text-xs tabular-nums">{fmtDateTime(a.startTime)}</td>
-                      <td>{a.room.name}{a.isSession ? " · ססיה" : ""}</td>
+                      <td>{a.room.name}{a.isSession ? " · משמרת" : ""}</td>
                       <td className="text-xs">
                         {a.status === "CANCELLED" ? (a.cancelledByCapsule ? "בוטלה ע״י הקפסולה" : "בוטלה") : "מאושרת"}
                         {a.noShowAt ? " · אי הגעה" : ""}
@@ -225,7 +225,7 @@ export function CustomerFinance({ id }: { id: string }) {
 
       {card.shifts.length > 0 && (
         <section>
-          <SectionTitle hint="תשלום ססיה אינו נרשם כחוב">ססיות ותשלומים</SectionTitle>
+          <SectionTitle hint="תשלום משמרת אינו נרשם כחוב">משמרות ותשלומים</SectionTitle>
           <ul className="space-y-3 mt-3">
             {card.shifts.map((s) => (
               <li key={s.id} className="card p-4 text-sm space-y-1">
@@ -233,7 +233,7 @@ export function CustomerFinance({ id }: { id: string }) {
                   <span>{s.room} · יום {WEEKDAY_NAMES[s.weekday]} · {windowLabel(s.windowId)}</span>
                   <span className="flex items-center gap-2">
                     <ToneBadge tone={SHIFT_STATUS_TEXT[s.status]?.tone ?? "neutral"}>{SHIFT_STATUS_TEXT[s.status]?.label ?? s.status}</ToneBadge>
-                    <Link className="text-brand-700 underline" href={`/admin/shifts?open=${s.id}`}>פרטי ססיה</Link>
+                    <Link className="text-brand-700 underline" href={`/admin/shifts?open=${s.id}`}>פרטי משמרת</Link>
                   </span>
                 </p>
                 <ul className="text-xs text-stone-600">

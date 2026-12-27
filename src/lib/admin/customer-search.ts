@@ -4,7 +4,7 @@ import { unverifiedNewUserWhere } from "@/lib/unverified-signup";
 
 /**
  * רשימת הלקוחות לשדה בחירת הלקוח בניהול. הזכאות לפי הפעולה (השרת אוכף אותה שוב בכל פעולה):
- *  ORDER    - הזמנה, כרטיסייה או ססיה: לקוח מאושר בלבד
+ *  ORDER    - הזמנה, כרטיסייה או משמרת: לקוח מאושר בלבד
  *  TRANSFER - יעד להעברת יתרת שעות: כל לקוח
  */
 export type CustomerScope = "ORDER" | "TRANSFER";

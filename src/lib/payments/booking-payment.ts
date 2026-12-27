@@ -1069,7 +1069,7 @@ async function releaseExpiredHoldDiscount(appointmentId: string) {
 export async function expireStaleHolds(params: { provider: PaymentProvider; now?: Date }) {
   const { provider, now = new Date() } = params;
   const stale = await prisma.appointment.findMany({
-    // החזקות של ססיה ממתינה לתשלום משוחררות רק דרך expireStaleShiftPurchases (שמאמת מול הספק ומשחרר את הססיה כולה)
+    // החזקות של משמרת ממתינה לתשלום משוחררות רק דרך expireStaleShiftPurchases (שמאמת מול הספק ומשחרר את המשמרת כולה)
     where: { status: "PENDING_PAYMENT", holdExpiresAt: { lte: now }, source: { not: "SHIFT" } },
     select: { id: true },
   });
@@ -1137,7 +1137,7 @@ export async function reconcilePendingPayments(params: { provider: PaymentProvid
         const req = await provider.createPaymentRequest(debt ? debtPaymentRequest(p, !!debt.packageId || !!debt.shiftId) : {
           amountAgorot: p.amountAgorot,
           currency: "ILS",
-          description: p.purpose === "PACKAGE" ? `רכישת חבילת ${p.packageHours} שעות` : p.purpose === "SHIFT_PURCHASE" ? "רכישת ססיה: 12 מפגשים" : "תשלום על הזמנת חדר",
+          description: p.purpose === "PACKAGE" ? `רכישת חבילת ${p.packageHours} שעות` : p.purpose === "SHIFT_PURCHASE" ? "רכישת משמרת: 12 מפגשים" : "תשלום על הזמנת חדר",
           idempotencyKey: p.idempotencyKey,
           customerRef: p.userId,
           metadata: shiftId
