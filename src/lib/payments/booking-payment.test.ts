@@ -1538,4 +1538,14 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
       await prisma.roomPrice.deleteMany({});
     }
   });
+
+  test("לא נפתח חיוב בסכום גבוה מהסכום שהלקוח ראה", async () => {
+    const h = await hold(userA, "ROOM3", 10);
+    const shown = (await svc.quoteHold({ appointmentId: h.id, userId: userA })).cashAgorot;
+    await assert.rejects(() => svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, expectedAmountAgorot: shown - 100 }), { code: "PLAN_CHANGED" });
+    assert.equal(await prisma.payment.count({ where: { appointmentId: h.id, providerPaymentId: { not: null } } }), 0);
+    // אחרי שהלקוח רואה את הסכום ומאשר שוב, אותו תשלום נפתח
+    assert.equal((await svc.startBookingPayment({ appointmentId: h.id, userId: userA, provider, expectedAmountAgorot: shown })).amountAgorot, shown);
+    assert.equal(await prisma.payment.count({ where: { appointmentId: h.id } }), 1);
+  });
 });

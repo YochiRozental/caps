@@ -18,6 +18,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       provider,
       // הלקוח רשאי רק לוותר על שימוש ביתרה; כמה לנכות וכמה לגבות נקבע בשרת
       useBalance: body?.useBalance !== false,
+      expectedAmountAgorot: Number.isSafeInteger(body?.expectedAmountAgorot) ? body.expectedAmountAgorot : undefined,
     });
     return NextResponse.json(withoutProviderInternals(started));
   } catch (err) {
