@@ -43,8 +43,9 @@ export interface PackageOfferView {
   hours: number;
   priceAgorot: number;
   savingsAgorot: number;
-  /** הנחת התנסות שתחול על הרכישה (כרטיסייה רגילה ראשונה של 5 שעות). השרת מכריע שוב בעת הרכישה */
-  trialDiscountAgorot?: number;
+  /** הנחת מבצע שתחול על הרכישה. השרת מכריע שוב בעת הרכישה */
+  discountAgorot?: number;
+  discountLabel?: string;
 }
 
 type Tab = "balance" | "buy" | "history";
@@ -600,7 +601,7 @@ function BuyTab({
     if (creatingRef.current || openKeyRef.current || locked) return;
     const retry = retryKeyRef.current;
     const key = retry && retry.hours === p.hours && retry.workshop === p.workshop ? retry.key : newClientKey();
-    const o: Offer = { workshop: p.workshop, hours: p.hours, priceAgorot: p.priceAgorot - (p.trialDiscountAgorot ?? 0), key };
+    const o: Offer = { workshop: p.workshop, hours: p.hours, priceAgorot: p.priceAgorot - (p.discountAgorot ?? 0), key };
     clientTimingRef.current = { clickAt: nowMs() };
     openKeyRef.current = o.key;
     shownPriceRef.current = o.priceAgorot;
@@ -870,7 +871,7 @@ function BuyTab({
               <fieldset className="space-y-2">
                 <legend className="text-sm font-semibold text-stone-700 mb-1">איזו כרטיסייה לרכוש?</legend>
                 {switchOptions.map((p) => {
-                  const price = p.priceAgorot - (p.trialDiscountAgorot ?? 0);
+                  const price = p.priceAgorot - (p.discountAgorot ?? 0);
                   const selected = (restartHours ?? purchase.hours) === p.hours;
                   return (
                     <label
@@ -941,13 +942,12 @@ function BuyTab({
                 <li key={p.hours} className="card card-hover p-5 flex flex-col gap-3" data-testid={workshop ? "workshop-package-offer" : "package-offer"}>
                   <p className="font-display text-3xl font-bold text-stone-900">{p.name}</p>
                   {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
-                  {p.trialDiscountAgorot ? (
+                  {p.discountAgorot ? (
                     <div data-testid="trial-card-price">
                       <p className="text-sm text-stone-500">
-                        מחיר: <span className="line-through tabular-nums">{shekel(p.priceAgorot)}</span> · הנחת התנסות: <span className="tabular-nums">−{shekel(p.trialDiscountAgorot)}</span>
+                        מחיר: <span className="line-through tabular-nums">{shekel(p.priceAgorot)}</span> · {p.discountLabel}: <span className="tabular-nums">−{shekel(p.discountAgorot)}</span>
                       </p>
-                      <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot - p.trialDiscountAgorot)}</p>
-                      <p className="text-xs text-bronze-700">הנחת התנסות חד-פעמית לרכישה הראשונה</p>
+                      <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot - p.discountAgorot)}</p>
                     </div>
                   ) : (
                     <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot)}</p>
@@ -956,7 +956,7 @@ function BuyTab({
                     <li>{shekel(Math.round(p.priceAgorot / p.hours))} לשעה</li>
                     {p.savingsAgorot > 0 && <li>חיסכון של {shekel(p.savingsAgorot)} לעומת מחיר רגיל</li>}
                     <li>תוקף: שנה מיום הרכישה</li>
-                    <li data-testid="package-installments">{installmentsText(maxPaymentsForAmount(p.priceAgorot - (p.trialDiscountAgorot ?? 0)))}</li>
+                    <li data-testid="package-installments">{installmentsText(maxPaymentsForAmount(p.priceAgorot - (p.discountAgorot ?? 0)))}</li>
                   </ul>
                   <button
                     type="button"

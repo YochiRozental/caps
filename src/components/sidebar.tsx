@@ -256,6 +256,12 @@ export function Sidebar({
       icon: "hourglass",
       active: pathname?.startsWith("/admin/cards") ?? false,
     },
+    {
+      href: "/admin/promotions",
+      label: "ניהול מבצעים",
+      icon: "sparkle",
+      active: pathname?.startsWith("/admin/promotions") ?? false,
+    },
     ...(showShifts
       ? [
           {

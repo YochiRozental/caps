@@ -126,10 +126,10 @@ export interface HoldDetails {
   holdActive: boolean;
   fullPriceAgorot: number;
   availableBalanceMinutes: number;
-  /** חלוקת התשלום עם שימוש ביתרה (רק בהחזקה פעילה). discountAgorot: הנחת ההזמנה הראשונה שכבר נכללת ב-cashAgorot */
-  plan: { packageMinutes: number; cashAgorot: number; discountAgorot: number; fullyCoveredByBalance: boolean } | null;
+  /** חלוקת התשלום עם שימוש ביתרה (רק בהחזקה פעילה). discountAgorot: הנחת מבצע שכבר נכללת ב-cashAgorot */
+  plan: { packageMinutes: number; cashAgorot: number; discountAgorot: number; discountLabel: string | null; fullyCoveredByBalance: boolean } | null;
   /** הצעת מחיר לתשלום הכול בכסף בלי שימוש ביתרה (רק בהחזקה פעילה) — למקרה שהלקוח בוחר באפשרות הזו במפורש */
-  cashOnlyPlan: { cashAgorot: number; discountAgorot: number } | null;
+  cashOnlyPlan: { cashAgorot: number; discountAgorot: number; discountLabel: string | null } | null;
   paidFromBalanceMinutes: number;
   paidCashAgorot: number;
   /** ניסיון התשלום האחרון בכסף, אם היה */
@@ -141,6 +141,7 @@ export interface HoldDetails {
     amountAgorot: number;
     packageMinutes: number;
     discountAgorot: number;
+    discountLabel: string | null;
     refundedAgorot: number;
     /** תמחור מנהל שנקבע לתשלום (הזמנה ידנית): המחיר הרגיל המקורי וההנחה. null = ללא תמחור מנהל */
     adminPricing: { mode: string; listAgorot: number; discountAgorot: number; discountBp: number | null } | null;
@@ -175,10 +176,10 @@ export async function getHoldDetails(appointmentId: string, userId: string, now:
   let cashOnlyPlan: HoldDetails["cashOnlyPlan"] = null;
   if (holdActive) {
     const q = await quoteHold({ appointmentId, userId, now });
-    plan = { packageMinutes: q.packageMinutes, cashAgorot: q.cashAgorot, discountAgorot: q.discountAgorot, fullyCoveredByBalance: q.fullyCoveredByBalance };
+    plan = { packageMinutes: q.packageMinutes, cashAgorot: q.cashAgorot, discountAgorot: q.discountAgorot, discountLabel: q.discountLabel, fullyCoveredByBalance: q.fullyCoveredByBalance };
     if (q.packageMinutes > 0) {
       const cashOnly = await quoteHold({ appointmentId, userId, now, useBalance: false });
-      cashOnlyPlan = { cashAgorot: cashOnly.cashAgorot, discountAgorot: cashOnly.discountAgorot };
+      cashOnlyPlan = { cashAgorot: cashOnly.cashAgorot, discountAgorot: cashOnly.discountAgorot, discountLabel: cashOnly.discountLabel };
     }
   }
 
@@ -207,6 +208,7 @@ export async function getHoldDetails(appointmentId: string, userId: string, now:
           amountAgorot: payment.amountAgorot,
           packageMinutes: payment.packageMinutes,
           discountAgorot: payment.discountAgorot,
+          discountLabel: payment.discountLabel,
           refundedAgorot: payment.refunds.reduce((n, r) => n + r.amountAgorot, 0),
           adminPricing:
             payment.adminPricingMode && payment.adminListPriceAgorot != null

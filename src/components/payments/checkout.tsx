@@ -316,6 +316,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
                   details.paidCashAgorot + details.payment.discountAgorot
                 }
                 discountAgorot={details.payment.discountAgorot}
+                discountLabel={details.payment.discountLabel ?? undefined}
                 finalAgorot={details.paidCashAgorot}
                 finalLabel="שולם בכסף"
                 shekel={shekel}
@@ -458,6 +459,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
           <TrialDiscountBreakdown
             regularAgorot={details.fullPriceAgorot}
             discountAgorot={plan.discountAgorot}
+            discountLabel={plan.discountLabel ?? undefined}
             finalAgorot={plan.cashAgorot}
             finalLabel="לתשלום"
             shekel={shekel}
@@ -489,6 +491,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
             <TrialDiscountBreakdown
               regularAgorot={pending.amountAgorot + pending.discountAgorot}
               discountAgorot={pending.discountAgorot}
+              discountLabel={pending.discountLabel ?? undefined}
               finalAgorot={pending.amountAgorot}
               finalLabel="סכום לתשלום"
               shekel={shekel}
@@ -549,6 +552,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
                     <TrialDiscountBreakdown
                       regularAgorot={details.fullPriceAgorot}
                       discountAgorot={details.cashOnlyPlan.discountAgorot}
+                      discountLabel={details.cashOnlyPlan.discountLabel ?? undefined}
                       finalAgorot={details.cashOnlyPlan.cashAgorot}
                       finalLabel="לתשלום בכסף"
                       shekel={shekel}
@@ -594,6 +598,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
                     <TrialDiscountBreakdown
                       regularAgorot={details.fullPriceAgorot}
                       discountAgorot={details.cashOnlyPlan.discountAgorot}
+                      discountLabel={details.cashOnlyPlan.discountLabel ?? undefined}
                       finalAgorot={details.cashOnlyPlan.cashAgorot}
                       finalLabel="לתשלום בכסף"
                       shekel={shekel}
@@ -617,7 +622,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
               <p className="text-sm text-stone-600">
                 אין לכם יתרת שעות זמינה, ולכן ההזמנה משולמת במחיר הרגיל
                 {plan && plan.discountAgorot > 0
-                  ? " (בניכוי הנחת הזמנה ראשונה)"
+                  ? " (בניכוי הנחת המבצע)"
                   : ""}
                 .
               </p>

@@ -261,6 +261,10 @@ model Payment {
   packageMinutes    Int                @default(0)
   /// תשלום הזמנה (purpose = BOOKING): כמה מתוך amountAgorot הוא הנחת 25% להזמנה ראשונה שכבר נכלל בסכום (0 = אין הנחה)
   discountAgorot    Int                @default(0)
+  /// המבצע שנתן את discountAgorot, שם ההנחה שהוצג, והאם היא מנצלת את ההטבה החד-פעמית של הלקוח
+  promotionId       String?
+  discountLabel     String?
+  discountOnce      Boolean            @default(true)
   /// תמחור מנהל להזמנה ידנית הזו בלבד (purpose = BOOKING, packageMinutes = 0): MANUAL (מחיר סופי) או PERCENT (אחוז הנחה).
   /// amountAgorot הוא המחיר הסופי; adminListPriceAgorot המחיר הרגיל המקורי; adminDiscountAgorot ההנחה; adminDiscountBp האחוז
   /// בנקודות בסיס (1% = 100), רק בהנחה באחוזים. adminPricedById המנהל שקבע. לא מתערבב עם discountAgorot (הנחת הזמנה ראשונה). null = תמחור רגיל
@@ -1134,6 +1138,24 @@ model LineInquiry {
 /// קטלוג הכרטיסיות (ניהול כרטיסיות > כרטיסיות ומחירים): מקור האמת היחיד למה שאפשר לרכוש באתר, בטלפון ובניהול.
 /// אין מחיקה, רק השבתה. כרטיסיות שנרכשו ותשלומים בתהליך שומרים שעות ומחיר משלהם ואינם תלויים בשורות כאן.
 /// במסד: אינדקס חלקי - כרטיסייה פעילה אחת לכל (hours, workshop)
+/// מבצעים (ניהול מבצעים). ההנחה נאכפת בשרת; אין מחיקה, רק כיבוי
+model Promotion {
+  id               String   @id @default(cuid())
+  title            String
+  badge            String   @default("")
+  description      String   @default("")
+  discountLabel    String
+  discountType     String
+  discountValue    Int
+  appliesToBooking Boolean  @default(false)
+  cardIds          String[] @default([])
+  oncePerCustomer  Boolean  @default(true)
+  active           Boolean  @default(false)
+  published        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+}
+
 model PackageCatalogItem {
   id            String   @id @default(cuid())
   name          String
@@ -1141,7 +1163,7 @@ model PackageCatalogItem {
   priceAgorot   Int
   workshop      Boolean  @default(false)
   active        Boolean  @default(true)
-  /// הנחת ההיכרות (רק כשהיא כרטיסייה רגילה של 5 שעות). נקבע במיגרציה בלבד: כרטיסייה חדשה אינה מקבלת אותה
+  /// לא בשימוש: הזכאות למבצעים נקבעת ב-Promotion.cardIds. העמודה נשארת לצורך חזרה לגרסה קודמת
   trialEligible Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @default(now()) @updatedAt

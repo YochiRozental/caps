@@ -25,15 +25,15 @@ export function InfoRow({ label, children }: { label: string; children: ReactNod
   );
 }
 
-/** שורת הנחת ההזמנה הראשונה: מוצגת רק כשההנחה בפועל חלה (discountAgorot > 0), כדי שהמחיר המקורי, ההנחה והסכום הסופי יהיו ברורים */
+/** שורת הנחת המבצע: מוצגת רק כשההנחה בפועל חלה (discountAgorot > 0), כדי שהמחיר המקורי, ההנחה והסכום הסופי יהיו ברורים */
 export function TrialDiscountRow({
   discountAgorot,
   shekel,
-  label = "הנחת 25% להזמנה ראשונה",
+  label = "הנחת מבצע",
 }: {
   discountAgorot: number;
   shekel: (agorot: number) => string;
-  /** ברירת מחדל: הנחת הזמנה ראשונה. תמחור מנהל מעביר תווית משלו */
+  /** ברירת מחדל: הנחת מבצע. תמחור מנהל מעביר תווית משלו */
   label?: string;
 }) {
   if (discountAgorot <= 0) return null;
@@ -49,7 +49,7 @@ export function TrialDiscountRow({
 }
 
 /**
- * פירוט מחיר מלא כשהנחת ההזמנה הראשונה חלה: מחיר רגיל (קו חוצה) + שורת ההנחה + הסכום הסופי המודגש.
+ * פירוט מחיר מלא כשהנחת מבצע חלה: מחיר רגיל (קו חוצה) + שורת ההנחה + הסכום הסופי המודגש.
  * לא מוצג כלל אם discountAgorot אינו חיובי. משתמש אך ורק בערכים שכבר חושבו בשרת — לא מחשב הנחה בעצמו.
  */
 export function TrialDiscountBreakdown({
