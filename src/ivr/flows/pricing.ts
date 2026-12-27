@@ -1,6 +1,7 @@
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { listCatalog } from "@/lib/payments/catalog-db";
-import { TRIAL_DISCOUNT_PERCENT, trialDiscountAgorot } from "@/lib/payments/pricing";
+import { discountFor } from "@/lib/payments/promotions";
+import { listPromotions } from "@/lib/payments/promotions-db";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
 import { isShiftsEnabled } from "@/lib/shifts/flag";
 import { shiftHourlyAgorot, type ShiftWindowDef } from "@/lib/shifts/windows";
@@ -52,12 +53,20 @@ async function sessions(d: Dialog) {
   await repeatable(d, sessionPriceList(windows));
 }
 
-async function trial() {
-  const p = await getRegularPricing();
-  // הנחת הכרטיסייה מוזכרת רק כשכרטיסיית 5 השעות המקורית נמכרת
-  const withCard = (await listCatalog({ activeOnly: true, workshop: false })).some((c) => c.trialEligible && c.hours === 5);
-  const scope = withCard ? "להזמנה הראשונה או לכרטיסיית 5 שעות הראשונה, אחת מהן בלבד" : "להזמנה הראשונה";
-  return `${TRIAL_DISCOUNT_PERCENT} אחוז הנחה ${scope}, שעה בקפסולה ${say.money(p.hourlyAgorot - trialDiscountAgorot(p.hourlyAgorot))} במקום ${say.money(p.hourlyAgorot)}`;
+/** המבצעים הפעילים שמנהל סימן לפרסום, עם המלל שהוגדר להם (אותו תנאי פרסום כמו באתר) */
+async function promotions() {
+  const offers = await listPromotions({ activeOnly: true, publishedOnly: true });
+  if (!offers.length) return "אין כרגע מבצעים";
+  const [p, cards] = await Promise.all([getRegularPricing(), listCatalog({ activeOnly: true, workshop: false })]);
+  return offers
+    .map((o) => {
+      const card = o.appliesToBooking ? undefined : cards.find((c) => o.cardIds.includes(c.id));
+      const base = o.appliesToBooking ? p.hourlyAgorot : card?.priceAgorot;
+      const item = card ? `כרטיסיית ${card.hours} שעות` : "שעה בקפסולה";
+      const price = base === undefined ? "" : `${item} ${say.money(base - discountFor(o, base))} במקום ${say.money(base)}`;
+      return [o.badge || o.title, o.description, price].filter(Boolean).join(", ").replaceAll("%", " אחוז");
+    })
+    .join(", ");
 }
 
 /** שלוחה 8 */
@@ -69,7 +78,7 @@ export async function pricing(line: Line): Promise<void> {
       if (key === "1") await repeatable(d, await single());
       else if (key === "2") await cards(d);
       else if (key === "3") await sessions(d);
-      else await repeatable(d, await trial());
+      else await repeatable(d, await promotions());
     },
   );
 }

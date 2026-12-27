@@ -3,8 +3,7 @@ import { getBalanceView, type PackageView } from "@/lib/payments/views";
 import { listCatalog } from "@/lib/payments/catalog-db";
 import {
   finalizePackagePayment,
-  isTrialCardOffer,
-  previewTrialCardDiscount,
+  previewCardDiscount,
   requestPackageCancellation,
   startPackagePurchase,
 } from "@/lib/payments/packages";
@@ -181,10 +180,10 @@ async function buy(s: Session) {
   const options = (await listCatalog({ activeOnly: true, workshop: false })).filter((o) => isOnlinePackageAllowed(provider, o.workshop));
   const spoken: string[] = [];
   for (const [i, o] of options.entries()) {
-    const discount = o.trialEligible && isTrialCardOffer(o.hours, false) ? await previewTrialCardDiscount(s.userId, o.priceAgorot) : 0;
+    const { discountAgorot: discount } = await previewCardDiscount(s.userId, o);
     spoken.push(
       discount
-        ? `ל${o.hours} שעות עם הנחת התנסות, ${say.money(o.priceAgorot - discount)} במקום ${say.money(o.priceAgorot)}, הקישו ${i + 1}`
+        ? `ל${o.hours} שעות עם הנחה, ${say.money(o.priceAgorot - discount)} במקום ${say.money(o.priceAgorot)}, הקישו ${i + 1}`
         : `ל${o.hours} שעות ב${say.money(o.priceAgorot)} הקישו ${i + 1}`,
     );
   }

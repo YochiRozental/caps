@@ -241,7 +241,7 @@ async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: R
       await d.menu("אין מספיק שעות לקליניקה זו, לבחירה אחרת 1", ["1"]);
       return "room";
     }
-    const discount = quote.discountAgorot > 0 ? ", כולל הנחת התנסות" : "";
+    const discount = quote.discountAgorot > 0 ? ", כולל הנחה" : "";
     const balances = await balanceMinutes(s);
     const left = balances[isWorkshopRoom(roomKey) ? "workshop" : "regular"] - quote.packageMinutes;
     const used = `${say.counted(quote.packageMinutes, "תנוכה", "ינוכו")} מהיתרה`;
