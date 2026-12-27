@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { cancelBooking } from "@/lib/payments/booking-payment";
 import { cancelShiftPurchase } from "@/lib/shifts/purchase";
+import { releasePaymentReservations } from "@/lib/payments/trial-reservation";
 import { errorKind } from "@/ivr/errors";
 import type { Session } from "@/ivr/session";
 
@@ -47,7 +48,7 @@ export async function releaseLeftovers(s: Session) {
     try {
       if (payment.providerPaymentId) await sim.cancelPayment(payment.providerPaymentId);
       await prisma.payment.updateMany({ where: { id: payment.id, status: "PENDING" }, data: { status: "CANCELLED" } });
-      await prisma.user.updateMany({ where: { id: s.userId, trialDiscountReservedPaymentId: payment.id }, data: { trialDiscountReservedPaymentId: null } });
+      await releasePaymentReservations(payment.id);
     } catch (err) {
       console.error(`[ivr] purchase cleanup failed: ${errorKind(err)}`);
     }
