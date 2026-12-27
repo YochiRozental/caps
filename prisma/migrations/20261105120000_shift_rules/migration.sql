@@ -19,5 +19,5 @@ ADD COLUMN     "makeupStatus" "ShiftMakeupStatus",
 ADD COLUMN     "makeupUpdatedAt" TIMESTAMP(3),
 ADD COLUMN     "makeupUpdatedById" TEXT;
 
--- משבצת הערב נכנסת לשעות הפעילות החדשות (עד 22:00). מעדכנים רק אם היא עדיין בערך שנזרע (19:00-23:00), כדי לא לדרוס עריכת מנהל
+-- משמרת הערב נכנסת לשעות הפעילות החדשות (עד 22:00). מעדכנים רק אם היא עדיין בערך שנזרע (19:00-23:00), כדי לא לדרוס עריכת מנהל
 UPDATE "ShiftWindow" SET "endMinutes" = 1320, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = 'EVENING' AND "startMinutes" = 1140 AND "endMinutes" = 1380;
