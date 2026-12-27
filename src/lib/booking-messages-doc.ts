@@ -11,7 +11,7 @@ const CATEGORY_TITLES: Record<MessageCategory, string> = {
   rooms: "חדרים ותפוסה",
   packages: "כרטיסיות ויתרות",
   payments: "תשלומים והחזקות",
-  sessions: "ססיות וחידושים",
+  sessions: "משמרות וחידושים",
   general: "שגיאות כלליות",
 };
 

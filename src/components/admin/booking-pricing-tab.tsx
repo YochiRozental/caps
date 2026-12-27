@@ -49,7 +49,7 @@ let newRowCounter = 0;
 
 /**
  * מחיר שעה בודדת: ברירות המחדל ומחירים פרטניים לחדר. משפיע על הזמנות חדשות בלבד: הזמנות ותשלומים קיימים שומרים את
- * מחירם. מחירי הכרטיסיות: בניהול כרטיסיות. מחירי הססיות: בניהול משמרות.
+ * מחירם. מחירי הכרטיסיות: בניהול כרטיסיות. מחירי המשמרות: בניהול משמרות.
  */
 export function BookingPricingTab() {
   const [pricing, setPricing] = useState<PricingDto | null>(null);
@@ -115,7 +115,7 @@ export function BookingPricingTab() {
       <SectionTitle hint="מחיר לשעה בהזמנה בודדת, כולל מע&quot;מ">תמחור</SectionTitle>
       <p className="text-sm text-stone-600">
         שינוי חל על <strong>הזמנות חדשות בלבד</strong>: הזמנות קיימות ותשלומים בתהליך אינם משתנים. לחדר ללא מחיר פרטני פעיל חל מחיר ברירת המחדל.
-        מחירי הכרטיסיות נערכים ב<Link className="text-brand-700 underline" href="/admin/cards">ניהול כרטיסיות</Link>, ומחירי הססיות ב<Link className="text-brand-700 underline" href="/admin/shifts">ניהול משמרות</Link>.
+        מחירי הכרטיסיות נערכים ב<Link className="text-brand-700 underline" href="/admin/cards">ניהול כרטיסיות</Link>, ומחירי המשמרות ב<Link className="text-brand-700 underline" href="/admin/shifts">ניהול משמרות</Link>.
       </p>
       <p className="text-xs text-stone-500">
         ברירות המחדל עודכנו לאחרונה: {fmtDateTime(pricing.updatedAt)}

@@ -25,7 +25,7 @@ import type { RoomKey } from "@/generated/prisma/client";
 
 export type OrderKind = "BOOKING" | "PACKAGE" | "SHIFT";
 
-export const ORDER_TITLE: Record<OrderKind, string> = { BOOKING: "הזמנה חדשה", PACKAGE: "רכישת כרטיסייה", SHIFT: "הזמנת ססיה" };
+export const ORDER_TITLE: Record<OrderKind, string> = { BOOKING: "הזמנה חדשה", PACKAGE: "רכישת כרטיסייה", SHIFT: "הזמנת משמרת" };
 
 const TIME_OPTIONS = buildTimeOptions();
 const newKey = () => globalThis.crypto.randomUUID().replace(/-/g, "");
@@ -202,7 +202,7 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
   );
 }
 
-// ───────────────────────────── כרטיסייה וססיה ─────────────────────────────
+// ───────────────────────────── כרטיסייה ומשמרת ─────────────────────────────
 
 interface Quote {
   listAgorot: number;
@@ -265,7 +265,7 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
   useEffect(() => {
     if (kind !== "SHIFT") return;
     api<{ windows: ShiftWindowDef[] }>("/api/admin/shifts/windows").then((res) => {
-      if (!res.ok) return setError(res.data.error ?? "לא ניתן לטעון את המשבצות");
+      if (!res.ok) return setError(res.data.error ?? "לא ניתן לטעון את שעות המשמרות");
       const active = (res.data as { windows: ShiftWindowDef[] }).windows.filter((w) => w.active);
       setWindows(active);
       setWindowId((cur) => cur || active[0]?.id || "");
@@ -312,7 +312,7 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
       }
       const data = res.data as Created;
       if (data.status === "ACTIVE") {
-        onDone(`${name}: ${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "הססיה הופעלה"}${gift ? " (שעות במתנה)" : active === "DEFERRED" ? " (טרם שולם: נרשם חוב)" : ""}`);
+        onDone(`${name}: ${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "המשמרת הופעלה"}${gift ? " (שעות במתנה)" : active === "DEFERRED" ? " (טרם שולם: נרשם חוב)" : ""}`);
       } else {
         setCreated(data);
         onChanged?.();
@@ -325,7 +325,7 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
       const res = await api<{ outcome?: string }>(`/api/payments/${created!.paymentId}`);
       const outcome = res.ok ? (res.data as { outcome?: string }).outcome : undefined;
       if (outcome === "PACKAGE_ACTIVATED" || outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED") {
-        onDone(`${name}: התשלום אומת ו${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "הססיה הופעלה"}`);
+        onDone(`${name}: התשלום אומת ו${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "המשמרת הופעלה"}`);
       } else setStatus(res.ok ? "התשלום טרם אושר על ידי הסליקה" : (res.data.error ?? "לא ניתן לבדוק כעת"));
     });
   }
@@ -334,7 +334,7 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
     return (
       <div className="space-y-3 text-sm" data-testid="order-awaiting">
         <p>
-          ממתין לתשלום של <strong>{shekel(created.amountAgorot)}</strong>. {kind === "PACKAGE" ? "הכרטיסייה תופעל" : "הססיה תופעל"} רק אחרי אישור תקין מהסליקה.
+          ממתין לתשלום של <strong>{shekel(created.amountAgorot)}</strong>. {kind === "PACKAGE" ? "הכרטיסייה תופעל" : "המשמרת תופעל"} רק אחרי אישור תקין מהסליקה.
         </p>
         {created.checkoutUrl ? <PaymentLink url={created.checkoutUrl} /> : <Alert tone="error">לא התקבל קישור תשלום. הרכישה מופיעה ברשימה כממתינה.</Alert>}
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !created.paymentId} onClick={check}>
@@ -397,7 +397,7 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
             </select>
           </div>
           <div>
-            <label className="field-label" htmlFor="cs-window">משבצת</label>
+            <label className="field-label" htmlFor="cs-window">שעות המשמרת</label>
             <select id="cs-window" className="field" value={windowId} onChange={(e) => setWindowId(e.target.value)}>
               {windows.map((w) => <option key={w.id} value={w.id}>{windowLabelOf(w)} · {shekel(windowPriceFor(w, roomKey) * 3)}</option>)}
             </select>

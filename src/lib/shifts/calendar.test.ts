@@ -21,7 +21,7 @@ import { jerusalemParts } from "@/lib/opening-hours";
 
 // לוח שנה, תמחור ומעברי שעון של משמרות: פונקציות טהורות, ללא מסד נתונים.
 
-// משבצות ברירת המחדל לפי המחירון המאושר (מחיר לחודש כולל מע"מ)
+// משמרות ברירת המחדל לפי המחירון המאושר (מחיר לחודש כולל מע"מ)
 const W = {
   MORNING: { startMinutes: 7 * 60, endMinutes: 11 * 60, monthlyPriceAgorot: 48000 },
   NOON: { startMinutes: 11 * 60, endMinutes: 15 * 60, monthlyPriceAgorot: 52500 },

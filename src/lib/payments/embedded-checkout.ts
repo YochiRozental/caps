@@ -230,21 +230,21 @@ export function pendingPackagePaymentIds(
   return ids;
 }
 
-// ───────────────────────────── רכישת ססיה ─────────────────────────────
+// ───────────────────────────── רכישת משמרת ─────────────────────────────
 
-/** דף החזרה של רכישת ססיה (successUrl של Grow): /payments/return/shift/<paymentId>. אותו מנגנון כמו רכישת כרטיסייה, עם יעד חזרה שונה */
+/** דף החזרה של רכישת משמרת (successUrl של Grow): /payments/return/shift/<paymentId>. אותו מנגנון כמו רכישת כרטיסייה, עם יעד חזרה שונה */
 export const SHIFT_RETURN_PATH = "/payments/return/shift";
 export function shiftReturnPath(paymentId: string | undefined): string {
   return paymentId && RETURN_ID.test(paymentId) ? `${SHIFT_RETURN_PATH}/${paymentId}` : SHIFT_RETURN_PATH;
 }
 
-/** העמוד שאליו חוזרים אחרי רכישת ססיה, עם מזהה העסקה להצגת הסטטוס. נתיב קבוע באתר (אין הפניה לכתובת חיצונית) */
+/** העמוד שאליו חוזרים אחרי רכישת משמרת, עם מזהה העסקה להצגת הסטטוס. נתיב קבוע באתר (אין הפניה לכתובת חיצונית) */
 export const SHIFT_PURCHASE_START_PATH = "/profile/shifts";
 export function shiftStatusHref(paymentId: string | null): string {
   return paymentId ? `${SHIFT_PURCHASE_START_PATH}?purchase=${encodeURIComponent(paymentId)}` : SHIFT_PURCHASE_START_PATH;
 }
 
-/** החזרה של מנהל שפתח עסקת ססיה עבור לקוח: ניהול הססיות (נתיב קבוע באתר) */
+/** החזרה של מנהל שפתח עסקת משמרת עבור לקוח: ניהול המשמרות (נתיב קבוע באתר) */
 export function adminShiftStatusHref(paymentId: string | null): string {
   return paymentId ? `/admin/shifts?purchase=${encodeURIComponent(paymentId)}` : "/admin/shifts";
 }

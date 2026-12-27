@@ -8,7 +8,7 @@ import { CHARGE_STATUS_TEXT, dateLabel } from "@/lib/shifts/labels";
 import type { Sessions12View } from "@/lib/shifts/sessions12";
 
 /**
- * תצוגת מודל 12 המפגשים (ללקוח ולמנהל): סך/נוצלו/נותרו, מועדים קרובים, מועדים שנדחו עקב חג, מועד סיום מעודכן, ובססיות מהסדר קודם גם
+ * תצוגת מודל 12 המפגשים (ללקוח ולמנהל): סך/נוצלו/נותרו, מועדים קרובים, מועדים שנדחו עקב חג, מועד סיום מעודכן, ובמשמרות מהסדר קודם גם
  * מצב קבוצות התשלום. במצב מנהל (admin) נוספות פעולות: נוכחות, ביטול ע"י הקפסולה, מפגש חלופי וחידוש. כל הפעולות
  * נאכפות ומתועדות בשרת; כאן רק אישור מפורש ומניעת לחיצה כפולה.
  */
@@ -49,7 +49,7 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell, sho
         <div className="card p-2"><p className="text-xs text-stone-500">נותרו</p><p className="font-display text-xl font-bold">{sessions.remaining}</p></div>
       </div>
       <p>מועד סיום: <strong>{dateLabel(sessions.endDate)}</strong>{sessions.replacementsOwed ? ` · ${sessions.replacementsOwed} מפגשים חלופיים לתיאום` : ""}</p>
-      {/* קבוצות תשלום קיימות רק בססיות מהסדר התשלומים הקודם */}
+      {/* קבוצות תשלום קיימות רק במשמרות מהסדר התשלומים הקודם */}
       {showPayments && (
         <ul className="divide-y divide-cream-100">
           {sessions.groups.map((g) => {
@@ -63,7 +63,7 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell, sho
           })}
         </ul>
       )}
-      {sessions.postponed.length > 0 && <p className="text-xs text-stone-600">נדחו עקב חג (לא נספרו, הססיה הוארכה): {sessions.postponed.map((p) => dateLabel(p.date)).join(", ")}</p>}
+      {sessions.postponed.length > 0 && <p className="text-xs text-stone-600">נדחו עקב חג (לא נספרו, המשמרת הוארכה): {sessions.postponed.map((p) => dateLabel(p.date)).join(", ")}</p>}
       {sessions.upcoming.length > 0 && (
         <details>
           <summary className="cursor-pointer font-semibold">מפגשים קרובים</summary>

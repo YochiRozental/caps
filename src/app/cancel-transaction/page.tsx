@@ -46,7 +46,7 @@ export default async function CancelTransactionPage() {
             )}
             {getShiftsProvider() && (
               <li>
-                <Link href="/profile/shifts" className="btn btn-secondary btn-sm">בקשת ביטול מסלול ססיות</Link>
+                <Link href="/profile/shifts" className="btn btn-secondary btn-sm">בקשת ביטול מסלול משמרות</Link>
               </li>
             )}
           </ul>

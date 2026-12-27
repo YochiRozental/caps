@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { suspendShiftManually } from "@/lib/shifts/lifecycle";
 import { gateProvider, mutationGuard, notFound, readJson, requireAdminUser, shiftErrorResponse, str } from "@/lib/shifts/http";
 
-/** השעיה ידנית של משמרת פעילה. המשבצות נשמרות; אין ביטול. מנהל בלבד */
+/** השעיה ידנית של משמרת פעילה. המשמרות נשמרות; אין ביטול. מנהל בלבד */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!gateProvider()) return notFound();
   const blocked = mutationGuard(request);

@@ -172,7 +172,7 @@ export function BookingsManager({
       if (a.refundable) out.push(button("refund", "החזר", () => setRefund(a.refundable)));
     }
     if (a.isSession && a.shiftId && shiftsEnabled)
-      out.push(<Link key="session" className="btn btn-secondary btn-sm" href={`/admin/shifts?open=${a.shiftId}`}>לניהול הססיה</Link>);
+      out.push(<Link key="session" className="btn btn-secondary btn-sm" href={`/admin/shifts?open=${a.shiftId}`}>לניהול המשמרת</Link>);
     return out;
   }
 

@@ -24,13 +24,13 @@ const DAY = 24 * HOUR;
 const NOW = new Date("2027-02-15T09:00:00Z");
 const START = "2027-02-15";
 
-// מחיר חודשי קבוע של משבצת הבוקר: 480 ₪, והוא מה שמחויב בכל אחד משלושת החיובים (בלי חישוב יחסי).
+// מחיר חודשי קבוע של משמרת הבוקר: 480 ₪, והוא מה שמחויב בכל אחד משלושת החיובים (בלי חישוב יחסי).
 // מחיר מופע (להחזר שמנהל אישר בלבד) = חודשי ÷ מפגשים בתקופה: 4 (120 ₪), 5 (96 ₪), 4 (120 ₪)
 const MONTHLY = 48000;
 const OCC_FEB = 12000;
 const SESSIONS = 13;
 
-describe("ססיות (כולל ססיות מההסדר הקודם): מול PostgreSQL מקומי", { skip: !testUrl && "SHIFTS_TEST_DATABASE_URL לא מוגדר" }, () => {
+describe("משמרות (כולל משמרות מההסדר הקודם): מול PostgreSQL מקומי", { skip: !testUrl && "SHIFTS_TEST_DATABASE_URL לא מוגדר" }, () => {
   let prisma: PrismaClient;
   let svc: typeof import("@/lib/shifts/testing/legacy-shift");
   let life: typeof import("@/lib/shifts/lifecycle");
@@ -92,7 +92,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     await prisma.user.deleteMany({ where: { name: { startsWith: "sh " } } });
   });
 
-  /** מחזיר את ארבע המשבצות לערכי המחירון המקוריים (בדיקות העריכה משנות אותן) */
+  /** מחזיר את ארבע המשמרות לערכי המחירון המקוריים (בדיקות העריכה משנות אותן) */
   async function resetWindows() {
     await prisma.shiftWindow.deleteMany({ where: { id: { notIn: ["MORNING", "NOON", "AFTERNOON", "EVENING"] } } });
     const defaults = [
@@ -136,7 +136,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
   type Over = Partial<Parameters<typeof svc.createLegacyShift>[0]>;
   /** יצירה ע"י מנהל (הדרך היחידה ליצור משמרת): תשלום ידני, אין חיוב אוטומטי. היום נגזר מתאריך ההתחלה (ברירת מחדל: שני 15.2) */
   const create = (userId: string, over: Over = {}) =>
-    // ססיות המודל הישן (שלושה חודשים): רגרסיה לססיות שקיימות עד ההמרה. המודל החדש נבדק ב-sessions12.test.ts
+    // משמרות המודל הישן (שלושה חודשים): רגרסיה למשמרות שקיימות עד ההמרה. המודל החדש נבדק ב-sessions12.test.ts
     svc.createLegacyShift({ userId, roomKey: "ROOM3", windowId: "MORNING", startDate: START, clientKey: key(), createdById: ids.admin, now: NOW, legacyModel: true, ...over });
   /** מנהל מתעד שהתשלום של תקופה התקבל (בסכום המדויק, בתאריך המועד) */
   async function pay(shiftId: string, month: string) {
@@ -194,7 +194,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
 
   // ───────────── יצירה, תמחור ותקופה ─────────────
 
-  test("חדר סדנאות: המשמרת מתומחרת בכפול מהמחיר הרגיל של המשבצת, וחדר רגיל באותה משבצת במחיר הרגיל", async () => {
+  test("חדר סדנאות: המשמרת מתומחרת בכפול מהמחיר הרגיל של המשמרת, וחדר רגיל באותה משמרת במחיר הרגיל", async () => {
     const regular = await create(ids.a, { windowId: "AFTERNOON", roomKey: "ROOM3" });
     const workshop = await create(ids.b, { windowId: "AFTERNOON", roomKey: "WORKSHOP" });
     assert.deepEqual([regular.status, workshop.status], ["ACTIVE", "ACTIVE"]);
@@ -210,11 +210,11 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.ok(Math.abs(sum(occ) - 2 * sum(regOcc)) <= occ.length, "מחירי המופעים של סדנאות כפולים (עד עיגול לאגורה)");
   });
 
-  test("יצירת משמרת לכל אחת מארבע המשבצות: מחיר חודשי קבוע, מפגשים כהזמנות מאושרות, ושלושה חיובים ממתינים לתשלום ידני", async () => {
+  test("יצירת משמרת לכל אחת מארבע המשמרות: מחיר חודשי קבוע, מפגשים כהזמנות מאושרות, ושלושה חיובים ממתינים לתשלום ידני", async () => {
     const expected: [string, string, number][] = [
       ["MORNING", "ROOM3", 48000],
       ["NOON", "ROOM4", 52500],
-      ["AFTERNOON", "WORKSHOP", 120000], // חדר סדנאות: כפול מהמחיר הרגיל של המשבצת (60000)
+      ["AFTERNOON", "WORKSHOP", 120000], // חדר סדנאות: כפול מהמחיר הרגיל של המשמרת (60000)
       ["EVENING", "ROOM2", 50000],
     ];
     for (const [windowId, roomKey, monthly] of expected) {
@@ -307,7 +307,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal(await shiftPayments(), 0);
   });
 
-  test("תאריך התחלה בעבר או רחוק מדי, ויום/משבצת לא תקינים נדחים", async () => {
+  test("תאריך התחלה בעבר או רחוק מדי, ויום/משמרת לא תקינים נדחים", async () => {
     for (const startDate of ["2027-02-09", "2027-03-20", "not-a-date"]) await assert.rejects(() => create(ids.a, { startDate }), { code: "INVALID" }, startDate);
     await assert.rejects(() => create(ids.a, { weekday: 6 }), { code: "INVALID" });
     await assert.rejects(() => create(ids.a, { windowId: "MIDNIGHT" }), { code: "INVALID" });
@@ -316,7 +316,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
   });
 
   test("שעות הפעילות והמסלול נאכפים: שישי נסגר ב-12:00 (צהריים נדחה, בוקר מתקבל); לקוחה במסלול בנות לא מזמינה יום בנים; ערב 19–22 בתוך הפעילות", async () => {
-    // שישי: 07:00–12:00 בלבד. משבצת צהריים (11–15) חורגת בכל 13 השישיים, בוקר (7–11) מתקבלת
+    // שישי: 07:00–12:00 בלבד. משמרת צהריים (11–15) חורגת בכל 13 השישיים, בוקר (7–11) מתקבלת
     await assert.rejects(() => create(ids.a, { startDate: "2027-02-19", windowId: "NOON" }), (e: { code: string; details?: { conflicts: unknown[] } }) => e.code === "CONFLICT" && (e.details?.conflicts.length ?? 0) === SESSIONS);
     await createOk(ids.a, { startDate: "2027-02-19", windowId: "MORNING" });
     // ערב 19:00–22:00 בתוך שעות הפעילות (א'–ה' עד 24:00)
@@ -326,7 +326,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal(await prisma.shift.count({}), 3);
   });
 
-  test("מסלול משפחות: הזמנת קליניקה (אתר וטלפון) וססיה פתוחות לכל לקוח מאושר; בלי מגדר — רק בחלונות משפחות", async () => {
+  test("מסלול משפחות: הזמנת קליניקה (אתר וטלפון) ומשמרת פתוחות לכל לקוח מאושר; בלי מגדר — רק בחלונות משפחות", async () => {
     const nogender = (await prisma.user.create({ data: { name: "sh nogender", gender: null, status: "APPROVED" } })).id;
     const slot = (date: string, h: number, userId: string, source: "WEB" | "IVR", roomKey: "ROOM1" | "ROOM2" | "ROOM4" = "ROOM4") =>
       booking.createBookingHold({ userId, roomKey, startTime: new Date(`${date}T${h}:00:00+02:00`), endTime: new Date(`${date}T${h + 1}:00:00+02:00`), source, now: NOW });
@@ -451,13 +451,13 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     await prisma.appointment.updateMany({ where: { status: "PENDING_PAYMENT" }, data: { holdExpiresAt: new Date(NOW.getTime() - 1000) } });
     await createOk(ids.a, { roomKey: "ROOM4", windowId: "NOON" });
 
-    // משמרת אחרת באותו חדר/יום/משבצת, וחדר משולב שמתנגש בחדר 1
+    // משמרת אחרת באותו חדר/יום/משמרת, וחדר משולב שמתנגש בחדר 1
     await assert.rejects(() => create(ids.b, { roomKey: "ROOM4", windowId: "NOON" }), { code: "CONFLICT" });
     await createOk(ids.b, { roomKey: "ROOM1" });
     await assert.rejects(() => create(ids.a, { roomKey: "ROOM1_2" }), { code: "CONFLICT" });
   });
 
-  test("שתי בקשות יצירה מקבילות לאותו חדר, יום ומשבצת: משמרת אחת בלבד, ללא חפיפה", async () => {
+  test("שתי בקשות יצירה מקבילות לאותו חדר, יום ומשמרת: משמרת אחת בלבד, ללא חפיפה", async () => {
     for (let round = 0; round < 3; round++) {
       await wipe();
       const results = await Promise.allSettled([create(ids.a), create(ids.b)]);
@@ -550,7 +550,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal(await prisma.debt.count(), 0);
   });
 
-  test("סיום: התחזוקה מעדכנת ססיה שתקופתה הסתיימה, בלי לשנות תשלומים ובלי לסמן אותם כשולמו", async () => {
+  test("סיום: התחזוקה מעדכנת משמרת שתקופתה הסתיימה, בלי לשנות תשלומים ובלי לסמן אותם כשולמו", async () => {
     const shiftId = await createOk();
     await cron(new Date("2027-05-14T05:00:00Z"));
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "ACTIVE", "ב-14.5 התקופה עוד לא הסתיימה");
@@ -561,13 +561,13 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal((await views.listShiftsAdmin({}, undefined, new Date("2027-05-15T05:00:00Z")))[0].unpaidCharges, 2);
   });
 
-  test("ססיה שהושעתה בהסדר הקודם: נשארת מושעית עד הפעלה מחדש ע\"י מנהל; ההפעלה אינה מוחלת ואינה מסמנת תשלום", async () => {
+  test("משמרת שהושעתה בהסדר הקודם: נשארת מושעית עד הפעלה מחדש ע\"י מנהל; ההפעלה אינה מוחלת ואינה מסמנת תשלום", async () => {
     const shiftId = await createOk();
     await legacyOverdue(shiftId, "2027-03");
     await prisma.shift.update({ where: { id: shiftId }, data: { status: "SUSPENDED", suspendedAt: MARCH_15, suspensionReason: "payment_failed:2027-03" } });
     await cron(MARCH_15);
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).status, "SUSPENDED");
-    await assert.rejects(() => create(ids.c), { code: "CONFLICT" }, "המשבצת חסומה לאחרים");
+    await assert.rejects(() => create(ids.c), { code: "CONFLICT" }, "המשמרת חסומה לאחרים");
     await assert.rejects(() => life.resumeShift({ shiftId, adminId: ids.a }), { code: "FORBIDDEN" });
     await life.resumeShift({ shiftId, adminId: ids.admin, now: MARCH_15 });
     const resumed = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } });
@@ -638,7 +638,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal(await prisma.refund.count({}), 0);
   });
 
-  test("אישור בקשת שינוי: מוחלף באטומיות מהתקופה שטרם שולמה; התנגשות או תקופה ששולמה מבטלות הכול; מחיר המשבצת החדשה חל מכאן", async () => {
+  test("אישור בקשת שינוי: מוחלף באטומיות מהתקופה שטרם שולמה; התנגשות או תקופה ששולמה מבטלות הכול; מחיר המשמרת החדשה חל מכאן", async () => {
     const shiftId = await createOk();
     await pay(shiftId, "2027-03");
     const now = new Date("2027-03-20T09:00:00Z");
@@ -657,7 +657,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.equal((await prisma.shiftChangeRequest.findUniqueOrThrow({ where: { id: blocked.id } })).status, "PENDING");
     await life.decideShiftRequest({ requestId: blocked.id, adminId: ids.admin, decision: "REJECT", provider, now });
 
-    // שינוי תקין: משבצת צהריים בחדר 4 מהתקופה השלישית (15.4)
+    // שינוי תקין: משמרת צהריים בחדר 4 מהתקופה השלישית (15.4)
     await prisma.appointment.updateMany({ where: { source: "ADMIN" }, data: { status: "CANCELLED" } });
     const ok = await life.createShiftRequest({ userId: ids.a, shiftId, kind: "CHANGE", proposed: { roomKey: "ROOM4", windowId: "NOON" } });
     const res = await life.decideShiftRequest({ requestId: ok.id, adminId: ids.admin, decision: "APPROVE", provider, now });
@@ -669,13 +669,13 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.ok(april.every((o) => o.priceAgorot === 13125 && jerusalemParts(o.startTime).minutes === 11 * 60));
     assert.equal(await prisma.shiftOccurrence.count({ where: { shiftId, month: "2027-03", status: "SCHEDULED" } }), 5, "התקופה ששולמה לא שונתה");
     const april3 = await chargeOf(shiftId, "2027-04");
-    assert.deepEqual([april3.amountAgorot, april3.occurrenceCount, april3.status], [52500, 4, "PENDING"], "החיוב השלישי עודכן במעמד האישור למחיר המשבצת החדשה (קבוע)");
+    assert.deepEqual([april3.amountAgorot, april3.occurrenceCount, april3.status], [52500, 4, "PENDING"], "החיוב השלישי עודכן במעמד האישור למחיר המשמרת החדשה (קבוע)");
     await life.recordManualPayment({ chargeId: april3.id, adminId: ids.admin, amountAgorot: 52500, paidOn: "2027-04-15", confirm: true, now: new Date("2027-04-15T09:00:00Z") });
     assert.equal((await chargeOf(shiftId, "2027-04")).status, "PAID", "תשלום ידני בסכום החדש מתקבל");
     assert.equal((await chargeOf(shiftId, "2027-03")).amountAgorot, MONTHLY, "התקופה ששולמה נשארת");
   });
 
-  // ───────────── עריכת משבצות ומחירים ע"י מנהל ─────────────
+  // ───────────── עריכת משמרות ומחירים ע"י מנהל ─────────────
 
   test("עריכת מחיר ושעות: חלה על הזמנות חדשות בלבד; משמרת קיימת, מופעיה וחיוביה נשארים כפי שנקבעו; נרשם ביומן הביקורת", async () => {
     // יומן הביקורת הוא נוספות-בלבד (טריגר חוסם מחיקה), ולכן סופרים את ההפרש ולא ערך מוחלט
@@ -713,7 +713,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.deepEqual([last.action, last.adminId, last.outcome], ["shift_window.update", ids.admin, "ok"]);
   });
 
-  test("משבצת מושבתת: לא ניתן להזמין אותה ולא לעבור אליה, אך משמרת קיימת בה ממשיכה לפעול ואפשר לשנות לה חדר", async () => {
+  test("משמרת מושבתת: לא ניתן להזמין אותה ולא לעבור אליה, אך משמרת קיימת בה ממשיכה לפעול ואפשר לשנות לה חדר", async () => {
     const existing = await createOk(ids.a, { windowId: "NOON" });
     const windows = (await windowsDb.listShiftWindows()).map((w) => ({
       id: w.id, name: w.name, startMinutes: w.startMinutes, endMinutes: w.endMinutes, monthlyPriceShekel: w.monthlyPriceAgorot / 100, active: w.id === "NOON" ? false : w.active,
@@ -721,7 +721,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     await windowsDb.saveShiftWindows({ adminId: ids.admin, windows });
 
     await assert.rejects(() => create(ids.b, { windowId: "NOON", roomKey: "ROOM4" }), { code: "INVALID" });
-    await assert.rejects(() => life.createShiftRequest({ userId: ids.a, shiftId: existing, kind: "CHANGE", proposed: { windowId: "NOON" } }), { code: "INVALID" }, "אי אפשר לבקש מעבר למשבצת מושבתת");
+    await assert.rejects(() => life.createShiftRequest({ userId: ids.a, shiftId: existing, kind: "CHANGE", proposed: { windowId: "NOON" } }), { code: "INVALID" }, "אי אפשר לבקש מעבר למשמרת מושבתת");
     assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: existing } })).status, "ACTIVE");
 
     const req = await life.createShiftRequest({ userId: ids.a, shiftId: existing, kind: "CHANGE", proposed: { roomKey: "ROOM1" } });
@@ -731,17 +731,17 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.deepEqual([moved.room.key, moved.windowId], ["ROOM1", "NOON"]);
   });
 
-  test("בקשת שינוי שאינה כוללת מעבר משבצת ממשיכה לתמחר לפי המחיר שכבר אושר, גם אם מחיר המשבצת נערך במקום אחרי ההזמנה; מעבר מפורש למשבצת אחרת כן מתמחר לפיה", async () => {
+  test("בקשת שינוי שאינה כוללת מעבר משמרת ממשיכה לתמחר לפי המחיר שכבר אושר, גם אם מחיר המשמרת נערך במקום אחרי ההזמנה; מעבר מפורש למשמרת אחרת כן מתמחר לפיה", async () => {
     const shiftId = await createOk(ids.a); // בוקר (MORNING), 480 ₪
     const windows = await windowsDb.listShiftWindows();
     const edited = windows.map((w) => ({
       id: w.id, name: w.name, startMinutes: w.startMinutes, endMinutes: w.endMinutes, monthlyPriceShekel: w.monthlyPriceAgorot / 100, active: w.active,
     }));
-    // עריכה במקום (לא יצירת משבצת חדשה): אותו id ("MORNING"), מחיר אחר. זו בדיוק התרחיש שה-bug המקורי היה פגיע בו
+    // עריכה במקום (לא יצירת משמרת חדשה): אותו id ("MORNING"), מחיר אחר. זו בדיוק התרחיש שה-bug המקורי היה פגיע בו
     edited.find((w) => w.id === "MORNING")!.monthlyPriceShekel = 999;
     await windowsDb.saveShiftWindows({ adminId: ids.admin, windows: edited });
 
-    // בקשת שינוי שאינה נוגעת למשבצת (רק חדר) אושרה; המחיר חייב להישאר המקורי (480), לא 999 שנערך במקום
+    // בקשת שינוי שאינה נוגעת למשמרת (רק חדר) אושרה; המחיר חייב להישאר המקורי (480), לא 999 שנערך במקום
     const roomOnly = await life.createShiftRequest({ userId: ids.a, shiftId, kind: "CHANGE", proposed: { roomKey: "ROOM4" } });
     const res1 = await life.decideShiftRequest({ requestId: roomOnly.id, adminId: ids.admin, decision: "APPROVE", provider, now: new Date("2027-02-20T09:00:00Z") });
     assert.equal(res1.status, "APPROVED");
@@ -752,7 +752,7 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
       "מחיר המופעים שנוצרו מחדש בשינוי עדיין לפי 480, לא 999"
     );
 
-    // מעבר מפורש למשבצת אחרת (NOON): זו אישור מפורש למחיר החדש, ולכן כן חל
+    // מעבר מפורש למשמרת אחרת (NOON): זו אישור מפורש למחיר החדש, ולכן כן חל
     const toNoon = await life.createShiftRequest({ userId: ids.a, shiftId, kind: "CHANGE", proposed: { windowId: "NOON" } });
     const res2 = await life.decideShiftRequest({ requestId: toNoon.id, adminId: ids.admin, decision: "APPROVE", provider, now: new Date("2027-02-21T09:00:00Z") });
     assert.equal(res2.status, "APPROVED");
@@ -760,21 +760,21 @@ describe("ססיות (כולל ססיות מההסדר הקודם): מול Postg
     assert.deepEqual([afterWindowChange.windowId, afterWindowChange.monthlyPriceAgorot], ["NOON", 52500]);
   });
 
-  test("שמירת משבצות: חפיפה, אי-פעילות מלאה ושעות לא תקינות נדחות; הוספת משבצת חדשה נרשמת; משבצת שהוסרה מהרשימה מושבתת ולא נמחקת", async () => {
+  test("שמירת משמרות: חפיפה, אי-פעילות מלאה ושעות לא תקינות נדחות; הוספת משמרת חדשה נרשמת; משמרת שהוסרה מהרשימה מושבתת ולא נמחקת", async () => {
     const current = (await windowsDb.listShiftWindows()).map((w) => ({
       id: w.id, name: w.name, startMinutes: w.startMinutes, endMinutes: w.endMinutes, monthlyPriceShekel: w.monthlyPriceAgorot / 100, active: w.active,
     }));
     const auditBefore = await prisma.auditLog.count({ where: { entityType: "ShiftWindow" } });
     const overlap = current.map((w, i) => (i === 1 ? { ...w, startMinutes: 10 * 60 } : w));
     await assert.rejects(() => windowsDb.saveShiftWindows({ adminId: ids.admin, windows: overlap }), { code: "INVALID" }, "חפיפה");
-    await assert.rejects(() => windowsDb.saveShiftWindows({ adminId: ids.admin, windows: current.map((w) => ({ ...w, active: false })) }), { code: "INVALID" }, "אין משבצת פעילה");
+    await assert.rejects(() => windowsDb.saveShiftWindows({ adminId: ids.admin, windows: current.map((w) => ({ ...w, active: false })) }), { code: "INVALID" }, "אין משמרת פעילה");
     await assert.rejects(() => windowsDb.saveShiftWindows({ adminId: ids.admin, windows: current.map((w, i) => (i === 0 ? { ...w, startMinutes: 7 * 60 + 7 } : w)) }), { code: "INVALID" }, "לא בקפיצות רבע שעה");
     await assert.rejects(() => windowsDb.saveShiftWindows({ adminId: ids.admin, windows: [...current, { id: "NOPE", name: "x", startMinutes: 0, endMinutes: 60, monthlyPriceShekel: 100, active: true }] }), { code: "NOT_FOUND" });
     assert.equal(await prisma.auditLog.count({ where: { entityType: "ShiftWindow" } }), auditBefore, "שמירה שנכשלה אינה משאירה רישום או שינוי");
 
     const withNew = [...current.slice(0, 3), { name: "לילה", startMinutes: 23 * 60, endMinutes: 24 * 60, monthlyPriceShekel: 200, active: true }];
     const saved = await windowsDb.saveShiftWindows({ adminId: ids.admin, windows: withNew });
-    assert.equal(saved.length, 5, "המשבצת שהוסרה (ערב) נשארת, מושבתת");
+    assert.equal(saved.length, 5, "המשמרת שהוסרה (ערב) נשארת, מושבתת");
     assert.equal(saved.find((w) => w.id === "EVENING")!.active, false);
     assert.equal(saved.find((w) => w.name === "לילה")!.monthlyPriceAgorot, 20000);
     assert.equal((await prisma.auditLog.count({ where: { entityType: "ShiftWindow" } })) - auditBefore, 2, "יצירה אחת והשבתה אחת");

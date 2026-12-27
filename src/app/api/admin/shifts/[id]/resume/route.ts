@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { resumeShift } from "@/lib/shifts/lifecycle";
 import { gateProvider, mutationGuard, notFound, requireAdminUser, shiftErrorResponse } from "@/lib/shifts/http";
 
-/** החזרת ססיה מושעית לפעילות. מנהל בלבד */
+/** החזרת משמרת מושעית לפעילות. מנהל בלבד */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!gateProvider()) return notFound();
   const blocked = mutationGuard(request);

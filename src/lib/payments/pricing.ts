@@ -154,7 +154,7 @@ export function splitBookingPrice(
 }
 
 // ---- משמרות קבועות ----
-// המשבצות והמחירים החודשיים נשמרים במסד וניתנים לעריכה ע"י מנהל: ראו src/lib/shifts/windows.ts
+// המשמרות והמחירים החודשיים נשמרים במסד וניתנים לעריכה ע"י מנהל: ראו src/lib/shifts/windows.ts
 
 /** תצוגה: 4160 -> "41.60" */
 export function formatAgorot(agorot: number): string {

@@ -80,7 +80,7 @@ export async function listUnknown(now: Date = new Date(), includeShifts = true) 
       providerPaymentId: p.providerPaymentId,
       idempotencyKey: p.idempotencyKey,
       createdAt: p.createdAt.toISOString(),
-      original: `${p.purpose}${p.appointmentId ? ` · הזמנה ${p.appointmentId}` : ""}${p.packageHours ? ` · חבילת ${p.packageHours} שעות` : ""}${p.purpose === "SHIFT_PURCHASE" ? " · רכישת ססיה (12 מפגשים)" : ""}`,
+      original: `${p.purpose}${p.appointmentId ? ` · הזמנה ${p.appointmentId}` : ""}${p.packageHours ? ` · חבילת ${p.packageHours} שעות` : ""}${p.purpose === "SHIFT_PURCHASE" ? " · רכישת משמרת (12 מפגשים)" : ""}`,
       verifiable: !!p.providerPaymentId,
       inquiry: inq(pInq, p.id),
     })),

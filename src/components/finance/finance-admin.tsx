@@ -188,7 +188,7 @@ function OverviewTab({ version }: { version: number }) {
             <div className="grid sm:grid-cols-3 gap-4 mt-3" data-testid="outstanding">
               <StatCard label={`חובות הזמנות פתוחים · ${o.debts.openCount}`} value={<Money agorot={o.debts.openAgorot} strong />} icon="list" tone="gold" />
               <StatCard label={`חובות בבירור · ${o.debts.inReviewCount}`} value={<Money agorot={o.debts.inReviewAgorot} strong />} icon="list" tone="gold" />
-              {o.shifts && <StatCard label={`יתרות ססיה פתוחות · ${o.shifts.failedChargesCount + o.shifts.pendingChargesCount}`} value={<Money agorot={o.outstandingBreakdown.shiftArrearsAgorot} strong />} icon="clock" tone="gold" />}
+              {o.shifts && <StatCard label={`יתרות משמרת פתוחות · ${o.shifts.failedChargesCount + o.shifts.pendingChargesCount}`} value={<Money agorot={o.outstandingBreakdown.shiftArrearsAgorot} strong />} icon="clock" tone="gold" />}
             </div>
             <p className="text-sm text-stone-600 mt-2">
               סך הכול שטרם נגבה (ללא ספירה כפולה): <Money agorot={o.outstandingNotCollectedAgorot} strong />
@@ -213,7 +213,7 @@ function OverviewTab({ version }: { version: number }) {
             </div>
             {o.shifts && (
               <p className="text-sm text-stone-600 mt-3">
-                ססיות: {o.shifts.suspendedShifts} מושעות · {o.shifts.unknownChargesCount} תשלומים מהסדר קודם במצב לא ידוע.
+                משמרות: {o.shifts.suspendedShifts} מושעות · {o.shifts.unknownChargesCount} תשלומים מהסדר קודם במצב לא ידוע.
               </p>
             )}
             {o.unusualAdminActions.length > 0 && (
@@ -299,9 +299,9 @@ function ShiftsFinanceTab({ version }: { version: number }) {
   const link = (id: string) => `/admin/shifts?open=${id}`;
   return (
     <section className="space-y-6">
-      <p className="text-xs text-stone-500">ססיה חדשה משולמת בעסקה אחת ואינה יוצרת חוב. כאן מוצגות רק יתרות שנותרו מהסדר התשלומים הקודם; הטיפול נעשה במסך הססיות.</p>
+      <p className="text-xs text-stone-500">משמרת חדשה משולמת בעסקה אחת ואינה יוצרת חוב. כאן מוצגות רק יתרות שנותרו מהסדר התשלומים הקודם; הטיפול נעשה במסך המשמרות.</p>
       <div>
-        <SectionTitle hint="מהסדר התשלומים הקודם">יתרות ססיה פתוחות</SectionTitle>
+        <SectionTitle hint="מהסדר התשלומים הקודם">יתרות משמרת פתוחות</SectionTitle>
         {data.charges.length === 0 ? (
           <EmptyState icon="clock">אין יתרות פתוחות.</EmptyState>
         ) : (

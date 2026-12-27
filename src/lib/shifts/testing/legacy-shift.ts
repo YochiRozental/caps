@@ -14,8 +14,8 @@ import { SESSIONS_MODEL } from "@/lib/shifts/sessions12";
 import type { ShiftWindowDef } from "@/lib/shifts/windows";
 
 /**
- * לבדיקות בלבד (אינו מיובא מקוד האתר): יוצר ססיות כפי שנוצרו בהסדר התשלומים הקודם (שלוש שורות תשלום ידני, בלי עסקת Grow),
- * כדי לוודא שססיות כאלה שכבר קיימות במסד ממשיכות לעבוד. האתר עצמו יוצר ססיה רק דרך רכישה (purchase.ts).
+ * לבדיקות בלבד (אינו מיובא מקוד האתר): יוצר משמרות כפי שנוצרו בהסדר התשלומים הקודם (שלוש שורות תשלום ידני, בלי עסקת Grow),
+ * כדי לוודא שמשמרות כאלה שכבר קיימות במסד ממשיכות לעבוד. האתר עצמו יוצר משמרת רק דרך רכישה (purchase.ts).
  */
 
 async function planForFixture(input: PlanInput, legacyModel: boolean, db: PrismaClient) {
@@ -153,7 +153,7 @@ export async function createLegacyShift(
               priceAgorot: occ.priceAgorot,
               status: "SKIPPED_CLOSED_DAY",
               statusNote: occ.skipReason,
-              // מודל ישן: זכאות לשעה חלופית. מודל 12 המפגשים: המועד נדחה והססיה מתארכת (בלי זיכוי)
+              // מודל ישן: זכאות לשעה חלופית. מודל 12 המפגשים: המועד נדחה והמשמרת מתארכת (בלי זיכוי)
               ...(legacyModel ? { makeupStatus: "OWED" as const } : {}),
             },
           });
@@ -191,8 +191,8 @@ export async function createLegacyShift(
 // ───────────────────────────── חידוש ─────────────────────────────
 
 /**
- * חידוש ססיה לתקופה נוספת: רק באישור מפורש של מנהל (confirm), באותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה הנוכחית
- * (או מתאריך שהמנהל בחר), במחיר הנוכחי של המשבצת. אין חידוש אוטומטי. אידמפוטנטי לפי clientKey (כמו יצירה).
+ * חידוש משמרת לתקופה נוספת: רק באישור מפורש של מנהל (confirm), באותו חדר/יום/משמרת, מהשבוע שאחרי סיום התקופה הנוכחית
+ * (או מתאריך שהמנהל בחר), במחיר הנוכחי של המשמרת. אין חידוש אוטומטי. אידמפוטנטי לפי clientKey (כמו יצירה).
  */
 export async function renewLegacyShift(params: { shiftId: string; adminId: string; clientKey: string; confirm: unknown; startDate?: string; now?: Date; db?: PrismaClient }) {
   const { shiftId, adminId, clientKey, now = new Date(), db = defaultDb } = params;

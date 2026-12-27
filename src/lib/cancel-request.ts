@@ -1,2 +1,2 @@
 /** סוגי העסקה בטופס "ביטול עסקה" (משותף לטופס ולשרת) */
-export const CANCEL_TRANSACTION_TYPES = ["הזמנת חדר", "כרטיסיית שעות", "מסלול ססיות", "אחר"] as const;
+export const CANCEL_TRANSACTION_TYPES = ["הזמנת חדר", "כרטיסיית שעות", "מסלול משמרות", "אחר"] as const;

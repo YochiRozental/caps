@@ -2,7 +2,7 @@
 
 import { windowLabelById } from "@/lib/shifts/windows";
 
-/** שם ושעות של משבצת לפי מזהה. המשבצות נטענות מהמסד ע"י ShiftWindowsProvider (ראו windows.ts) */
+/** שם ושעות של משמרת לפי מזהה. שעות המשמרות נטענות מהמסד ע"י ShiftWindowsProvider (ראו windows.ts) */
 export function windowLabel(id: string): string {
   return windowLabelById(id);
 }
@@ -64,7 +64,7 @@ export function maintenanceSummaryText(summary: unknown): string {
   if (s.reason === "stale_run_taken_over") return "הריצה נקטעה והוחלפה בריצה חדשה";
   const count = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
   const parts = [
-    count(s.ended) === 1 ? "ססיה אחת הסתיימה" : count(s.ended) ? `${count(s.ended)} ססיות הסתיימו` : "",
+    count(s.ended) === 1 ? "משמרת אחת הסתיימה" : count(s.ended) ? `${count(s.ended)} משמרות הסתיימו` : "",
     count(s.makeupGranted) === 1 ? "ניתן זיכוי שעות חלופיות אחד" : count(s.makeupGranted) ? `ניתנו ${count(s.makeupGranted)} זיכויי שעות חלופיות` : "",
     count(s.errors) === 1 ? "שגיאה אחת" : count(s.errors) ? `${count(s.errors)} שגיאות` : "",
   ].filter(Boolean);

@@ -47,13 +47,13 @@ interface Overview {
   requests: PendingRequest[];
   customers: Person[];
   runs: CronRunRow[];
-  /** תשלום ססיה ב-Grow פעיל בסביבה: בלעדיו אין יצירה או חידוש */
+  /** תשלום משמרת ב-Grow פעיל בסביבה: בלעדיו אין יצירה או חידוש */
   purchaseAvailable: boolean;
 }
 
 type Tab = "shifts" | "requests" | "windows" | "maintenance";
 
-/** ניהול משמרות: המסך המרכזי (עם בקשות, משבצות ותחזוקה), ואותה רשימה בדיוק בכרטיס הלקוח (customer) */
+/** ניהול משמרות: המסך המרכזי (עם בקשות, שעות משמרות ותחזוקה), ואותה רשימה בדיוק בכרטיס הלקוח (customer) */
 export function AdminShifts({ customer, version: outerVersion = 0, onChanged }: { customer?: CustomerRef; version?: number; onChanged?: () => void }) {
   const [tab, setTab] = useState<Tab>("shifts");
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -92,8 +92,8 @@ export function AdminShifts({ customer, version: outerVersion = 0, onChanged }: 
   const tabs: { id: Tab; label: string }[] = [
     { id: "shifts", label: "משמרות" },
     { id: "requests", label: `בקשות${overview && overview.requests.length ? ` (${overview.requests.length})` : ""}` },
-    { id: "windows", label: "משבצות ומחירים" },
-    { id: "maintenance", label: "תחזוקת ססיות" },
+    { id: "windows", label: "שעות משמרות ומחירים" },
+    { id: "maintenance", label: "תחזוקת משמרות" },
   ];
 
   return (
@@ -140,13 +140,13 @@ export function AdminShifts({ customer, version: outerVersion = 0, onChanged }: 
 type Tell = (tone: "success" | "error", text: string) => void;
 
 function purchaseOutcomeNotice(outcome: string | undefined): { tone: "success" | "error"; text: string } {
-  if (outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED") return { tone: "success", text: "התשלום אומת והססיה פעילה" };
-  if (outcome === "PENDING") return { tone: "error", text: "התשלום טרם אושר. הססיה ממתינה לתשלום" };
-  if (outcome === "PAYMENT_REVIEW") return { tone: "error", text: "התשלום התקבל אך הססיה לא הופעלה. יש לבדוק בתור הבירור ולהחזיר לפי הצורך" };
-  return { tone: "error", text: "התשלום לא הושלם והססיה לא הופעלה" };
+  if (outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED") return { tone: "success", text: "התשלום אומת והמשמרת פעילה" };
+  if (outcome === "PENDING") return { tone: "error", text: "התשלום טרם אושר. המשמרת ממתינה לתשלום" };
+  if (outcome === "PAYMENT_REVIEW") return { tone: "error", text: "התשלום התקבל אך המשמרת לא הופעלה. יש לבדוק בתור הבירור ולהחזיר לפי הצורך" };
+  return { tone: "error", text: "התשלום לא הושלם והמשמרת לא הופעלה" };
 }
 
-/** ססיה שממתינה לתשלום: המשך לדף התשלום הקיים, אימות מול Grow או ביטול. אין סימון ידני כשולם */
+/** משמרת שממתינה לתשלום: המשך לדף התשלום הקיים, אימות מול Grow או ביטול. אין סימון ידני כשולם */
 function PendingPurchase({ shiftId, onChanged, tell }: { shiftId: string; onChanged: () => void; tell: Tell }) {
   const [link, setLink] = useState<{ checkoutUrl: string | null; holdExpiresAt: string } | null>(null);
   const { busy, run } = useSingleFlight();
@@ -164,7 +164,7 @@ function PendingPurchase({ shiftId, onChanged, tell }: { shiftId: string; onChan
     await run(async () => {
       const res = await api<{ outcome?: string; cancelled?: boolean }>("/api/admin/shifts/purchase", { body: { action, shiftId } });
       if (!res.ok) return tell("error", res.data.error ?? "הפעולה נכשלה");
-      if (action === "cancel" && res.data.cancelled) tell("success", "הרכישה בוטלה והמשבצות שוחררו");
+      if (action === "cancel" && res.data.cancelled) tell("success", "הרכישה בוטלה והמשמרות שוחררו");
       else {
         const n = purchaseOutcomeNotice(res.data.outcome);
         tell(n.tone, n.text);
@@ -177,7 +177,7 @@ function PendingPurchase({ shiftId, onChanged, tell }: { shiftId: string; onChan
     <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 p-3 space-y-2" data-testid="pending-purchase">
       <p>
         ממתינה לתשלום בעסקה אחת ב-Grow.
-        {link && ` המשבצות שמורות עד ${jerusalemTime(link.holdExpiresAt)}.`}
+        {link && ` המשמרות שמורות עד ${jerusalemTime(link.holdExpiresAt)}.`}
       </p>
       {link?.checkoutUrl && <PaymentLink url={link.checkoutUrl} />}
       <div className="flex flex-wrap gap-2">
@@ -358,11 +358,11 @@ function ShiftsTab({ version, onChanged, tell, customer, requests, purchaseAvail
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-end gap-3">
-        {!purchaseAvailable && <p className="text-sm text-stone-500">תשלום ססיה באשראי אינו פעיל בסביבה זו, ולכן אין חידוש. יצירה אפשרית באמצעי התשלום האחרים.</p>}
+        {!purchaseAvailable && <p className="text-sm text-stone-500">תשלום משמרת באשראי אינו פעיל בסביבה זו, ולכן אין חידוש. יצירה אפשרית באמצעי התשלום האחרים.</p>}
         {customer && customer.status !== "APPROVED" && <p className="text-sm text-stone-500">יצירה ידנית אפשרית רק ללקוח מאושר.</p>}
         <button type="button" className="btn btn-primary btn-sm" disabled={!!customer && customer.status !== "APPROVED"} onClick={() => setCreating(true)} data-testid="new-order">
           <Icon name="plus" className="w-4 h-4" />
-          הזמנת ססיה
+          הזמנת משמרת
         </button>
       </div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="תצוגות מהירות">
@@ -405,7 +405,7 @@ function ShiftsTab({ version, onChanged, tell, customer, requests, purchaseAvail
               <tr>
                 {!customer && <SortableTh label="לקוח" sortKey="userName" state={sortState} />}
                 <SortableTh label="חדר" sortKey="room" state={sortState} />
-                <SortableTh label="יום ומשבצת" sortKey="weekday" state={sortState} />
+                <SortableTh label="יום ושעות" sortKey="weekday" state={sortState} />
                 <SortableTh label="תקופה" sortKey="startDate" state={sortState} />
                 <SortableTh label="מצב" sortKey="status" state={sortState} />
                 <th scope="col">תשלום</th>
@@ -534,7 +534,7 @@ function ShiftDetailDialog({ id, version, requests, onClose, onChanged, tell, pu
           {shift.sessions ? (
             <Sessions12Panel sessions={shift.sessions} admin shiftId={shift.id} onChanged={onChanged} tell={tell} showPayments={!shift.onlinePurchase && !shift.debt} canRenew={purchaseAvailable && shift.status !== "PENDING" && shift.status !== "CANCELLED"} />
           ) : (
-            <p className="text-xs text-stone-500">ססיה במודל הישן (שלושה חודשים) עד להמרה למודל 12 המפגשים.</p>
+            <p className="text-xs text-stone-500">משמרת במודל הישן (שלושה חודשים) עד להמרה למודל 12 המפגשים.</p>
           )}
 
           {shift.debt ? (
@@ -633,7 +633,7 @@ function ShiftDetailDialog({ id, version, requests, onClose, onChanged, tell, pu
                 )}
                 {shift.status === "SUSPENDED" && (
                   <>
-                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(`/api/admin/shifts/${id}/resume`, {}, "הססיה הופעלה מחדש")}>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act(`/api/admin/shifts/${id}/resume`, {}, "המשמרת הופעלה מחדש")}>
                       הפעלה מחדש
                     </button>
                   </>
@@ -688,7 +688,7 @@ function RequestsTab({ requests, onChanged, tell }: { requests: PendingRequest[]
                 {r.kind === "CHANGE" && (
                   <p className="text-stone-600">
                     מבוקש: {r.proposedRoomKey ? ROOM_LABELS[r.proposedRoomKey as keyof typeof ROOM_LABELS] ?? r.proposedRoomKey : "אותו חדר"} ·{" "}
-                    {r.proposedWeekday !== null ? WEEKDAY_NAMES[r.proposedWeekday] : "אותו יום"} · {r.proposedWindowId ? windowLabel(r.proposedWindowId) : "אותה משבצת"}
+                    {r.proposedWeekday !== null ? WEEKDAY_NAMES[r.proposedWeekday] : "אותו יום"} · {r.proposedWindowId ? windowLabel(r.proposedWindowId) : "אותן שעות"}
                   </p>
                 )}
                 {r.reason && <p className="text-stone-500">סיבה: {r.reason}</p>}
@@ -762,7 +762,7 @@ function DecideDialog({ request, onClose, onDone, onError }: { request: PendingR
   );
 }
 
-// ───────────────────────────── תחזוקת ססיות וסגירת יום ─────────────────────────────
+// ───────────────────────────── תחזוקת משמרות וסגירת יום ─────────────────────────────
 
 function MaintenanceTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChanged: () => void; tell: Tell }) {
   const { busy, run } = useSingleFlight();
@@ -793,7 +793,7 @@ function MaintenanceTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChang
   return (
     <section className="space-y-6">
       <div className="card p-5 space-y-3">
-        <SectionTitle hint="התחזוקה רצה אוטומטית פעם ביום: מעדכנת ססיות שהסתיימו ומעניקה שעות חלופיות שטרם ניתנו. אינה גובה תשלום. אפשר להפעיל גם ידנית">תחזוקה אוטומטית</SectionTitle>
+        <SectionTitle hint="התחזוקה רצה אוטומטית פעם ביום: מעדכנת משמרות שהסתיימו ומעניקה שעות חלופיות שטרם ניתנו. אינה גובה תשלום. אפשר להפעיל גם ידנית">תחזוקה אוטומטית</SectionTitle>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={runMaintenance}>
           {busy ? "רץ..." : "הפעלת תחזוקה עכשיו"}
         </button>
@@ -831,7 +831,7 @@ function MaintenanceTab({ runs, onChanged, tell }: { runs: CronRunRow[]; onChang
       </div>
 
       <div className="card p-5 space-y-3">
-        <SectionTitle hint="ססיה של 12 מפגשים: המפגש נדחה והססיה מוארכת. ססיה מהמודל הקודם: ניתנת שעה חלופית. אין החזר ואין שינוי במחיר">סגירת יום</SectionTitle>
+        <SectionTitle hint="משמרת של 12 מפגשים: המפגש נדחה והמשמרת מוארכת. משמרת מהמודל הקודם: ניתנת שעה חלופית. אין החזר ואין שינוי במחיר">סגירת יום</SectionTitle>
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
             <label className="field-label" htmlFor="cd-date">תאריך</label>

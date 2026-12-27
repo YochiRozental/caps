@@ -17,17 +17,17 @@ test("הזמנה: חוב פתוח נקרא תשלום דחוי, גם כשחלק 
   assert.equal(label({ debts: [{ status: "WAIVED", settlements: [] }] }), "החוב נמחל");
 });
 
-test("הזמנה: כסף, יתרה, החזר וססיה", () => {
+test("הזמנה: כסף, יתרה, החזר ומשמרת", () => {
   assert.equal(label({ paidCashAgorot: 5000 }), "שולם");
   assert.equal(label({ paidCashAgorot: 5000, paidFromBalanceMinutes: 30 }), "שולם: כסף ויתרת שעות");
   assert.equal(label({ paidFromBalanceMinutes: 60 }), "שולם מיתרת שעות");
   assert.equal(label({ paidCashAgorot: 5000, refunds: [{ status: "PENDING" }] }), "החזר ממתין");
   assert.equal(label({ paidCashAgorot: 5000, refunds: [{ status: "SUCCEEDED" }] }), "הוחזר");
-  assert.equal(label({ isSession: true }), "חלק מססיה");
+  assert.equal(label({ isSession: true }), "חלק ממשמרת");
   assert.equal(label({}), "ללא תשלום באתר");
 });
 
-test("כרטיסייה וססיה", () => {
+test("כרטיסייה ומשמרת", () => {
   assert.equal(packagePaymentState("MANUAL_CASH", false).label, "שולם במזומן");
   assert.equal(packagePaymentState("ONLINE", true).label, "החזר ממתין");
   assert.equal(shiftPaymentState({ status: "PENDING", onlinePurchase: true, unpaidCharges: 0, unknownCharges: 0 }).label, "ממתינה לתשלום");

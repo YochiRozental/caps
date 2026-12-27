@@ -36,7 +36,7 @@ test("נוסח ללקוח: שומר אפשרות לתשלום אחד גם כשמ
   assert.match(installmentsText(3), /תשלום אחד או פריסה לעד 3 תשלומים/);
 });
 
-// ───── MakePaymentProvider: maxPayments נשלח לכרטיסיות וססיות בלבד, ולא להזמנות ─────
+// ───── MakePaymentProvider: maxPayments נשלח לכרטיסיות ומשמרות בלבד, ולא להזמנות ─────
 const db = { user: { findUnique: async () => ({ name: "דנה כהן", phone: "0501234567", email: "d@x.com" }) } } as unknown as PrismaClient;
 async function sent(metadata: Record<string, string>, amountAgorot: number) {
   const bodies: Record<string, string>[] = [];
@@ -49,14 +49,14 @@ async function sent(metadata: Record<string, string>, amountAgorot: number) {
   return bodies[0];
 }
 
-test("ספק Make: כרטיסייה וססיה שולחים maxPayments לפי הסכום הסופי; הזמנה לא שולחת", async () => {
+test("ספק Make: כרטיסייה ומשמרת שולחים maxPayments לפי הסכום הסופי; הזמנה לא שולחת", async () => {
   for (const [amount, want] of [[49_999, "1"], [50_000, "1"], [50_001, "2"], [99_999, "2"], [100_000, "3"], [100_001, "3"]] as const) {
     const pkg = await sent({ packageHours: "5", maxPayments: String(maxPaymentsForAmount(amount)) }, amount);
     assert.equal(pkg.purpose, "PACKAGE");
     assert.equal(pkg.maxPayments, want, `כרטיסייה ${amount}`);
     const shift = await sent({ shiftId: "s1", maxPayments: String(maxPaymentsForAmount(amount)) }, amount);
     assert.equal(shift.purpose, "SHIFT");
-    assert.equal(shift.maxPayments, want, `ססיה ${amount}`);
+    assert.equal(shift.maxPayments, want, `משמרת ${amount}`);
   }
   const booking = await sent({ appointmentId: "a1" }, 150_000);
   assert.equal(booking.purpose, "BOOKING");

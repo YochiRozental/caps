@@ -96,9 +96,9 @@ export interface ShiftView {
   status: string;
   suspensionReason: string | null;
   occurrencePriceAgorot: number;
-  /** המחיר ל-4 מפגשים (מחיר המשבצת) בעת ההזמנה. 0 = ססיה ישנה שתומחרה לפי מופע */
+  /** המחיר ל-4 מפגשים (מחיר המשמרת) בעת ההזמנה. 0 = משמרת ישנה שתומחרה לפי מופע */
   monthlyPriceAgorot: number;
-  /** המחיר הכולל ל-12 מפגשים. 0 בססיה ישנה */
+  /** המחיר הכולל ל-12 מפגשים. 0 במשמרת ישנה */
   totalAgorot: number;
   /** זכאויות לשעה חלופית שעוד לא תואמו (סגירה ביוזמת ההנהלה) */
   /** שעות חלופיות שעדיין ניתנות למימוש (יתרה בתוקף) או שטרם ניתן להן זיכוי */
@@ -106,22 +106,22 @@ export interface ShiftView {
   /** סך דקות היתרה הזמינה בשעות חלופיות */
   makeupMinutesRemaining: number;
   makeups: MakeupView[];
-  /** האם המשמרת ניתנת לשימוש כעת (פעילה בלבד). מושעית: המשבצות שמורות אך אין שימוש עד החלטת מנהל */
+  /** האם המשמרת ניתנת לשימוש כעת (פעילה בלבד). מושעית: המשמרות שמורות אך אין שימוש עד החלטת מנהל */
   usable: boolean;
   counts: { total: number; scheduled: number; skipped: number; cancelled: number };
   upcoming: { date: string; startTime: string; endTime: string }[];
   charges: ShiftChargeView[];
   requests: ShiftRequestView[];
   openRequest: ShiftRequestView | null;
-  /** נרכשה באתר בעסקה אחת (עד 3 תשלומים בכרטיס אשראי אצל Grow): false = ססיה מהסדר התשלומים הקודם */
+  /** נרכשה באתר בעסקה אחת (עד 3 תשלומים בכרטיס אשראי אצל Grow): false = משמרת מהסדר התשלומים הקודם */
   onlinePurchase: boolean;
   /** אמצעי התשלום הידני (מזומן/העברה), אם לא שולמה באשראי */
   manualMethod: string | null;
-  /** ססיה בתשלום דחוי: החוב שנרשם עליה */
+  /** משמרת בתשלום דחוי: החוב שנרשם עליה */
   debt: { id: string; status: string; remainingAgorot: number } | null;
-  /** ססיה ממתינה לתשלום מקוון: עד מתי המפגשים שמורים */
+  /** משמרת ממתינה לתשלום מקוון: עד מתי המפגשים שמורים */
   holdExpiresAt: string | null;
-  /** מודל הססיה. SESSIONS_12 = המודל המאושר (12 מפגשים, 3 קבוצות תשלום) */
+  /** מודל המשמרת. SESSIONS_12 = המודל המאושר (12 מפגשים, 3 קבוצות תשלום) */
   sessionModel: string;
   /** פירוט מודל 12 המפגשים: נוצלו/נותרו, מועדים, דחיות, קבוצות ותשלום הבא. null במודל הישן */
   sessions: Sessions12View | null;
@@ -216,7 +216,7 @@ const include = { room: true, occurrences: true, charges: true, requests: true, 
 
 export interface MyShiftsView {
   serverNow: string;
-  /** זכאות לססיה: לקוח מאושר (לא חסום). המשמרת עצמה נקבעת ע"י ההנהלה (אין הזמנה עצמית) */
+  /** זכאות למשמרת: לקוח מאושר (לא חסום). המשמרת עצמה נקבעת ע"י ההנהלה (אין הזמנה עצמית) */
   eligible: boolean;
   shifts: ShiftView[];
 }
@@ -256,7 +256,7 @@ export interface AdminShiftRow {
   onlinePurchase: boolean;
   /** אמצעי התשלום הידני של העסקה, אם לא שולמה באשראי */
   manualMethod: string | null;
-  /** ססיה בתשלום דחוי: החוב שנרשם עליה */
+  /** משמרת בתשלום דחוי: החוב שנרשם עליה */
   debt: { id: string; status: string; remainingAgorot: number } | null;
 }
 
@@ -280,7 +280,7 @@ export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: Prism
   const rows = await db.shift.findMany({
     where,
     orderBy: [{ createdAt: "desc" }],
-    // כל הססיות, כולל היסטוריות ומבוטלות (התקרה היא הגנה בלבד)
+    // כל המשמרות, כולל היסטוריות ומבוטלות (התקרה היא הגנה בלבד)
     take: 2000,
     include: { user: { select: { id: true, name: true, email: true, phone: true } }, room: true, charges: true, purchasePayment: { select: { manualMethod: true } }, debt: true, requests: { where: { status: "PENDING" } }, occurrences: { select: { id: true, date: true, startTime: true, endTime: true, status: true, makeupStatus: true, makeupNote: true, makeupCreditId: true } } },
   });
@@ -299,7 +299,7 @@ export async function listShiftsAdmin(filters: AdminShiftFilters = {}, db: Prism
     manualMethod: s.purchasePayment?.manualMethod ?? null,
     debt: s.debt ? { id: s.debt.id, status: s.debt.status, remainingAgorot: debtRemaining(s.debt) } : null,
     scheduled: s.occurrences.filter((o) => o.status === "SCHEDULED").length,
-    // יתרה פתוחה מהסדר התשלומים הקודם בלבד (מועדה הגיע ולא שולמה). ססיה בעסקת Grow אחת אינה יוצרת חוב
+    // יתרה פתוחה מהסדר התשלומים הקודם בלבד (מועדה הגיע ולא שולמה). משמרת בעסקת Grow אחת אינה יוצרת חוב
     unpaidCharges: s.purchasePaymentId || s.debt ? 0 : s.charges.filter((c) => (c.status === "FAILED" || c.status === "PENDING") && (c.dueDate === null || c.dueDate <= jerusalemTodayIso(now))).length,
     // שעות חלופיות עם יתרה פתוחה (או שטרם ניתן להן זיכוי)
     makeupOwed: s.occurrences.filter((o) => o.makeupStatus !== null).map((o) => makeupViewOf(o, credits, now)).filter((m) => m.state === "OPEN" || m.state === "PENDING_GRANT").length,
@@ -348,7 +348,7 @@ export async function listPendingShiftRequests(db: PrismaClient = defaultDb) {
   }));
 }
 
-/** לקוחות מאושרים לשיבוץ ססיה ע"י מנהל (עד 500, לפי שם) */
+/** לקוחות מאושרים לשיבוץ משמרת ע"י מנהל (עד 500, לפי שם) */
 export async function listBookableCustomers(db: PrismaClient = defaultDb) {
   return db.user.findMany({
     where: { role: "CLIENT", status: "APPROVED" },

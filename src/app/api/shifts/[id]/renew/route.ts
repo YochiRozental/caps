@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 }
 
-/** חידוש עצמאי של ססיה לתקופה נוספת של 12 מפגשים, באישור מפורש (confirm), במחיר הנוכחי של המשבצת. אין חידוש אוטומטי */
+/** חידוש עצמאי של משמרת לתקופה נוספת של 12 מפגשים, באישור מפורש (confirm), במחיר הנוכחי של המשמרת. אין חידוש אוטומטי */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const provider = purchaseGateProvider();
   if (!provider) return notFound();

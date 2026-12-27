@@ -22,22 +22,22 @@ import { rebalanceSessions12, SESSIONS_MODEL } from "@/lib/shifts/sessions12";
 import { SESSIONS_TOTAL } from "@/lib/shifts/sessions-model";
 
 /**
- * רכישה מקוונת של ססיה שלמה (12 מפגשים) בעסקה אחת מול Grow (Payment Link דרך Make), עם פריסה של הלקוח לעד 3 תשלומים בכרטיס
+ * רכישה מקוונת של משמרת שלמה (12 מפגשים) בעסקה אחת מול Grow (Payment Link דרך Make), עם פריסה של הלקוח לעד 3 תשלומים בכרטיס
  * אשראי אצל הספק. אין חיובים חודשיים באתר, אין הוראת קבע ואין כרטיס שמור.
  *
- * מודל הנתונים (בלי טבלה חדשה): Payment אחד (purpose = SHIFT_PURCHASE) על המחיר הכולל, שמקושר לססיה ב-Shift.purchasePaymentId.
+ * מודל הנתונים (בלי טבלה חדשה): Payment אחד (purpose = SHIFT_PURCHASE) על המחיר הכולל, שמקושר למשמרת ב-Shift.purchasePaymentId.
  * שלוש שורות ה-ShiftCharge (S1..S3) נשארות כשורות פריסה פנימיות במחיר קבוע לכל קבוצה (סכומן = המחיר הכולל) וללא Payment
- * משלהן: כשהעסקה המלאה מאומתת הן מסומנות כשולמות יחד ובאותה טרנזקציה שמפעילה את הססיה. לכן כל עסקה נספרת פעם אחת בדוחות
- * (הדוחות סופרים Payment שהצליח), ואין חוב או חיוב עתידי. גם ססיה שמנהל פותח או מחדש עבור לקוח עוברת באותו מסלול.
+ * משלהן: כשהעסקה המלאה מאומתת הן מסומנות כשולמות יחד ובאותה טרנזקציה שמפעילה את המשמרת. לכן כל עסקה נספרת פעם אחת בדוחות
+ * (הדוחות סופרים Payment שהצליח), ואין חוב או חיוב עתידי. גם משמרת שמנהל פותח או מחדש עבור לקוח עוברת באותו מסלול.
  *
- * מחזור חיים: startShiftPurchase יוצר ססיה PENDING עם מפגשים שמורים (Appointment בסטטוס PENDING_PAYMENT עם holdExpiresAt, כמו החזקת
+ * מחזור חיים: startShiftPurchase יוצר משמרת PENDING עם מפגשים שמורים (Appointment בסטטוס PENDING_PAYMENT עם holdExpiresAt, כמו החזקת
  * הזמנה: אחרי הפקיעה הם אינם חוסמים גם לפני שהניקוי רץ) ובקשת תשלום אחת. finalizeShiftPayment מאמת מול הספק בצד השרת בלבד
- * (סכום מלא, בלי החזר) ורק אז מסמן את העסקה ואת שלושת החיובים כשולמים ומפעיל את הססיה, הכול בטרנזקציה אחת תחת נעילת החדר.
+ * (סכום מלא, בלי החזר) ורק אז מסמן את העסקה ואת שלושת החיובים כשולמים ומפעיל את המשמרת, הכול בטרנזקציה אחת תחת נעילת החדר.
  */
 
 const CLIENT_KEY = /^[A-Za-z0-9_-]{8,64}$/;
 
-/** סיבות שחרור (Shift.cancelReason). רק purchase_expired ניתנת לשחזור אם התשלום מגיע באיחור והמשבצות עדיין פנויות */
+/** סיבות שחרור (Shift.cancelReason). רק purchase_expired ניתנת לשחזור אם התשלום מגיע באיחור והמשמרות עדיין פנויות */
 export const RELEASE_EXPIRED = "purchase_expired";
 export const RELEASE_CUSTOMER = "purchase_cancelled_by_customer";
 export const RELEASE_UNAVAILABLE = "purchase_slots_unavailable";
@@ -56,7 +56,7 @@ export interface StartedShiftPurchase {
   paymentId: string;
   providerPaymentId?: string;
   checkoutUrl?: string;
-  /** המחיר הכולל, שחושב בשרת מתמחור הססיה הקיים */
+  /** המחיר הכולל, שחושב בשרת מתמחור המשמרת הקיים */
   totalAgorot: number;
   sessions: number;
   maxPayments: number;
@@ -111,7 +111,7 @@ export async function startShiftPurchase(params: {
   startDate: string;
   clientKey: string;
   provider: PaymentProvider;
-  /** חידוש: הססיה הקודמת (באישור הלקוח, רק על ססיה שלו) */
+  /** חידוש: המשמרת הקודמת (באישור הלקוח, רק על משמרת שלו) */
   renewedFromShiftId?: string;
   /** מנהל שפותח את הרכישה עבור הלקוח. אותה עסקה ואותן בדיקות; בלעדיו הלקוח עצמו */
   adminId?: string;
@@ -147,12 +147,12 @@ export async function startShiftPurchase(params: {
     const holdExpiresAt = new Date(now.getTime() + SHIFT_HOLD_MINUTES * 60_000);
     try {
       payment = await prisma.$transaction(async (tx) => {
-        // סדר נעילות: אזור החדר, ואז שורת הלקוח (כמו ביצירת ססיה והחזקות): בקשות מקבילות של אותו לקוח או לאותו חדר מסודרות בטור
+        // סדר נעילות: אזור החדר, ואז שורת הלקוח (כמו ביצירת משמרת והחזקות): בקשות מקבילות של אותו לקוח או לאותו חדר מסודרות בטור
         await lockRoomZone(tx, roomKey);
         await lockUserRow(tx, userId);
         const replay = await tx.payment.findUnique({ where: { idempotencyKey }, include: { shiftPurchase: true } });
         if (replay) return replay;
-        // רכישה פתוחה אחת ללקוח: אותה ססיה מוחזרת כמות שהיא (אותו קישור); ססיה אחרת - חסימה מפורשת
+        // רכישה פתוחה אחת ללקוח: אותה משמרת מוחזרת כמות שהיא (אותו קישור); משמרת אחרת - חסימה מפורשת
         const open = await tx.shift.findFirst({
           where: { userId, status: "PENDING", holdExpiresAt: { gt: now }, purchasePayment: { status: "PENDING" } },
           include: { purchasePayment: { include: { shiftPurchase: true } } },
@@ -166,7 +166,7 @@ export async function startShiftPurchase(params: {
         }
         const openShifts = await tx.shift.count({ where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } } });
         if (openShifts >= MAX_OPEN_SHIFTS_PER_USER) throw new ShiftError(msg("SESSION_LIMIT", { max: MAX_OPEN_SHIFTS_PER_USER }), "CONFLICT");
-        // בדיקת זמינות תחת הנעילה: אותה בדיקה כמו יצירת ססיה על ידי מנהל (הזמנות מאושרות, החזקות פעילות וססיות אחרות)
+        // בדיקת זמינות תחת הנעילה: אותה בדיקה כמו יצירת משמרת על ידי מנהל (הזמנות מאושרות, החזקות פעילות ומשמרות אחרות)
         const conflicts = await findRoomConflicts(tx, roomKey, plan.occurrences, now);
         if (conflicts.length > 0) throw new ShiftError(msg("SESSION_ROOM_TAKEN"), "CONFLICT", { conflicts });
 
@@ -225,7 +225,7 @@ export async function startShiftPurchase(params: {
   const request = await provider.createPaymentRequest({
     amountAgorot: payment!.amountAgorot,
     currency: "ILS",
-    description: `ססיה: ${SESSIONS_TOTAL} מפגשים${roomName ? ` (${roomName})` : ""}`,
+    description: `משמרת: ${SESSIONS_TOTAL} מפגשים${roomName ? ` (${roomName})` : ""}`,
     idempotencyKey: payment!.idempotencyKey,
     customerRef: userId,
     metadata: { shiftId: shift.id, paymentId: payment!.id, maxPayments: String(maxPaymentsForAmount(payment!.amountAgorot)) },
@@ -237,7 +237,7 @@ export async function startShiftPurchase(params: {
   return done({ providerPaymentId: request.providerPaymentId, checkoutUrl: request.checkoutUrl });
 }
 
-/** הססיה לחידוש (לקוח: רק שלו) ותאריך המפגש הראשון של התקופה החדשה */
+/** המשמרת לחידוש (לקוח: רק שלו) ותאריך המפגש הראשון של התקופה החדשה */
 async function renewalOf(params: { userId?: string; adminId?: string; shiftId: string; now: Date }) {
   const { userId, adminId, shiftId, now } = params;
   if (adminId !== undefined) await assertAdminActor(adminId);
@@ -248,7 +248,7 @@ async function renewalOf(params: { userId?: string; adminId?: string; shiftId: s
   const today = jerusalemTodayIso(now);
   let startDate = addDays(shift.endDate, 7);
   while (weekdayOf(startDate) !== shift.weekday) startDate = addDays(startDate, 1);
-  // ססיה שהסתיימה מזמן: המפגש הראשון של התקופה החדשה הוא היום בשבוע הקרוב (לא בעבר)
+  // משמרת שהסתיימה מזמן: המפגש הראשון של התקופה החדשה הוא היום בשבוע הקרוב (לא בעבר)
   while (startDate < today) startDate = addDays(startDate, 7);
   return { shift, startDate };
 }
@@ -261,8 +261,8 @@ export async function quoteShiftRenewal(params: { userId: string; shiftId: strin
 }
 
 /**
- * חידוש ססיה: אותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה (או מהיום הפנוי הקרוב), במחיר הנוכחי, באישור מפורש. אותה רכישה
- * בדיוק (עסקה אחת, החזקה, תשלום), ללא חידוש אוטומטי. לקוח מחדש רק ססיה שלו; מנהל (adminId) מחדש עבור בעל הססיה.
+ * חידוש משמרת: אותו חדר/יום/משמרת, מהשבוע שאחרי סיום התקופה (או מהיום הפנוי הקרוב), במחיר הנוכחי, באישור מפורש. אותה רכישה
+ * בדיוק (עסקה אחת, החזקה, תשלום), ללא חידוש אוטומטי. לקוח מחדש רק משמרת שלו; מנהל (adminId) מחדש עבור בעל המשמרת.
  */
 export async function startShiftRenewal(params: { userId?: string; adminId?: string; shiftId: string; confirm: unknown; clientKey: string; provider: PaymentProvider; now?: Date; expectedAmountAgorot?: number }) {
   const { userId, adminId, shiftId, clientKey, provider, now = new Date(), expectedAmountAgorot } = params;
@@ -271,12 +271,12 @@ export async function startShiftRenewal(params: { userId?: string; adminId?: str
   return startShiftPurchase({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, clientKey, provider, renewedFromShiftId: shift.id, adminId, now, expectedAmountAgorot });
 }
 
-// ───────────────────────────── שורות הססיה (משותף לרכישה באשראי ולפתיחה ידנית) ─────────────────────────────
+// ───────────────────────────── שורות המשמרת (משותף לרכישה באשראי ולפתיחה ידנית) ─────────────────────────────
 
 type SessionPlan = Awaited<ReturnType<typeof buildPlan>>;
 
 /**
- * יוצר ססיה, שלוש שורות פריסה ו-12 מפגשים. holdExpiresAt קיים = ממתינה לתשלום (PENDING); null = פעילה מיד.
+ * יוצר משמרת, שלוש שורות פריסה ו-12 מפגשים. holdExpiresAt קיים = ממתינה לתשלום (PENDING); null = פעילה מיד.
  * chargesPaid רלוונטי רק לפעילה: true כשהתשלום התקבל, false בתשלום דחוי.
  */
 async function insertShiftRows(
@@ -317,7 +317,7 @@ async function insertShiftRows(
       continue;
     }
     const appointment = await tx.appointment.create({
-      data: { userId, roomId, startTime: occ.startTime, endTime: occ.endTime, status: holdExpiresAt ? "PENDING_PAYMENT" : "CONFIRMED", holdExpiresAt, source: "SHIFT", notes: holdExpiresAt ? "ססיה: ממתינה לתשלום" : "ססיה" },
+      data: { userId, roomId, startTime: occ.startTime, endTime: occ.endTime, status: holdExpiresAt ? "PENDING_PAYMENT" : "CONFIRMED", holdExpiresAt, source: "SHIFT", notes: holdExpiresAt ? "משמרת: ממתינה לתשלום" : "משמרת" },
     });
     await tx.shiftOccurrence.create({
       data: { shiftId: shift.id, date: occ.date, month: occ.month, startTime: occ.startTime, endTime: occ.endTime, priceAgorot: occ.priceAgorot, appointmentId: appointment.id, sessionNumber: occ.sessionNumber ?? null },
@@ -327,8 +327,8 @@ async function insertShiftRows(
 }
 
 /**
- * מנהל פותח ססיה עבור לקוח בלי סליקה: מזומן/העברה שהתקבלו בפועל (Payment ידני אחד על כל המחיר) או תשלום דחוי (חוב).
- * הססיה פעילה מיד. אותן בדיקות זכאות, זמינות, מגבלות ומחיר כמו ברכישה באשראי. אידמפוטנטי לפי clientKey.
+ * מנהל פותח משמרת עבור לקוח בלי סליקה: מזומן/העברה שהתקבלו בפועל (Payment ידני אחד על כל המחיר) או תשלום דחוי (חוב).
+ * המשמרת פעילה מיד. אותן בדיקות זכאות, זמינות, מגבלות ומחיר כמו ברכישה באשראי. אידמפוטנטי לפי clientKey.
  */
 export async function createManualShiftOrder(params: {
   adminId: string;
@@ -387,7 +387,7 @@ export async function createManualShiftOrder(params: {
           });
       const shift = await insertShiftRows(tx, { plan, userId, roomId: room.id, weekday, windowId, startDate, clientKey, createdById: adminId, renewedFromShiftId: null, purchasePaymentId: payment?.id ?? null, holdExpiresAt: null, chargesPaid: !deferred, now });
       if (deferred) {
-        await tx.debt.create({ data: { userId, shiftId: shift.id, kind: "SHIFT_PURCHASE", amountAgorot: plan.totalAgorot, reason: "ססיה בתשלום דחוי", createdById: adminId } });
+        await tx.debt.create({ data: { userId, shiftId: shift.id, kind: "SHIFT_PURCHASE", amountAgorot: plan.totalAgorot, reason: "משמרת בתשלום דחוי", createdById: adminId } });
       }
       await rebalanceSessions12(tx, shift.id);
       await writeAudit(tx, { action: "shift_purchase.created_by_admin", adminId, userId, entityType: "Shift", entityId: shift.id, paymentId: payment?.id, outcome: "ok", after: { amountAgorot: plan.totalAgorot, method: deferred ? "DEFERRED" : receipt!.method, roomKey, startDate, windowId } });
@@ -409,7 +409,7 @@ export type ShiftFinalizeOutcome =
   | "PAYMENT_FAILED"
   | "PAYMENT_CANCELLED"
   | "AMOUNT_MISMATCH"
-  /** שולם אבל הססיה לא הופעלה (שוחררה, בוטלה או שהמשבצות נתפסו): החריגה תועדה, והנהלה קיבלה התראה להחזר ידני */
+  /** שולם אבל המשמרת לא הופעלה (שוחררה, בוטלה או שהמשמרות נתפסו): החריגה תועדה, והנהלה קיבלה התראה להחזר ידני */
   | "PAYMENT_REVIEW";
 
 export interface ShiftFinalizeResult {
@@ -421,8 +421,8 @@ export interface ShiftFinalizeResult {
 type ActivateResult = "ACTIVATED" | "ALREADY" | "UNAVAILABLE" | "NOT_ACTIVATABLE";
 
 /**
- * מפעיל ססיה אחרי שהעסקה אומתה, בטרנזקציה אחת תחת נעילת החדר: בדיקת זמינות מחדש (כולל החלשת החזקה שפקעה או שוחררה), אישור
- * המפגשים, סימון העסקה והחיובים כשולמים והפעלת הססיה. ססיה ששוחררה בפקיעה (purchase_expired) משוחזרת רק אם כל המשבצות עדיין
+ * מפעיל משמרת אחרי שהעסקה אומתה, בטרנזקציה אחת תחת נעילת החדר: בדיקת זמינות מחדש (כולל החלשת החזקה שפקעה או שוחררה), אישור
+ * המפגשים, סימון העסקה והחיובים כשולמים והפעלת המשמרת. משמרת ששוחררה בפקיעה (purchase_expired) משוחזרת רק אם כל המשמרות עדיין
  * פנויות ועדיין לא עברו; אחרת UNAVAILABLE (הלקוח שילם, החדרים כבר אינם פנויים: החזר ידני).
  */
 async function activateInTx(paymentId: string, now: Date): Promise<ActivateResult> {
@@ -449,7 +449,7 @@ async function activateInTx(paymentId: string, now: Date): Promise<ActivateResul
     const taken = live.some((o) => o.startTime.getTime() <= now.getTime() || rows.some((r) => r.startTime < o.endTime && r.endTime > o.startTime));
     if (taken) return "UNAVAILABLE" as const;
 
-    await tx.appointment.updateMany({ where: { id: { in: own } }, data: { status: "CONFIRMED", holdExpiresAt: null, notes: "ססיה" } });
+    await tx.appointment.updateMany({ where: { id: { in: own } }, data: { status: "CONFIRMED", holdExpiresAt: null, notes: "משמרת" } });
     if (restorable) {
       await tx.shiftOccurrence.updateMany({ where: { shiftId: shift.id, status: "CANCELLED", statusNote: RELEASE_EXPIRED }, data: { status: "SCHEDULED", statusNote: null } });
     }
@@ -467,7 +467,7 @@ async function activateInTx(paymentId: string, now: Date): Promise<ActivateResul
 }
 
 /**
- * מאמת תשלום רכישת ססיה מול הספק ומפעיל את הססיה. אידמפוטנטי ובטוח להרצה מקבילית (נעילת שורת התשלום ונעילת החדר: אותה עסקה
+ * מאמת תשלום רכישת משמרת מול הספק ומפעיל את המשמרת. אידמפוטנטי ובטוח להרצה מקבילית (נעילת שורת התשלום ונעילת החדר: אותה עסקה
  * לא תפעיל פעמיים). גם webhook כפול או קישור ישן שחוזרים מקבלים ALREADY_ACTIVATED בלי שינוי. הסטטוס נשלף מהספק בצד השרת בלבד.
  */
 export async function finalizeShiftPayment(params: { paymentId: string; provider: PaymentProvider; now?: Date; recheck?: boolean }): Promise<ShiftFinalizeResult> {
@@ -507,7 +507,7 @@ export async function finalizeShiftPayment(params: { paymentId: string; provider
   }
   if (!payment.providerPaymentId) return result("PENDING");
 
-  // תשלום ששוחרר בפקיעה מתנהג כתשלום "שנכשל": אם התברר שבכל זאת שולם בסכום הנכון, ננסה להפעיל (אם המשבצות עדיין פנויות)
+  // תשלום ששוחרר בפקיעה מתנהג כתשלום "שנכשל": אם התברר שבכל זאת שולם בסכום הנכון, ננסה להפעיל (אם המשמרות עדיין פנויות)
   const releasedByExpiry = payment.status === "CANCELLED" && payment.failureCode === PAYMENT_HOLD_EXPIRED;
   const verified = await verify();
   const decision = decidePackageVerification(releasedByExpiry ? "FAILED" : payment.status, payment.amountAgorot, verified);
@@ -531,7 +531,7 @@ export async function finalizeShiftPayment(params: { paymentId: string; provider
         if (decision.multiplePaid) await flag("MULTIPLE_PAID", paidOf(verified));
         return result(activated === "ACTIVATED" ? "SHIFT_ACTIVATED" : "ALREADY_ACTIVATED");
       }
-      // שולם אבל אי אפשר להפעיל: אם הססיה עוד ממתינה - משחררים אותה (המשבצות נפתחות), ומסמנים להחזר ידני
+      // שולם אבל אי אפשר להפעיל: אם המשמרת עוד ממתינה - משחררים אותה (המשמרות נפתחות), ומסמנים להחזר ידני
       if (activated === "UNAVAILABLE") await releaseShiftPurchase({ shiftId: shift.id, reason: RELEASE_UNAVAILABLE, paymentFailureCode: PAYMENT_UNAVAILABLE, now });
       return reviewPaid(paidOf(verified));
     }
@@ -541,8 +541,8 @@ export async function finalizeShiftPayment(params: { paymentId: string; provider
 // ───────────────────────────── שחרור, ביטול ופקיעה ─────────────────────────────
 
 /**
- * משחרר ססיה שממתינה לתשלום: המפגשים מבוטלים (המשבצות נפתחות), שורות הפריסה מסומנות WAIVED (אינן חוב), והתשלום הממתין
- * מסומן CANCELLED. אינו מוחק היסטוריה. רק ססיה במצב PENDING; פעולה חוזרת אינה עושה דבר. מחזיר true אם שוחררה עכשיו.
+ * משחרר משמרת שממתינה לתשלום: המפגשים מבוטלים (המשמרות נפתחות), שורות הפריסה מסומנות WAIVED (אינן חוב), והתשלום הממתין
+ * מסומן CANCELLED. אינו מוחק היסטוריה. רק משמרת במצב PENDING; פעולה חוזרת אינה עושה דבר. מחזיר true אם שוחררה עכשיו.
  */
 export async function releaseShiftPurchase(params: { shiftId: string; reason: string; paymentFailureCode: string; now?: Date; db?: PrismaClient }): Promise<boolean> {
   const { shiftId, reason, paymentFailureCode, now = new Date(), db = prisma } = params;
@@ -568,8 +568,8 @@ export async function releaseShiftPurchase(params: { shiftId: string; reason: st
 }
 
 /**
- * שחרור ססיות שהחזקתן פקעה (רצה מהתאוששות התשלומים התקופתית וכן בתחילת רכישה חדשה של אותו לקוח). לפני שחרור כל ססיה נבדק
- * מול הספק שלא שולמה בינתיים (שולמה: מופעלת); אם הספק אינו זמין - הססיה נשארת כמות שהיא (גם כך אינה חוסמת אחרי הפקיעה).
+ * שחרור משמרות שהחזקתן פקעה (רצה מהתאוששות התשלומים התקופתית וכן בתחילת רכישה חדשה של אותו לקוח). לפני שחרור כל משמרת נבדק
+ * מול הספק שלא שולמה בינתיים (שולמה: מופעלת); אם הספק אינו זמין - המשמרת נשארת כמות שהיא (גם כך אינה חוסמת אחרי הפקיעה).
  */
 export async function expireStaleShiftPurchases(params: { provider: PaymentProvider; now?: Date; userId?: string; limit?: number }) {
   const { provider, now = new Date(), userId, limit = 50 } = params;
@@ -597,7 +597,7 @@ export async function expireStaleShiftPurchases(params: { provider: PaymentProvi
 
 /**
  * ביטול רכישה ממתינה ע"י הלקוח: מותר רק אחרי שהספק אישר שלא שולמה (תקלה זמנית באימות דוחה את הפעולה). תשלום מאוחר בקישור שבוטל
- * אינו מפעיל את הססיה אוטומטית אלא מסומן להחזר ידני.
+ * אינו מפעיל את המשמרת אוטומטית אלא מסומן להחזר ידני.
  */
 export async function cancelShiftPurchase(params: { userId: string; shiftId: string; provider: PaymentProvider; now?: Date }): Promise<{ cancelled: boolean; outcome: ShiftFinalizeOutcome }> {
   const { userId, shiftId, provider, now = new Date() } = params;

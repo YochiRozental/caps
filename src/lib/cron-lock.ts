@@ -5,7 +5,7 @@ import { CRON_STALE_RUN_MS } from "@/lib/shifts/policy";
 /**
  * נעילת ריצה לעבודה מתוזמנת על בסיס CronRun הקיים: שורת RUNNING אחת לכל עבודה (אינדקס ייחודי חלקי במסד), כך שהפעלה
  * כפולה או מקבילה של המתזמן לא מריצה את העבודה פעמיים. ריצה שנתקעה מעבר ל-CRON_STALE_RUN_MS נלקחת. זהה בעקרונותיו
- * לנעילה של חיוב הססיות (billing.ts), לשימוש בעבודות נוספות.
+ * לנעילה של חיוב המשמרות (billing.ts), לשימוש בעבודות נוספות.
  */
 export async function acquireCronRun(db: Pick<PrismaClient, "cronRun">, params: { job: string; period: string; trigger: string; now: Date }) {
   for (let attempt = 0; attempt < 2; attempt++) {

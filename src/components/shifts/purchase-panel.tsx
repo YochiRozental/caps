@@ -14,8 +14,8 @@ import { maxStartDate } from "@/lib/shifts/calendar";
 import { windowLabelOf, type ShiftWindowDef } from "@/lib/shifts/windows";
 
 /**
- * רכישה עצמאית של ססיה (12 מפגשים) בעסקה אחת: המחיר הכולל והפריסה לעד 3 תשלומים בכרטיס אשראי נקבעים ומוצגים מהשרת. הלקוח עובר
- * לדף התשלום של Grow באותה לשונית וחוזר אליו; הצלחה מוצגת רק כשהשרת אימת מול Grow והפעיל את הססיה. אין חיובים חודשיים באתר.
+ * רכישה עצמאית של משמרת (12 מפגשים) בעסקה אחת: המחיר הכולל והפריסה לעד 3 תשלומים בכרטיס אשראי נקבעים ומוצגים מהשרת. הלקוח עובר
+ * לדף התשלום של Grow באותה לשונית וחוזר אליו; הצלחה מוצגת רק כשהשרת אימת מול Grow והפעיל את המשמרת. אין חיובים חודשיים באתר.
  */
 
 export interface OnlinePurchaseInfo {
@@ -87,7 +87,7 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
         <>
           <span className="mx-auto w-10 h-10 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
           <h2 className="font-display text-xl font-bold text-stone-900">אנחנו מאמתים את התשלום שלך</h2>
-          <p className="text-sm text-stone-600">הססיה תופעל מיד עם קבלת אישור התשלום. אין צורך לשלם שוב.</p>
+          <p className="text-sm text-stone-600">המשמרת תופעל מיד עם קבלת אישור התשלום. אין צורך לשלם שוב.</p>
           {unavailable && <p className="text-sm text-bronze-700">מערכת האימות עמוסה כרגע. אנחנו ממשיכים לבדוק אוטומטית.</p>}
         </>
       )}
@@ -95,7 +95,7 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
         <>
           <h2 className="font-display text-xl font-bold text-stone-900">אישור התשלום מתעכב</h2>
           <p className="text-sm text-stone-600">
-            העסקה עדיין בבדיקה מול חברת הסליקה. <strong>אין לבצע תשלום נוסף.</strong> אם התשלום הושלם, הססיה תופעל אוטומטית ברגע שהאישור יתקבל.
+            העסקה עדיין בבדיקה מול חברת הסליקה. <strong>אין לבצע תשלום נוסף.</strong> אם התשלום הושלם, המשמרת תופעל אוטומטית ברגע שהאישור יתקבל.
           </p>
           <button type="button" className="btn btn-primary" onClick={() => { setState("verifying"); setRound((r) => r + 1); }}>
             בדיקת סטטוס העסקה שוב
@@ -105,29 +105,29 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
       {state === "activated" && (
         <>
           <h2 className="font-display text-2xl font-bold text-stone-900">הרכישה בוצעה בהצלחה!</h2>
-          <p className="text-sm text-stone-700">הססיה הופעלה והמפגשים שלכם שמורים. תודה שבחרתם בהקפסולה!</p>
+          <p className="text-sm text-stone-700">המשמרת הופעלה והמפגשים שלכם שמורים. תודה שבחרתם בהקפסולה!</p>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onDismiss}>סגירה</button>
         </>
       )}
       {(state === "failed" || state === "cancelled") && (
         <>
           <h2 className="font-display text-xl font-bold text-stone-900">{state === "failed" ? "התשלום לא אושר" : "התשלום בוטל"}</h2>
-          <p className="text-sm text-stone-600">לא בוצע חיוב והססיה לא הופעלה. אפשר לחזור ולנסות שוב.</p>
-          <button type="button" className="btn btn-primary" onClick={onDismiss}>חזרה לעמוד הססיות</button>
+          <p className="text-sm text-stone-600">לא בוצע חיוב והמשמרת לא הופעלה. אפשר לחזור ולנסות שוב.</p>
+          <button type="button" className="btn btn-primary" onClick={onDismiss}>חזרה לעמוד המשמרות</button>
         </>
       )}
       {(state === "mismatch" || state === "review") && (
         <>
           <h2 className="font-display text-xl font-bold text-stone-900">התשלום הועבר לבדיקה</h2>
           <p className="text-sm text-stone-600">
-            התשלום דורש בדיקה של ההנהלה ולכן הססיה לא הופעלה אוטומטית. ההנהלה קיבלה הודעה ותיצור קשר. <strong>אין לבצע תשלום נוסף.</strong>
+            התשלום דורש בדיקה של ההנהלה ולכן המשמרת לא הופעלה אוטומטית. ההנהלה קיבלה הודעה ותיצור קשר. <strong>אין לבצע תשלום נוסף.</strong>
           </p>
         </>
       )}
       {state === "not-found" && (
         <>
           <h2 className="font-display text-xl font-bold text-stone-900">לא נמצאה רכישה להצגה</h2>
-          <button type="button" className="btn btn-secondary" onClick={onDismiss}>לעמוד הססיות</button>
+          <button type="button" className="btn btn-secondary" onClick={onDismiss}>לעמוד המשמרות</button>
         </>
       )}
     </section>
@@ -175,13 +175,13 @@ export function OpenShiftPurchase({ onChanged }: { onChanged: () => void }) {
         setOpen(null);
         setInfo("הרכישה בוטלה והמפגשים שוחררו.");
         onChanged();
-      } else setInfo("התשלום כבר התקבל או בבדיקה, ולכן לא ניתן לבטל. הססיה תתעדכן בעמוד.");
+      } else setInfo("התשלום כבר התקבל או בבדיקה, ולכן לא ניתן לבטל. המשמרת תתעדכן בעמוד.");
     });
   }
 
   return (
     <section className="card p-5 space-y-3" data-testid="open-shift-purchase">
-      <h3 className="font-display text-lg font-bold text-stone-900">רכישת ססיה ממתינה לתשלום</h3>
+      <h3 className="font-display text-lg font-bold text-stone-900">רכישת משמרת ממתינה לתשלום</h3>
       <p className="text-sm text-stone-600">
         {open.room.name} · {dateLabel(open.startDate)} עד {dateLabel(open.endDate)} · <strong>{shekel(open.totalAgorot)}</strong> ל-12 מפגשים ({installmentsText(open.maxPayments)}). המפגשים שמורים עד {new Date(open.holdExpiresAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}.
       </p>
@@ -244,7 +244,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
   const ready = !!windowId && !!startDate;
   return (
     <section className="space-y-4" data-testid="new-shift-purchase">
-      <SectionTitle hint={`${info.sessions} מפגשים שבועיים באותו חדר, יום ושעה. מספר התשלומים האפשרי מוצג לפי סכום הרכישה`}>רכישת ססיה</SectionTitle>
+      <SectionTitle hint={`${info.sessions} מפגשים שבועיים באותו חדר, יום ושעה. מספר התשלומים האפשרי מוצג לפי סכום הרכישה`}>רכישת משמרת</SectionTitle>
       <div className="card p-5 space-y-4">
         <div className="grid sm:grid-cols-3 gap-3">
           <div>
@@ -258,7 +258,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
           <div>
             <label className="field-label" htmlFor="np-win">שעות</label>
             <select id="np-win" className="field" value={windowId} onChange={(e) => { setWindowId(e.target.value); setQuote(null); }}>
-              <option value="">בחרו משבצת</option>
+              <option value="">בחרו שעות משמרת</option>
               {active.map((w) => (
                 <option key={w.id} value={w.id}>{windowLabelOf(w)}</option>
               ))}
@@ -286,7 +286,7 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
             <p className="text-stone-600">
               התשלום מתבצע בעסקה אחת מול Grow: <strong>{installmentsText(quote.maxPayments)}</strong>{quote.maxPayments > 1 && " (בכרטיס אשראי, הבחירה בדף התשלום)"}. אין חיוב חודשי, הוראת קבע או שמירת כרטיס באתר.
             </p>
-            {quote.postponed.length > 0 && <p className="text-stone-500">מועדים שנדחו (חג או סגירה): {quote.postponed.map((p) => dateLabel(p.date)).join(", ")}. הססיה מתארכת בהתאם.</p>}
+            {quote.postponed.length > 0 && <p className="text-stone-500">מועדים שנדחו (חג או סגירה): {quote.postponed.map((p) => dateLabel(p.date)).join(", ")}. המשמרת מתארכת בהתאם.</p>}
             {quote.conflicts.length > 0 ? (
               <Alert variant="soft" tone="error">
                 {renderMessage("SESSION_CONFLICTS")} {quote.conflicts.map((c) => `${dateLabel(c.date)} (${c.reason})`).join(", ")}.

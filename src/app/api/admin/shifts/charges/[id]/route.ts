@@ -4,7 +4,7 @@ import { gateProvider, int, mutationGuard, notFound, readJson, requireAdminUser,
 
 /**
  * יתרה מהסדר התשלומים הקודם בלבד: תיעוד תשלום שהתקבל בפועל (manual-payment: סכום, תאריך, אישור מפורש), או בירור של שורה
- * במצב "לא ידוע". ססיה בעסקת Grow אחת נדחית בשרת. תשלום לא מסומן כשולם בלי confirm: true.
+ * במצב "לא ידוע". משמרת בעסקת Grow אחת נדחית בשרת. תשלום לא מסומן כשולם בלי confirm: true.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!gateProvider()) return notFound();

@@ -73,7 +73,7 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 export const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 export const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) ? v : undefined);
 
-/** ספק רכישת ססיה מקוונת: השער הכללי של הססיות פתוח וגם ONLINE_SHIFT_PAYMENT_ENABLED. אחרת null (והנתיב מחזיר 404) */
+/** ספק רכישת משמרת מקוונת: השער הכללי של המשמרות פתוח וגם ONLINE_SHIFT_PAYMENT_ENABLED. אחרת null (והנתיב מחזיר 404) */
 export function purchaseGateProvider(): PaymentProvider | null {
   const provider = gateProvider();
   return provider && isOnlineShiftPurchaseAvailable(provider) ? provider : null;
