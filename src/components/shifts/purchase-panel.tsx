@@ -229,7 +229,9 @@ export function NewShiftPurchase({ windows, info }: { windows: ShiftWindowDef[];
       setError(null);
       // אותו מפתח לאותה בחירה: ניסיון חוזר מחזיר את אותה רכישה (בלי קישור ועסקה נוספים)
       if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newClientKey() };
-      const res = await api<{ checkoutUrl?: string; status?: string }>("/api/shifts/purchase", { body: { roomKey, windowId, startDate, clientKey: keyRef.current.key } });
+      const res = await api<{ checkoutUrl?: string; status?: string }>("/api/shifts/purchase", { body: { roomKey, windowId, startDate, clientKey: keyRef.current.key, expectedAmountAgorot: quote?.totalAgorot } });
+      // המחיר השתנה: מחשבים ומציגים מחדש לפני אישור נוסף
+      if (!res.ok && (res.data as { code?: string }).code === "PLAN_CHANGED") setQuote(null);
       if (!res.ok) return setError(paymentAttemptError(res));
       if (res.data.checkoutUrl) {
         setRedirecting(true);

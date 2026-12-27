@@ -114,8 +114,12 @@ test("נתיב הלקוח אינו מעביר תמחור גם אם הלקוח ש
     },
   });
   const { POST } = await import("@/app/api/payments/holds/[id]/pay/route");
-  const res = await POST(post({ useBalance: false, pricing: { mode: "MANUAL", finalAgorot: 100 } }), params);
+  const res = await POST(post({ useBalance: false, expectedAmountAgorot: 5000, pricing: { mode: "MANUAL", finalAgorot: 100 } }), params);
   assert.equal(res.status, 200);
   assert.equal(started.at(-1)!.adminPricing, undefined);
+  // בקשה בלי הסכום שאושר אינה מגיעה לשירות (לא ניתן לדלג על ההשוואה)
+  const before = started.length;
+  await POST(post({ useBalance: false }), params);
+  assert.equal(started.length, before);
   assert.equal(started.at(-1)!.userId, "c1");
 });

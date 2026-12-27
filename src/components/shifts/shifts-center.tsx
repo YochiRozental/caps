@@ -109,11 +109,14 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
   const canRenew = onlineAvailable && shift.onlinePurchase && (shift.status === "ACTIVE" || shift.status === "ENDED");
 
   async function renew() {
-    if (!window.confirm("לחדש את הססיה ל-12 מפגשים נוספים באותו חדר, יום ושעה, במחיר הנוכחי? תועברו לדף התשלום.")) return;
     await runRenew(async () => {
       setRenewError(null);
+      const quote = await api<{ totalAgorot: number }>(`/api/shifts/${shift.id}/renew`);
+      if (!quote.ok) return setRenewError(quote.data.error ?? renderMessage("GENERIC_ERROR"));
+      const { totalAgorot } = quote.data as { totalAgorot: number };
+      if (!window.confirm(`לחדש את הססיה ל-12 מפגשים נוספים באותו חדר, יום ושעה, במחיר ${shekel(totalAgorot)}? תועברו לדף התשלום.`)) return;
       if (!renewKey.current) renewKey.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-      const res = await api<{ checkoutUrl?: string }>(`/api/shifts/${shift.id}/renew`, { body: { confirm: true, clientKey: renewKey.current } });
+      const res = await api<{ checkoutUrl?: string }>(`/api/shifts/${shift.id}/renew`, { body: { confirm: true, clientKey: renewKey.current, expectedAmountAgorot: totalAgorot } });
       if (!res.ok) return setRenewError(paymentAttemptError(res));
       if (res.data.checkoutUrl) window.location.assign(res.data.checkoutUrl);
       else setRenewError(renderMessage("PAYMENT_ERROR_UNKNOWN"));
