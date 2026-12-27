@@ -75,6 +75,14 @@ function priceFor(appt: { startTime: Date; endTime: Date }, hourlyAgorot: number
   }
 }
 
+/**
+ * מחיר המחירון של הזמנה: זה שנשמר בעת יצירתה, כך ששינוי מחיר (ברירת מחדל או פרטני לחדר) אינו משנה הזמנה קיימת או
+ * תשלום בתהליך. ללא מחיר שמור (הזמנה ישנה): המחיר הנוכחי של החדר
+ */
+async function listPriceOf(appt: { startTime: Date; endTime: Date; agreedListPriceAgorot?: number | null; room: { key: string } }): Promise<number> {
+  return appt.agreedListPriceAgorot ?? priceFor(appt, hourlyAgorotFor(await getRegularPricing(), appt.room.key));
+}
+
 function assertActiveHold(appt: { status: string; holdExpiresAt: Date | null }, now: Date) {
   if (appt.status !== "PENDING_PAYMENT") {
     throw new PaymentFlowError(msg("BOOKING_NOT_PENDING"), "CONFLICT");
@@ -161,19 +169,17 @@ async function previewTrialDiscount(userId: string, appointmentId: string, baseC
 }
 
 async function planFor(
-  appt: { id: string; startTime: Date; endTime: Date; room: { key: string } },
+  appt: { id: string; startTime: Date; endTime: Date; agreedListPriceAgorot: number | null; room: { key: string } },
   userId: string,
   now: Date,
   useBalance: boolean,
   adminPricing?: AdminPricingInput
 ): Promise<BookingPlan> {
   const durationMinutes = durationOf(appt);
-  const pricing = await getRegularPricing();
-  const hourlyAgorot = hourlyAgorotFor(pricing, appt.room.key);
   // היתרה נמדדת ב"דקות חדר רגיל": ב-1+2 כל דקה מנכה 2, והשלמה בכסף לפי מחיר חדר רגיל לדקת יתרה (= מחיר כפול לדקת 1+2)
   const balanceMinutes = balanceMinutesOf(appt);
-  const unitHourlyAgorot = isWorkshopRoom(appt.room.key) ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot;
-  const fullPrice = priceFor(appt, hourlyAgorot); // מוודא שהמשך ניתן לתמחור
+  const fullPrice = await listPriceOf(appt);
+  const unitHourlyAgorot = (fullPrice * 60) / balanceMinutes;
   if (!useBalance) {
     const discount = await previewTrialDiscount(userId, appt.id, fullPrice, 0);
     return applyAdminPricing(
@@ -1267,7 +1273,7 @@ export async function settleHoldByAdmin(params: {
   assertActiveHold(appt, now);
   // קישור אשראי שנפתח קודם לאותה החזקה מבוטל (ואם כבר שולם, ההזמנה מאושרת לפיו והקריאה נדחית)
   await cancelPendingPayments(appt.id, provider, now);
-  const list = priceFor(appt, hourlyAgorotFor(await getRegularPricing(), appt.room.key));
+  const list = await listPriceOf(appt);
 
   return prisma.$transaction(async (tx) => {
     await lockRoomZone(tx, appt.room.key);
@@ -1362,7 +1368,7 @@ export async function createAdminBookingWithDebt(params: {
   if (!customer) throw new PaymentFlowError(msg("CUSTOMER_NOT_FOUND"), "NOT_FOUND");
 
   const hold = await createBookingHold({ userId, roomKey, startTime, endTime, notes, source: "ADMIN", now });
-  const amountAgorot = priceFor(hold, hourlyAgorotFor(await getRegularPricing(), roomKey));
+  const amountAgorot = await listPriceOf({ ...hold, room: { key: roomKey } });
 
   try {
     return await prisma.$transaction(async (tx) => {

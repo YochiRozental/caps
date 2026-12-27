@@ -1502,4 +1502,40 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
     assert.equal(res.debt?.amountAgorot, 30000);
     assert.equal(await prisma.appointment.count(), 1);
   });
+
+  test("מחיר פרטני לחדר: חל על האתר, הטלפון וההזמנה הידנית; מושבת = ברירת המחדל; הזמנה קיימת אינה משתנה", async () => {
+    const pricingDb = await import("@/lib/payments/pricing-db");
+    const base = await pricingDb.getRegularPricing();
+    const input = { hourlyAgorot: base.hourlyAgorot, workshopHourlyAgorot: base.workshopHourlyAgorot };
+    const before = await hold(userB, "ROOM3", 9);
+    try {
+      await pricingDb.saveRegularPricing({ adminId, input, rooms: [{ roomKey: "ROOM3", hourlyAgorot: 9000, active: true }] });
+      // החזקה שנוצרה לפני השינוי שומרת את המחיר
+      assert.equal((await svc.quoteHold({ appointmentId: before.id, userId: userB, useBalance: false })).cashAgorot, base.hourlyAgorot);
+
+      const { started } = await holdAndStart(userA, "ROOM3", 12);
+      assert.equal(started.amountAgorot, 9000);
+      const manual = await svc.createAdminBookingWithDebt({ adminId, userId: userA, roomKey: "ROOM3", ...slot(15) });
+      assert.equal(manual.debt?.amountAgorot, 9000);
+      const appt = await prisma.appointment.findUniqueOrThrow({ where: { id: manual.appointment.id } });
+      assert.equal(appt.agreedPriceAgorot, 9000);
+      // חדר אחר אינו מושפע
+      assert.equal(pricingDb.hourlyAgorotFor(await pricingDb.getRegularPricing(), "ROOM4"), base.hourlyAgorot);
+
+      const [row] = await pricingDb.listRoomPrices();
+      await pricingDb.saveRegularPricing({ adminId, input, rooms: [{ id: row.id, roomKey: "ROOM3", hourlyAgorot: 9000, active: false }] });
+      assert.equal(pricingDb.hourlyAgorotFor(await pricingDb.getRegularPricing(), "ROOM3"), base.hourlyAgorot);
+      // תשלום שכבר נפתח נשאר בסכום שלו
+      assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: started.paymentId } })).amountAgorot, 9000);
+      // כפילות לאותו חדר נדחית
+      await assert.rejects(() => pricingDb.saveRegularPricing({ adminId, input, rooms: [{ roomKey: "ROOM3", hourlyAgorot: 8000, active: true }] }), { code: "CONFLICT" });
+      await assert.rejects(
+        () => pricingDb.saveRegularPricing({ adminId, input, rooms: [{ roomKey: "ROOM4", hourlyAgorot: 8000, active: true }, { roomKey: "ROOM4", hourlyAgorot: 7000, active: true }] }),
+        { code: "INVALID" },
+      );
+      assert.equal(await prisma.roomPrice.count(), 1);
+    } finally {
+      await prisma.roomPrice.deleteMany({});
+    }
+  });
 });

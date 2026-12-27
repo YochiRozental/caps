@@ -9,7 +9,7 @@ import { isPackagePingAvailable } from "@/lib/payments/make-diagnostics";
 import { packageSavingsAgorot } from "@/lib/payments/pricing";
 import { isOnlinePackageAllowed } from "@/lib/payments/online-scope";
 import { isTrialCardOffer, previewTrialCardDiscount } from "@/lib/payments/packages";
-import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
+import { getRegularPricing } from "@/lib/payments/pricing-db";
 import { listCatalog } from "@/lib/payments/catalog-db";
 import { purchaseIdFromSearch, purchaseStatusHref } from "@/lib/payments/embedded-checkout";
 
@@ -43,7 +43,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
     hours: c.hours,
     priceAgorot: c.priceAgorot,
     workshop: c.workshop,
-    savingsAgorot: packageSavingsAgorot(c, hourlyAgorotFor(pricing, c.workshop ? "WORKSHOP" : "ROOM1")),
+    savingsAgorot: packageSavingsAgorot(c, c.workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot),
     trialDiscountAgorot: undefined as number | undefined,
   }));
 
