@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { BrandHeader, Icon, SectionTitle } from "@/components/ui";
-import { TRIAL_DISCOUNT_PERCENT, formatAgorot, regularPriceAgorot } from "@/lib/payments/pricing";
+import { formatAgorot, regularPriceAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { listCatalog } from "@/lib/payments/catalog-db";
+import { discountFor } from "@/lib/payments/promotions";
+import { listPromotions } from "@/lib/payments/promotions-db";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
 import { hhmm, shiftHourlyAgorot } from "@/lib/shifts/windows";
@@ -24,24 +26,34 @@ const perHour = (p: { hours: number; priceAgorot: number }) => {
 };
 
 export default async function PricingPage() {
-  const [shiftWindowsAll, pricing, cards] = await Promise.all([listShiftWindows({ activeOnly: true }), getRegularPricing(), listCatalog({ activeOnly: true })]);
+  const [shiftWindowsAll, pricing, cards, promotions] = await Promise.all([
+    listShiftWindows({ activeOnly: true }),
+    getRegularPricing(),
+    listCatalog({ activeOnly: true }),
+    listPromotions({ activeOnly: true, publishedOnly: true }),
+  ]);
   const shiftWindows = shiftWindowsAll.filter((w) => w.active);
   const packages = cards.filter((c) => !c.workshop);
   const workshopPackages = cards.filter((c) => c.workshop);
-  const hasTrialCard = packages.some((c) => c.trialEligible && c.hours === 5);
   const singleHourAgorot = regularPriceAgorot(60, pricing.hourlyAgorot);
   const workshopSingleHourAgorot = regularPriceAgorot(60, hourlyAgorotFor(pricing, "WORKSHOP"));
   // קפסולות עם מחיר פרטני שונה מברירת המחדל
   const ownPriceRooms = ROOM_KEYS.filter((key) => key !== "ROOM1_2" && key !== "WORKSHOP" && pricing.roomHourlyAgorot?.[key] !== undefined);
   const comboSingleHourAgorot = regularPriceAgorot(60, hourlyAgorotFor(pricing, "ROOM1_2"));
-  const trialAgorot = Math.round((singleHourAgorot * (100 - TRIAL_DISCOUNT_PERCENT)) / 100);
+  // המחיר שמוצג עם ההנחה: שעה בודדת, ובמבצע לכרטיסיות בלבד - הכרטיסייה הראשונה שהוא חל עליה
+  const offers = promotions.map((p) => {
+    const base = p.appliesToBooking ? singleHourAgorot : packages.find((c) => p.cardIds.includes(c.id))?.priceAgorot;
+    return { ...p, base, price: base === undefined ? undefined : base - discountFor(p, base) };
+  });
+  // מספור הסעיפים: כשאין מבצע מוצג, הסעיפים הבאים מתחילים מ-1
+  const first = offers.length > 0 ? 2 : 1;
 
   return (
     <div className="w-full">
       <BrandHeader
         eyebrow="מחירון"
         title="המחירים שלנו"
-        subtitle="כל מסלולי התמחור של הקפסולה — משמרות קבועות, כרטיסיות שעות, הזמנה בודדת ושעת ניסיון במחיר השקה"
+        subtitle="כל מסלולי התמחור של הקפסולה — משמרות קבועות, כרטיסיות שעות והזמנה בודדת"
       >
         <Link href="/booking" className="btn btn-bronze">
           הזמנת קליניקה
@@ -49,28 +61,37 @@ export default async function PricingPage() {
         </Link>
       </BrandHeader>
 
-      {/* מבצע השקה */}
-      <section className="mb-10">
-        <SectionTitle index="1" hint={hasTrialCard ? "הטבה אחת ללקוח: הזמנה ראשונה או כרטיסיית 5 שעות ראשונה" : "הטבה אחת ללקוח: הזמנה ראשונה"}>
-          שעת היכרות
-        </SectionTitle>
-        <div className="card p-6 sm:p-7 max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
-          <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />
-          <span className="badge bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200">
-            <Icon name="sparkle" className="w-3.5 h-3.5" />
-            {TRIAL_DISCOUNT_PERCENT}% הנחה להתנסות הראשונה
-          </span>
-          <div className="mt-4 flex items-baseline gap-3">
-            <span className="text-stone-400 line-through text-lg tabular-nums">{formatAgorot(singleHourAgorot)} ₪</span>
-            <span className="font-display text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(trialAgorot)} ₪</span>
+      {/* מבצעים שמנהל סימן להצגה באתר */}
+      {offers.length > 0 && (
+        <section className="mb-10" data-testid="promotions">
+          <SectionTitle index="1">{offers.length === 1 ? offers[0].title : "מבצעים"}</SectionTitle>
+          <div className="flex flex-wrap gap-4">
+            {offers.map((o) => (
+              <div key={o.id} className="card p-6 sm:p-7 w-full max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
+                <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />
+                {offers.length > 1 && <h3 className="font-display text-lg font-bold text-stone-900 mb-2">{o.title}</h3>}
+                {o.badge && (
+                  <span className="badge bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200">
+                    <Icon name="sparkle" className="w-3.5 h-3.5" />
+                    {o.badge}
+                  </span>
+                )}
+                {o.base !== undefined && o.price !== undefined && (
+                  <div className="mt-4 flex items-baseline gap-3">
+                    <span className="text-stone-400 line-through text-lg tabular-nums">{formatAgorot(o.base)} ₪</span>
+                    <span className="font-display text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(o.price)} ₪</span>
+                  </div>
+                )}
+                {o.description && <p className="text-sm text-stone-500 mt-2 whitespace-pre-line">{o.description}</p>}
+              </div>
+            ))}
           </div>
-          <p className="text-sm text-stone-500 mt-2">{hasTrialCard ? "להזמנה הראשונה, או לרכישה הראשונה של כרטיסייה רגילה של 5 שעות — אחת מהן בלבד" : "להזמנה הראשונה"}</p>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* משמרות קבועות */}
       <section className="mb-10">
-        <SectionTitle index="2" hint="יום קבוע בחדר קבוע, פעם בשבוע — 12 מפגשים בעסקה אחת באתר, תשלום אחד, ובסכומים מעל 500 ₪ אפשר לפרוס לתשלומים">
+        <SectionTitle index={String(first)} hint="יום קבוע בחדר קבוע, פעם בשבוע — 12 מפגשים בעסקה אחת באתר, תשלום אחד, ובסכומים מעל 500 ₪ אפשר לפרוס לתשלומים">
           משמרות קבועות
         </SectionTitle>
         <div className="card overflow-hidden">
@@ -106,7 +127,7 @@ export default async function PricingPage() {
 
       {/* כרטיסיות לקפסולות */}
       <section className="mb-10">
-        <SectionTitle index="3" hint="יתרת שעות לניצול גמיש, ללא התחייבות למשמרת קבועה">
+        <SectionTitle index={String(first + 1)} hint="יתרת שעות לניצול גמיש, ללא התחייבות למשמרת קבועה">
           כרטיסיות לקפסולות
         </SectionTitle>
         <div className="grid sm:grid-cols-3 gap-4">
@@ -135,7 +156,7 @@ export default async function PricingPage() {
 
       {/* הזמנה בודדת */}
       <section>
-        <SectionTitle index="4" hint="תשלום לפי שעה: 1 עד 4 שעות רצופות, ללא רכישת כרטיסייה או משמרת">
+        <SectionTitle index={String(first + 2)} hint="תשלום לפי שעה: 1 עד 4 שעות רצופות, ללא רכישת כרטיסייה או משמרת">
           הזמנה בודדת
         </SectionTitle>
         <div className="grid sm:grid-cols-3 gap-4">

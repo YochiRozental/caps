@@ -7,7 +7,9 @@ import { BookingError, blockingAppointmentWhere, createBookingHold, lockRoomZone
 import { CONFLICTING_ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
 import { releaseStaleAppointmentReservation } from "@/lib/payments/trial-reservation";
-import { balanceMinutesFor, isWorkshopRoom, regularPriceAgorot, splitBookingPrice, trialDiscountAgorot } from "@/lib/payments/pricing";
+import { balanceMinutesFor, isWorkshopRoom, regularPriceAgorot, splitBookingPrice } from "@/lib/payments/pricing";
+import { bestDiscount, NO_DISCOUNT, type AppliedDiscount } from "@/lib/payments/promotions";
+import { listPromotions } from "@/lib/payments/promotions-db";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { createLateCancellationDebt } from "@/lib/finance/policy-debts";
@@ -138,16 +140,16 @@ export interface BookingPlan {
   cashAgorot: number;
   /** אותו חלק בכסף לפני הנחה, באגורות (= cashAgorot + discountAgorot) */
   baseCashAgorot: number;
-  /** הנחת 25% להזמנה ראשונה שכבר נכללת ב-cashAgorot (0 = לא חלה) */
+  /** הנחת מבצע שכבר נכללת ב-cashAgorot (0 = לא חלה), ושם ההנחה להצגה */
   discountAgorot: number;
+  discountLabel: string | null;
   fullyCoveredByBalance: boolean;
-  /** תמחור מנהל להזמנה ידנית (מחיר ידני/הנחה באחוזים), רק בתשלום מלא בכסף. null = מחיר רגיל. כשקיים: אין הנחת הזמנה ראשונה */
+  /** תמחור מנהל להזמנה ידנית (מחיר ידני/הנחה באחוזים), רק בתשלום מלא בכסף. null = מחיר רגיל. כשקיים: אין הנחת מבצע */
   adminPricing: AdminPriceResult | null;
 }
 
 /**
- * הטבת 25% להזמנה ראשונה בכסף: תנאי זכאות (ראו TRIAL_DISCOUNT_PERCENT ב-pricing.ts).
- * זכאי = לא ניצל בעבר (trialDiscountUsedAt), ואין "מקום" בהטבה שמור כרגע להזמנה אחרת של אותו משתמש.
+ * ההטבה החד-פעמית של הלקוח (מבצעים עם oncePerCustomer). זמינה = לא ניצל בעבר (trialDiscountUsedAt), ואין "מקום" בהטבה שמור כרגע להזמנה אחרת של אותו משתמש.
  */
 function trialDiscountEligible(user: { trialDiscountUsedAt: Date | null; trialDiscountReservedAppointmentId: string | null; trialDiscountReservedPaymentId: string | null }, appointmentId: string): boolean {
   if (user.trialDiscountUsedAt) return false;
@@ -158,15 +160,15 @@ function trialDiscountEligible(user: { trialDiscountUsedAt: Date | null; trialDi
 }
 
 /** תצוגה בלבד (הצעת מחיר): לא נועל ולא שומר כלום. ההכרעה הסופית, הנעולה, היא ב-ensurePendingPayment */
-async function previewTrialDiscount(userId: string, appointmentId: string, baseCashAgorot: number, packageMinutesUsed: number): Promise<number> {
-  if (packageMinutesUsed > 0 || baseCashAgorot <= 0) return 0;
+async function previewDiscount(userId: string, appointmentId: string, baseCashAgorot: number, packageMinutesUsed: number): Promise<AppliedDiscount> {
+  if (packageMinutesUsed > 0 || baseCashAgorot <= 0) return NO_DISCOUNT;
   await releaseStaleAppointmentReservation(userId);
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { trialDiscountUsedAt: true, trialDiscountReservedAppointmentId: true, trialDiscountReservedPaymentId: true },
   });
-  if (!user || !trialDiscountEligible(user, appointmentId)) return 0;
-  return trialDiscountAgorot(baseCashAgorot);
+  if (!user) return NO_DISCOUNT;
+  return bestDiscount(await listPromotions({ activeOnly: true }), { booking: true }, baseCashAgorot, trialDiscountEligible(user, appointmentId));
 }
 
 async function planFor(
@@ -182,24 +184,25 @@ async function planFor(
   const fullPrice = await listPriceOf(appt);
   const unitHourlyAgorot = (fullPrice * 60) / balanceMinutes;
   if (!useBalance) {
-    const discount = await previewTrialDiscount(userId, appt.id, fullPrice, 0);
+    const discount = await previewDiscount(userId, appt.id, fullPrice, 0);
     return applyAdminPricing(
-      { durationMinutes, fullPriceAgorot: fullPrice, packageMinutes: 0, baseCashAgorot: fullPrice, discountAgorot: discount, cashAgorot: fullPrice - discount, fullyCoveredByBalance: false, adminPricing: null },
+      { durationMinutes, fullPriceAgorot: fullPrice, packageMinutes: 0, baseCashAgorot: fullPrice, discountAgorot: discount.discountAgorot, discountLabel: discount.discountLabel, cashAgorot: fullPrice - discount.discountAgorot, fullyCoveredByBalance: false, adminPricing: null },
       adminPricing
     );
   }
   // יתרות חדר סדנאות מנוצלות רק בחדר סדנאות, ויתרות רגילות רק בחדרים הרגילים
   const sources = await loadUsableBalances(prisma, userId, now, isWorkshopRoom(appt.room.key));
   const split = splitBookingPrice(balanceMinutes, sources.map(toPackageBalance), now, unitHourlyAgorot);
-  const discount = await previewTrialDiscount(userId, appt.id, split.regularPriceAgorot, split.packageMinutes);
+  const discount = await previewDiscount(userId, appt.id, split.regularPriceAgorot, split.packageMinutes);
   return applyAdminPricing(
     {
       durationMinutes,
       fullPriceAgorot: fullPrice,
       packageMinutes: split.packageMinutes,
       baseCashAgorot: split.regularPriceAgorot,
-      discountAgorot: discount,
-      cashAgorot: split.regularPriceAgorot - discount,
+      discountAgorot: discount.discountAgorot,
+      discountLabel: discount.discountLabel,
+      cashAgorot: split.regularPriceAgorot - discount.discountAgorot,
       fullyCoveredByBalance: split.regularMinutes === 0,
       adminPricing: null,
     },
@@ -224,7 +227,7 @@ function applyAdminPricing(plan: BookingPlan, input?: AdminPricingInput): Bookin
     throw err;
   }
   if (!result) return plan;
-  return { ...plan, baseCashAgorot: result.finalAgorot, discountAgorot: 0, cashAgorot: result.finalAgorot, adminPricing: result };
+  return { ...plan, baseCashAgorot: result.finalAgorot, discountAgorot: 0, discountLabel: null, cashAgorot: result.finalAgorot, adminPricing: result };
 }
 
 /** הצעת מחיר להחזקה: כמה יינוכה מהיתרה וכמה ישולם בכסף. קריאה בלבד, אינה שומרת ואינה מנכה כלום */
@@ -329,22 +332,22 @@ export async function startBookingPayment(params: {
 }
 
 /**
- * הכרעה סופית ונעולה על הטבת ההזמנה הראשונה, בתוך הטרנזקציה שיוצרת את התשלום (לפני חיוב הספק). זו הנקודה היחידה
+ * הכרעה סופית ונעולה על הנחת המבצע, בתוך הטרנזקציה שיוצרת את התשלום (לפני חיוב הספק). זו הנקודה היחידה
  * שבה ההטבה בפועל "נשמרת" (reserved) למשתמש, כדי למנוע ניצול כפול דרך שתי הזמנות מקבילות (עדיפות נעילות: שורת
  * ההזמנה כבר ננעלה ע"י הקורא; כאן ננעלת שורת המשתמש, תמיד לפני יצירת שורת התשלום, כדי לשמור על סדר נעילות עקבי).
  * לא משנה דבר אם כבר שמור מקום לאותה הזמנה בדיוק (אידמפוטנטי: ניסיון חוזר/רענון לא "מאבד" את ההנחה).
  */
-async function reserveTrialDiscount(tx: Tx, userId: string, appointmentId: string, baseCashAgorot: number, packageMinutesUsed: number): Promise<number> {
-  if (packageMinutesUsed > 0 || baseCashAgorot <= 0) return 0;
+async function reserveDiscount(tx: Tx, userId: string, appointmentId: string, baseCashAgorot: number, packageMinutesUsed: number): Promise<AppliedDiscount> {
+  if (packageMinutesUsed > 0 || baseCashAgorot <= 0) return NO_DISCOUNT;
   await lockUserRow(tx, userId);
   // הטבה ששמורה להזמנה שההחזקה שלה פגה משתחררת כאן, תחת נעילת המשתמש, בלי להמתין ל-cron
   await releaseStaleAppointmentReservation(userId, new Date(), tx);
   const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
-  if (!trialDiscountEligible(user, appointmentId)) return 0;
-  if (!user.trialDiscountReservedAppointmentId) {
+  const discount = bestDiscount(await listPromotions({ activeOnly: true, db: tx }), { booking: true }, baseCashAgorot, trialDiscountEligible(user, appointmentId));
+  if (discount.discountOnce && !user.trialDiscountReservedAppointmentId) {
     await tx.user.update({ where: { id: userId }, data: { trialDiscountReservedAppointmentId: appointmentId } });
   }
-  return trialDiscountAgorot(baseCashAgorot);
+  return discount;
 }
 
 /** משחרר "מקום" שמור בהטבה כשההזמנה שהחזיקה אותו לא תסתיים באישור (תשלום נכשל/בוטל, איחור, שינוי יתרה) */
@@ -403,8 +406,8 @@ async function ensurePendingPayment(params: {
       // תמחור מנהל מחליף את הנחת ההזמנה הראשונה (בלי לשמור או לנצל אותה): אף פעם לא שתי הנחות על אותה הזמנה
       const priced = plan.adminPricing;
       if (priced && !adminId) throw new PaymentFlowError(msg("ADMIN_ONLY"), "FORBIDDEN");
-      const discountAgorot = priced ? 0 : await reserveTrialDiscount(tx, userId, appointmentId, plan.baseCashAgorot, plan.packageMinutes);
-      const amountAgorot = priced ? priced.finalAgorot : plan.baseCashAgorot - discountAgorot;
+      const discount = priced ? NO_DISCOUNT : await reserveDiscount(tx, userId, appointmentId, plan.baseCashAgorot, plan.packageMinutes);
+      const amountAgorot = priced ? priced.finalAgorot : plan.baseCashAgorot - discount.discountAgorot;
 
       const previousAttempts = await tx.payment.count({ where: { appointmentId, purpose: "BOOKING" } });
       const created = await tx.payment.create({
@@ -413,7 +416,7 @@ async function ensurePendingPayment(params: {
           appointmentId,
           purpose: "BOOKING",
           amountAgorot,
-          discountAgorot,
+          ...discount,
           packageMinutes: plan.packageMinutes,
           status: "PENDING",
           environment: environmentOf(provider),
@@ -712,7 +715,8 @@ export async function finalizeBookingPayment(params: {
             : {}),
         },
       });
-      if (pay.discountAgorot > 0) await markTrialDiscountUsedTx(tx, appt.userId);
+      if (pay.discountAgorot > 0 && pay.discountOnce) await markTrialDiscountUsedTx(tx, appt.userId);
+      else await releaseTrialDiscountReservationTx(tx, appt.userId, appt.id);
       return "CONFIRMED";
     }
     if (appt.status === "PENDING_PAYMENT") {
@@ -1291,7 +1295,8 @@ export async function settleHoldByAdmin(params: {
     if (await hasBlockingConflict(tx, appt, appt.room.key, now)) throw new PaymentFlowError(msg("ROOM_TAKEN"), "CONFLICT");
 
     const priced = pricing.mode === "REGULAR" ? null : computeAdminPrice(list, pricing);
-    const discountAgorot = priced ? 0 : await reserveTrialDiscount(tx, fresh.userId, appt.id, list, 0);
+    const discount = priced ? NO_DISCOUNT : await reserveDiscount(tx, fresh.userId, appt.id, list, 0);
+    const { discountAgorot } = discount;
     const amountAgorot = priced ? priced.finalAgorot : list - discountAgorot;
     if (params.expectedFinalAgorot !== amountAgorot) throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
 
@@ -1308,7 +1313,7 @@ export async function settleHoldByAdmin(params: {
           : {}),
       },
     });
-    if (discountAgorot > 0) await markTrialDiscountUsedTx(tx, fresh.userId);
+    if (discount.discountOnce) await markTrialDiscountUsedTx(tx, fresh.userId);
 
     let paymentId: string | undefined;
     let debtId: string | undefined;
@@ -1323,7 +1328,7 @@ export async function settleHoldByAdmin(params: {
             appointmentId,
             purpose: "BOOKING",
             amountAgorot,
-            discountAgorot,
+            ...discount,
             environment: environmentOf(provider),
             idempotencyKey: `booking:${appointmentId}:${attempts + 1}`,
             ...manualPaymentFields(receipt!, adminId, now),

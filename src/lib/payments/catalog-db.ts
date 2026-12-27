@@ -6,7 +6,7 @@ import { validateCatalog, type CatalogCard, type CatalogInput } from "@/lib/paym
 
 /** גישה לקטלוג הכרטיסיות (שרת בלבד). נקרא מהמסד בכל קריאה, כך ששינוי מנהל חל מיידית */
 
-const select = { id: true, name: true, hours: true, priceAgorot: true, workshop: true, active: true, trialEligible: true } as const;
+const select = { id: true, name: true, hours: true, priceAgorot: true, workshop: true, active: true } as const;
 
 export function listCatalog(options: { activeOnly?: boolean; workshop?: boolean; db?: PrismaClient } = {}): Promise<CatalogCard[]> {
   const { activeOnly = false, workshop, db = defaultDb } = options;

@@ -244,7 +244,7 @@ export function PackagePolicyDialog({ pkg, ownerId, onClose, onDone, onError }: 
   return (
     <Dialog title={`כרטיסיית ${pkg.hours} שעות${pkg.workshop ? " (סדנאות)" : ""}`} labelId="pkg-dlg" onClose={onClose}>
       <div className="space-y-4 text-sm" data-testid="package-actions">
-        <p className="text-stone-600">נותרו {pkg.minutesRemaining}/{pkg.minutesTotal} דק׳ · בתוקף עד {fmtDate(pkg.expiresAt)} · שולם <Money agorot={pkg.pricePaidAgorot} />{pkg.discountAgorot ? ` (כולל הנחת התנסות ${shekel(pkg.discountAgorot)})` : ""}</p>
+        <p className="text-stone-600">נותרו {pkg.minutesRemaining}/{pkg.minutesTotal} דק׳ · בתוקף עד {fmtDate(pkg.expiresAt)} · שולם <Money agorot={pkg.pricePaidAgorot} />{pkg.discountAgorot ? ` (כולל הנחת מבצע ${shekel(pkg.discountAgorot)})` : ""}</p>
         <div className="flex flex-wrap gap-2">
           {(["history", "extend", "transfer", "refund"] as const).map((m) => (
             <button key={m} type="button" className={`btn btn-sm ${mode === m ? "btn-primary" : "btn-secondary"}`} disabled={m !== "history" && !active} onClick={() => setMode(m)}>

@@ -8,7 +8,7 @@ import { getFlowProvider } from "@/lib/payments/flow";
 import { isPackagePingAvailable } from "@/lib/payments/make-diagnostics";
 import { packageSavingsAgorot } from "@/lib/payments/pricing";
 import { isOnlinePackageAllowed } from "@/lib/payments/online-scope";
-import { isTrialCardOffer, previewTrialCardDiscount } from "@/lib/payments/packages";
+import { previewCardDiscount } from "@/lib/payments/packages";
 import { getRegularPricing } from "@/lib/payments/pricing-db";
 import { listCatalog } from "@/lib/payments/catalog-db";
 import { purchaseIdFromSearch, purchaseStatusHref } from "@/lib/payments/embedded-checkout";
@@ -44,14 +44,15 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
     priceAgorot: c.priceAgorot,
     workshop: c.workshop,
     savingsAgorot: packageSavingsAgorot(c, c.workshop ? pricing.workshopHourlyAgorot : pricing.hourlyAgorot),
-    trialDiscountAgorot: undefined as number | undefined,
+    discountAgorot: undefined as number | undefined,
+    discountLabel: undefined as string | undefined,
   }));
 
-  // הנחת התנסות לכרטיסיית 5 השעות (תצוגה; השרת אוכף את הזכאות שוב ברכישה)
+  // הנחת מבצע לכרטיסיות (תצוגה; השרת אוכף את הזכאות שוב ברכישה)
   for (const [i, c] of cards.entries()) {
-    if (c.trialEligible && isTrialCardOffer(c.hours, c.workshop) && user.role === "CLIENT") {
-      const discount = await previewTrialCardDiscount(session.user.id, c.priceAgorot);
-      if (discount > 0) packages[i].trialDiscountAgorot = discount;
+    if (!c.workshop && user.role === "CLIENT") {
+      const discount = await previewCardDiscount(session.user.id, c);
+      if (discount.discountAgorot > 0) Object.assign(packages[i], { discountAgorot: discount.discountAgorot, discountLabel: discount.discountLabel });
     }
   }
 

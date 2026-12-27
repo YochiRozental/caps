@@ -4,7 +4,9 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { InMemoryMockStore } from "@/lib/payments/mock-store";
 import { MakeGrowPaymentProvider } from "@/lib/payments/make-provider";
 import { installmentsText, maxPaymentsForAmount } from "@/lib/payments/installments";
-import { trialDiscountAgorot } from "@/lib/payments/pricing";
+import { discountFor } from "@/lib/payments/promotions";
+
+const introDiscount = (agorot: number) => discountFor({ discountType: "PERCENT", discountValue: 25 }, agorot);
 
 test("סכומי גבול באגורות: 49999, 50000, 50001, 99999, 100000, 100001", () => {
   assert.equal(maxPaymentsForAmount(49_999), 1);
@@ -21,13 +23,13 @@ test("ערכים לא תקינים או לא חיוביים: תשלום אחד",
 
 test("הנחה: המדיניות נקבעת לפי הסכום הסופי אחרי ההנחה, לא לפי מחיר הרשימה", () => {
   const list = 120_000;
-  const final = list - trialDiscountAgorot(list); // 25%: 90,000
+  const final = list - introDiscount(list); // 25%: 90,000
   assert.equal(maxPaymentsForAmount(list), 3);
   assert.equal(final, 90_000);
   assert.equal(maxPaymentsForAmount(final), 2);
   const small = 66_000;
   assert.equal(maxPaymentsForAmount(small), 2);
-  assert.equal(maxPaymentsForAmount(small - trialDiscountAgorot(small)), 1, "49,500 אחרי הנחה: תשלום אחד");
+  assert.equal(maxPaymentsForAmount(small - introDiscount(small)), 1, "49,500 אחרי הנחה: תשלום אחד");
 });
 
 test("נוסח ללקוח: שומר אפשרות לתשלום אחד גם כשמותרת פריסה", () => {
