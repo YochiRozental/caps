@@ -2,19 +2,23 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultDb } from "@/lib/prisma";
 import { writeAudit } from "@/lib/finance/audit";
 import { FinanceError } from "@/lib/finance/errors";
+import { jerusalemParts } from "@/lib/opening-hours";
 import { validatePromotion, type Promotion, type PromotionInput } from "@/lib/payments/promotions";
 
 /** גישה למבצעים (שרת בלבד). נקרא מהמסד בכל קריאה, כך ששינוי מנהל חל מיידית */
 
 const select = {
   id: true, title: true, badge: true, description: true, discountLabel: true, discountType: true, discountValue: true,
-  appliesToBooking: true, cardIds: true, oncePerCustomer: true, active: true, published: true,
+  appliesToBooking: true, cardIds: true, usageLimit: true, startDate: true, endDate: true, active: true, published: true,
 } as const;
 
-export async function listPromotions(options: { activeOnly?: boolean; publishedOnly?: boolean; db?: Pick<Prisma.TransactionClient, "promotion"> } = {}): Promise<Promotion[]> {
-  const { activeOnly = false, publishedOnly = false, db = defaultDb } = options;
+/** activeOnly = פעילים וגם בתוך תאריכי התוקף ברגע now: כל תצוגה וכל חיוב עוברים דרך כאן */
+export async function listPromotions(options: { activeOnly?: boolean; publishedOnly?: boolean; now?: Date; db?: Pick<Prisma.TransactionClient, "promotion"> } = {}): Promise<Promotion[]> {
+  const { activeOnly = false, publishedOnly = false, now = new Date(), db = defaultDb } = options;
+  const today = jerusalemParts(now).date;
+  const inDates = [{ OR: [{ startDate: null }, { startDate: { lte: today } }] }, { OR: [{ endDate: null }, { endDate: { gte: today } }] }];
   const rows = await db.promotion.findMany({
-    where: { ...(activeOnly ? { active: true } : {}), ...(publishedOnly ? { published: true } : {}) },
+    where: { ...(activeOnly ? { active: true, AND: inDates } : {}), ...(publishedOnly ? { published: true } : {}) },
     select,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });

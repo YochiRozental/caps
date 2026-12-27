@@ -37,7 +37,9 @@ const emptyDraft = (key: string): Draft => ({
   value: "",
   appliesToBooking: true,
   cardIds: [],
-  oncePerCustomer: true,
+  usageLimit: "ONCE",
+  startDate: null,
+  endDate: null,
   active: false,
   published: false,
 });
@@ -184,9 +186,24 @@ function PromotionForm({
             )}
           </div>
         ))}
-        {toggle("הטבה חד-פעמית ללקוח", d.oncePerCustomer, (oncePerCustomer) => change({ oncePerCustomer }))}
-        <p className="text-xs text-stone-500">כל המבצעים החד-פעמיים חולקים הטבה אחת: לקוח שכבר ניצל מבצע חד-פעמי לא יקבל מבצע חד-פעמי נוסף.</p>
       </fieldset>
+      <label className="block text-sm">
+        הגבלת מימוש
+        <select className="field mt-1" value={d.usageLimit} onChange={(e) => change({ usageLimit: e.target.value as Draft["usageLimit"] })}>
+          <option value="INTRO">מבצע היכרות - הטבת היכרות אחת ללקוח, משותפת לכל מבצעי ההיכרות</option>
+          <option value="ONCE">פעם אחת לכל לקוח במבצע הזה</option>
+          <option value="UNLIMITED">ללא הגבלה</option>
+        </select>
+      </label>
+      <div className="grid sm:grid-cols-2 gap-3">
+        {(["startDate", "endDate"] as const).map((key) => (
+          <label key={key} className="block text-sm">
+            {key === "startDate" ? "תאריך התחלה (לא חובה)" : "תאריך סיום (לא חובה)"}
+            <input type="date" className="field mt-1" value={d[key] ?? ""} onChange={(e) => change({ [key]: e.target.value || null })} />
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-stone-500">התאריכים כוללים את היום עצמו (שעון ישראל), ונבדקים לפי מועד הרכישה ולא לפי מועד ההזמנה.</p>
       {touched && problem && <Alert tone="error">{problem}</Alert>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <div className="flex gap-2">

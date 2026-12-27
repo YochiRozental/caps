@@ -1956,7 +1956,7 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     assert.deepEqual(cards.filter((c) => c.workshop).map((c) => c.hours), [5, 10, 20]);
     const intro = await prisma.promotion.findUniqueOrThrow({ where: { id: "intro-25" } });
     assert.deepEqual(intro.cardIds, ["regular-5"]);
-    assert.deepEqual([intro.discountType, intro.discountValue, intro.appliesToBooking, intro.oncePerCustomer, intro.active, intro.published], ["PERCENT", 25, true, true, true, true]);
+    assert.deepEqual([intro.discountType, intro.discountValue, intro.appliesToBooking, intro.usageLimit, intro.active, intro.published], ["PERCENT", 25, true, "INTRO", true, true]);
   });
 
   test("קטלוג: הוספה, שינוי והשבתה חלים על רכישות חדשות בלבד; רכישה שבתהליך וכרטיסייה שנרכשה אינן משתנות", async () => {

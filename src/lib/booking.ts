@@ -9,6 +9,7 @@ import {
 import { BookingError } from "@/lib/booking-error";
 import { msg } from "@/lib/booking-messages";
 import { lockAppointmentRow } from "@/lib/payments/shared";
+import { releaseAppointmentReservations } from "@/lib/payments/trial-reservation";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { getRegularPricing } from "@/lib/payments/pricing-db";
 import { createLateCancellationDebt, fullBookingPriceAgorot } from "@/lib/finance/policy-debts";
@@ -175,10 +176,7 @@ async function releaseOwnHolds(tx: Prisma.TransactionClient, userId: string, ids
     where: { id: { in: ids }, status: "PENDING_PAYMENT" },
     data: { status: "CANCELLED", holdExpiresAt: null },
   });
-  await tx.user.updateMany({
-    where: { id: userId, trialDiscountReservedAppointmentId: { in: ids } },
-    data: { trialDiscountReservedAppointmentId: null },
-  });
+  await releaseAppointmentReservations(userId, ids, tx);
 }
 
 
