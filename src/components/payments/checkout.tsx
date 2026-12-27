@@ -226,10 +226,12 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
   );
 
   async function pay(useBalance: boolean) {
+    // הסכום שמוצג על הכפתור: השרת לא יחייב יותר ממנו
+    const shown = pending?.amountAgorot ?? (useBalance ? details?.plan?.cashAgorot : details?.cashOnlyPlan?.cashAgorot) ?? details?.fullPriceAgorot;
     await action.run(async () => {
       setNotice(null);
       const res = await api(`/api/payments/holds/${appointmentId}/pay`, {
-        body: { useBalance },
+        body: { useBalance, expectedAmountAgorot: shown },
       });
       if (!res.ok)
         setNotice({

@@ -3,32 +3,18 @@ import type { PaymentProvider } from "@/lib/payments/provider";
 import { PaymentFlowError } from "@/lib/payments/shared";
 
 /**
- * היקף התשלום המקוון: כרטיסיות רגילות של 5, 10 ו-20 שעות (Grow דרך Make), כולן באותה תשתית רכישה אחת. נאכף בשרת
- * לפני כל פתיחת עסקה אצל ספק אמיתי, כך שאי אפשר לעקוף אותו דרך ה-API (כרטיסיית סדנאות, תשלום בכסף על הזמנה, ססיות,
- * חובות). המחיר ומספר השעות נקבעים תמיד מטבלת המחירים בשרת (RegularPricing), לעולם לא מהלקוח. התשתיות לשאר סוגי
- * הרכישה נשארות בקוד לשירותים עתידיים; ההרחבה תיעשה בשינוי מפורש של הרשימה הזו בלבד.
- * ספק הבדיקות (mock, סביבת בדיקות אוטומטיות בלבד) אינו מוגבל כדי שבדיקות התשתית הקיימות ימשיכו לרוץ.
+ * היקף התשלום המקוון: כרטיסיות רגילות (לא חדר סדנאות), כולן באותה תשתית רכישה אחת. נאכף בשרת לפני כל פתיחת עסקה אצל ספק
+ * אמיתי, כך שאי אפשר לעקוף אותו דרך ה-API. אילו כרטיסיות נמכרות, ובאיזה מחיר, נקבע רק בקטלוג שבמסד (catalog-db.ts),
+ * לעולם לא מהלקוח. ספק הבדיקות (mock, סביבת בדיקות אוטומטיות בלבד) אינו מוגבל.
  */
-export const ONLINE_PACKAGE_SCOPE: readonly { hours: number; workshop: boolean }[] = [
-  { hours: 5, workshop: false },
-  { hours: 10, workshop: false },
-  { hours: 20, workshop: false },
-];
-
 const isScopedProvider = (provider: Pick<PaymentProvider, "name">) => provider.name !== "mock";
 
-export function isOnlinePackageAllowed(provider: Pick<PaymentProvider, "name">, hours: number, workshop: boolean): boolean {
-  if (!isScopedProvider(provider)) return true;
-  return ONLINE_PACKAGE_SCOPE.some((s) => s.hours === hours && s.workshop === workshop);
+export function isOnlinePackageAllowed(provider: Pick<PaymentProvider, "name">, workshop: boolean): boolean {
+  return !isScopedProvider(provider) || !workshop;
 }
 
-export function assertOnlinePackageAllowed(provider: Pick<PaymentProvider, "name">, hours: number, workshop: boolean) {
-  if (!isOnlinePackageAllowed(provider, hours, workshop)) {
-    throw new PaymentFlowError(
-      msg("PACKAGE_NOT_AVAILABLE_ONLINE", { hours: ONLINE_PACKAGE_SCOPE.filter((s) => !s.workshop).map((s) => s.hours).join(", ") }),
-      "INVALID",
-    );
-  }
+export function assertOnlinePackageAllowed(provider: Pick<PaymentProvider, "name">, workshop: boolean) {
+  if (!isOnlinePackageAllowed(provider, workshop)) throw new PaymentFlowError(msg("PACKAGE_NOT_AVAILABLE_ONLINE"), "INVALID");
 }
 
 /** דגל הפעלה לתשלום מקוון בכסף על הזמנה בודדת (Grow דרך Make). כבוי כברירת מחדל: רק הערך המפורש "true" מפעיל */

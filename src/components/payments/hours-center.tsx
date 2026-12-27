@@ -3,6 +3,7 @@
 import { onTablistKeyDown, tabPanelProps, tabProps } from "@/components/a11y/tabs";
 import { installmentsText, maxPaymentsForAmount } from "@/lib/payments/installments";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Alert, EmptyState, Icon, Loading, SectionTitle, StatCard } from "@/components/ui";
 import type { IconName } from "@/components/ui";
 import { PaymentStatusBadge } from "@/components/payments/bits";
@@ -38,6 +39,7 @@ import {
 export interface PackageOfferView {
   /** כרטיסיית חדר סדנאות (מחיר נפרד, מנוצלת רק בחדר סדנאות) */
   workshop: boolean;
+  name: string;
   hours: number;
   priceAgorot: number;
   savingsAgorot: number;
@@ -451,6 +453,9 @@ function BuyTab({
   const clientTimingRef = useRef<{ clickAt: number; createMs?: number; logged?: boolean } | null>(null);
   /** בקשת יצירת תשלום רצה כרגע (גם אם החלונית נסגרה) */
   const creatingRef = useRef(false);
+  /** המחיר שהוצג על הכרטיסייה שנבחרה: השרת לא יחייב יותר ממנו */
+  const shownPriceRef = useRef(0);
+  const router = useRouter();
   /** המפתח של ניסיון שנכשל, לשימוש חוזר בניסיון הבא לאותה חבילה (אותה רכישה בשרת, לא רכישה חדשה) */
   const retryKeyRef = useRef<{ hours: number; workshop: boolean; key: string } | null>(null);
   /** הודעת "אימות לא זמין זמנית" מהשרת (503). התשלום עדיין ממתין - לא שגיאה ולא כישלון */
@@ -598,6 +603,7 @@ function BuyTab({
     const o: Offer = { workshop: p.workshop, hours: p.hours, priceAgorot: p.priceAgorot - (p.trialDiscountAgorot ?? 0), key };
     clientTimingRef.current = { clickAt: nowMs() };
     openKeyRef.current = o.key;
+    shownPriceRef.current = o.priceAgorot;
     setOffer(o);
     void start(o);
   }
@@ -639,7 +645,7 @@ function BuyTab({
     }>(
       "/api/payments/packages/purchase",
       // נשלחים רק מספר השעות ומפתח אידמפוטנטיות: המחיר נקבע בשרת. אותו מפתח בלחיצה חוזרת = אותה עסקה
-      { body: { hours, workshop, clientKey: key } }
+      { body: { hours, workshop, clientKey: key, expectedAmountAgorot: shownPriceRef.current } }
     );
     const stillOpen = openKeyRef.current === key;
     if (clientTimingRef.current) clientTimingRef.current.createMs = nowMs() - clientTimingRef.current.clickAt;
@@ -648,6 +654,14 @@ function BuyTab({
       closeModal();
       setMessage({ tone: "warn", text: res.data.error ?? renderMessage("PACKAGE_PURCHASE_OPEN") });
       void loadOpen();
+      return;
+    }
+    if (!res.ok && res.data.code === "PLAN_CHANGED") {
+      // המחיר השתנה: טוענים את המחירים מחדש, והלקוח בוחר שוב
+      closeModal();
+      retryKeyRef.current = null;
+      setMessage({ tone: "warn", text: res.data.error ?? renderMessage("PRICE_CHANGED") });
+      router.refresh();
       return;
     }
     if (!res.ok) {
@@ -925,7 +939,8 @@ function BuyTab({
               .filter((p) => p.workshop === workshop)
               .map((p) => (
                 <li key={p.hours} className="card card-hover p-5 flex flex-col gap-3" data-testid={workshop ? "workshop-package-offer" : "package-offer"}>
-                  <p className="font-display text-3xl font-bold text-stone-900">{p.hours} שעות</p>
+                  <p className="font-display text-3xl font-bold text-stone-900">{p.name}</p>
+                  {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
                   {p.trialDiscountAgorot ? (
                     <div data-testid="trial-card-price">
                       <p className="text-sm text-stone-500">
@@ -939,7 +954,7 @@ function BuyTab({
                   )}
                   <ul className="text-sm text-stone-500 space-y-1">
                     <li>{shekel(Math.round(p.priceAgorot / p.hours))} לשעה</li>
-                    <li>חיסכון של {shekel(p.savingsAgorot)} לעומת מחיר רגיל</li>
+                    {p.savingsAgorot > 0 && <li>חיסכון של {shekel(p.savingsAgorot)} לעומת מחיר רגיל</li>}
                     <li>תוקף: שנה מיום הרכישה</li>
                     <li data-testid="package-installments">{installmentsText(maxPaymentsForAmount(p.priceAgorot - (p.trialDiscountAgorot ?? 0)))}</li>
                   </ul>

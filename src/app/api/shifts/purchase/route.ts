@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withoutProviderInternals } from "@/lib/payments/flow";
 import { getOpenShiftPurchase, startShiftPurchase } from "@/lib/shifts/purchase";
+import { requireShownAmount } from "@/lib/payments/shown-amount";
 import { mutationGuard, notFound, purchaseErrorResponse, purchaseGateProvider, readJson, requireClient, str } from "@/lib/shifts/http";
 import type { RoomKey } from "@/generated/prisma/client";
 
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
       startDate: str(body?.startDate) ?? "",
       clientKey: str(body?.clientKey) ?? "",
       provider,
+      expectedAmountAgorot: requireShownAmount(body?.expectedAmountAgorot),
     });
     return NextResponse.json(withoutProviderInternals(started), { status: 201 });
   } catch (err) {

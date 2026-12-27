@@ -9,8 +9,7 @@ import { AdminPricingError, computeAdminPrice, parseAdminPricing } from "@/lib/p
 import { customHoursError, customPriceError } from "@/lib/payments/custom-package";
 import { isOnlinePackageAllowed, isOnlineShiftPurchaseAvailable } from "@/lib/payments/online-scope";
 import { startPackagePurchase } from "@/lib/payments/packages";
-import { findHoursPackage } from "@/lib/payments/pricing";
-import { getRegularPricing, packageOptionsFor } from "@/lib/payments/pricing-db";
+import { findActiveCard } from "@/lib/payments/catalog-db";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import { PaymentFlowError, environmentOf } from "@/lib/payments/shared";
 import { createManualShiftOrder, quoteShiftPurchase, startShiftPurchase } from "@/lib/shifts/purchase";
@@ -33,8 +32,7 @@ function assertFinance() {
 }
 
 async function packageOption(hours: unknown, workshop: boolean) {
-  const pricing = await getRegularPricing();
-  const option = typeof hours === "number" ? findHoursPackage(hours, packageOptionsFor(pricing, workshop)) : undefined;
+  const option = await findActiveCard(hours, workshop);
   if (!option) throw new FinanceError("כרטיסייה לא קיימת במחירון", "INVALID");
   return option;
 }
@@ -53,7 +51,7 @@ export async function quoteManualOrder(body: Record<string, unknown>, provider: 
     const custom = body.custom === true;
     const option = custom ? customOption(body) : await packageOption(body.hours, workshop);
     // מותאמת אישית באשראי: כרטיסייה רגילה בלבד (כמו במחירון, סדנאות אינן משולמות באשראי) ובמחיר חיובי
-    const cardAvailable = custom ? option.priceAgorot > 0 && (!workshop || provider.name === "mock") : isOnlinePackageAllowed(provider, option.hours, workshop);
+    const cardAvailable = custom ? option.priceAgorot > 0 && (!workshop || provider.name === "mock") : isOnlinePackageAllowed(provider, workshop);
     return { listAgorot: option.priceAgorot, cardAvailable, manualAvailable: isFinanceAdminEnabled() };
   }
   if (body.kind === "SHIFT") {

@@ -409,4 +409,24 @@ describe("רכישה מקוונת של ססיה: מול PostgreSQL מקומי", 
     assert.equal(await prisma.payment.count({ where: { purpose: "SHIFT_PURCHASE" } }), 2);
     assert.equal(await prisma.debt.count(), 0);
   });
+
+  test("לא נפתח חיוב בסכום גבוה מהסכום שאושר", async () => {
+    await assert.rejects(start({ expectedAmountAgorot: TOTAL - 100 }), { code: "PLAN_CHANGED" });
+    assert.equal(await prisma.payment.count(), 0);
+    assert.equal(await prisma.shift.count(), 0);
+    assert.equal((await start({ expectedAmountAgorot: TOTAL })).totalAgorot, TOTAL);
+  });
+
+  test("חידוש: הלקוח רואה את המחיר הנוכחי, ולא נפתח חיוב בסכום גבוה ממנו", async () => {
+    const s = await start();
+    await paid(s.paymentId);
+    await fin(s.paymentId, minutes(5));
+    const later = new Date("2027-04-01T05:00:00Z");
+    const quote = await buy.quoteShiftRenewal({ userId: ids.a, shiftId: s.shiftId, now: later });
+    assert.equal(quote.totalAgorot, TOTAL);
+    const renew = (expectedAmountAgorot: number) => buy.startShiftRenewal({ userId: ids.a, shiftId: s.shiftId, confirm: true, clientKey: key(), provider, now: later, expectedAmountAgorot });
+    await assert.rejects(renew(quote.totalAgorot - 100), { code: "PLAN_CHANGED" });
+    assert.equal(await prisma.payment.count({ where: { purpose: "SHIFT_PURCHASE" } }), 1);
+    assert.equal((await renew(quote.totalAgorot)).totalAgorot, TOTAL);
+  });
 });

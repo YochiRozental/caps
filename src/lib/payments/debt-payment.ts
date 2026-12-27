@@ -38,7 +38,7 @@ export async function startDebtCardPayment(params: { debtId: string; adminId: st
   const debt = await prisma.debt.findUnique({ where: { id: debtId }, include: { package: true, shift: { select: { id: true } } } });
   if (!debt) throw new PaymentFlowError(msg("PAYMENT_NOT_FOUND"), "NOT_FOUND");
   // אותם שערי הפעלה כמו לרכישה המקורית מאותו סוג: תשלום חוב אינו פותח מסלול אשראי שאינו פעיל
-  if (debt.package) assertOnlinePackageAllowed(provider, debt.package.hours, debt.package.workshop);
+  if (debt.package) assertOnlinePackageAllowed(provider, debt.package.workshop);
   else if (debt.shift) assertOnlineShiftPaymentAllowed(provider);
   else assertAdminBookingPaymentAllowed(provider);
 

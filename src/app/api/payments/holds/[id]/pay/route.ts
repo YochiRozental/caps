@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { startBookingPayment } from "@/lib/payments/booking-payment";
+import { requireShownAmount } from "@/lib/payments/shown-amount";
 import { errorResponse, getFlowProvider, notFound, requireBookingUser, withoutProviderInternals } from "@/lib/payments/flow";
 
 /** פתיחת תשלום להחזקה. הסכום והחלק מהיתרה מחושבים בשרת. לחיצה כפולה מחזירה את אותו תשלום */
@@ -18,6 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       provider,
       // הלקוח רשאי רק לוותר על שימוש ביתרה; כמה לנכות וכמה לגבות נקבע בשרת
       useBalance: body?.useBalance !== false,
+      expectedAmountAgorot: requireShownAmount(body?.expectedAmountAgorot),
     });
     return NextResponse.json(withoutProviderInternals(started));
   } catch (err) {

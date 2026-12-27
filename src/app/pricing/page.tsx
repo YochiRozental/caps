@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { BrandHeader, Icon, SectionTitle } from "@/components/ui";
 import { TRIAL_DISCOUNT_PERCENT, formatAgorot, regularPriceAgorot } from "@/lib/payments/pricing";
-import { getRegularPricing, hourlyAgorotFor, hoursPackageOptions, workshopHoursPackageOptions } from "@/lib/payments/pricing-db";
+import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
+import { listCatalog } from "@/lib/payments/catalog-db";
+import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
 import { hhmm, shiftHourlyAgorot } from "@/lib/shifts/windows";
 
@@ -22,12 +24,15 @@ const perHour = (p: { hours: number; priceAgorot: number }) => {
 };
 
 export default async function PricingPage() {
-  const [shiftWindowsAll, pricing] = await Promise.all([listShiftWindows({ activeOnly: true }), getRegularPricing()]);
+  const [shiftWindowsAll, pricing, cards] = await Promise.all([listShiftWindows({ activeOnly: true }), getRegularPricing(), listCatalog({ activeOnly: true })]);
   const shiftWindows = shiftWindowsAll.filter((w) => w.active);
-  const packages = hoursPackageOptions(pricing);
-  const workshopPackages = workshopHoursPackageOptions(pricing);
+  const packages = cards.filter((c) => !c.workshop);
+  const workshopPackages = cards.filter((c) => c.workshop);
+  const hasTrialCard = packages.some((c) => c.trialEligible && c.hours === 5);
   const singleHourAgorot = regularPriceAgorot(60, pricing.hourlyAgorot);
-  const workshopSingleHourAgorot = regularPriceAgorot(60, pricing.workshopHourlyAgorot);
+  const workshopSingleHourAgorot = regularPriceAgorot(60, hourlyAgorotFor(pricing, "WORKSHOP"));
+  // קפסולות עם מחיר פרטני שונה מברירת המחדל
+  const ownPriceRooms = ROOM_KEYS.filter((key) => key !== "ROOM1_2" && key !== "WORKSHOP" && pricing.roomHourlyAgorot?.[key] !== undefined);
   const comboSingleHourAgorot = regularPriceAgorot(60, hourlyAgorotFor(pricing, "ROOM1_2"));
   const trialAgorot = Math.round((singleHourAgorot * (100 - TRIAL_DISCOUNT_PERCENT)) / 100);
 
@@ -87,8 +92,9 @@ export default async function PricingPage() {
         </SectionTitle>
         <div className="grid sm:grid-cols-3 gap-4">
           {packages.map((p) => (
-            <div key={p.hours} className="card card-hover p-6 text-center">
-              <p className="font-display text-lg font-bold text-stone-900">{p.hours} שעות</p>
+            <div key={p.id} className="card card-hover p-6 text-center">
+              <p className="font-display text-lg font-bold text-stone-900">{p.name}</p>
+              {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
               <p className="font-display text-3xl font-bold text-brand-700 mt-2 tabular-nums">{perHour(p)} ₪</p>
               <p className="text-sm text-stone-500 mt-1">לשעה</p>
             </div>
@@ -98,8 +104,9 @@ export default async function PricingPage() {
         <p className="text-sm text-stone-500 mb-3">כרטיסיית חדר סדנאות מנוצלת רק להזמנות בחדר סדנאות, וכרטיסייה רגילה אינה מנוצלת בו.</p>
         <div className="grid sm:grid-cols-3 gap-4" data-testid="workshop-packages">
           {workshopPackages.map((p) => (
-            <div key={p.hours} className="card card-hover p-6 text-center">
-              <p className="font-display text-lg font-bold text-stone-900">{p.hours} שעות</p>
+            <div key={p.id} className="card card-hover p-6 text-center">
+              <p className="font-display text-lg font-bold text-stone-900">{p.name}</p>
+              {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
               <p className="font-display text-3xl font-bold text-brand-700 mt-2 tabular-nums">{perHour(p)} ₪</p>
               <p className="text-sm text-stone-500 mt-1">לשעה</p>
             </div>
@@ -125,12 +132,18 @@ export default async function PricingPage() {
             <p className="font-display text-lg font-bold text-stone-900">שעה אחת בחדר סדנאות</p>
             <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{workshopSingleHourAgorot / 100} ₪</p>
           </div>
+          {ownPriceRooms.map((key) => (
+            <div key={key} className="card p-6 flex items-center justify-between gap-4" data-testid="room-hour">
+              <p className="font-display text-lg font-bold text-stone-900">שעה אחת ב{ROOM_LABELS[key]}</p>
+              <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{hourlyAgorotFor(pricing, key) / 100} ₪</p>
+            </div>
+          ))}
         </div>
       </section>
 
       {/* מבצע השקה */}
       <section>
-        <SectionTitle index="4" hint="הטבה אחת ללקוח: הזמנה ראשונה או כרטיסיית 5 שעות ראשונה">
+        <SectionTitle index="4" hint={hasTrialCard ? "הטבה אחת ללקוח: הזמנה ראשונה או כרטיסיית 5 שעות ראשונה" : "הטבה אחת ללקוח: הזמנה ראשונה"}>
           מבצע השקה — הטבת התנסות
         </SectionTitle>
         <div className="card p-6 sm:p-7 max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
@@ -143,7 +156,7 @@ export default async function PricingPage() {
             <span className="text-stone-400 line-through text-lg tabular-nums">{formatAgorot(singleHourAgorot)} ₪</span>
             <span className="font-display text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(trialAgorot)} ₪</span>
           </div>
-          <p className="text-sm text-stone-500 mt-2">להזמנה הראשונה, או לרכישה הראשונה של כרטיסייה רגילה של 5 שעות — אחת מהן בלבד</p>
+          <p className="text-sm text-stone-500 mt-2">{hasTrialCard ? "להזמנה הראשונה, או לרכישה הראשונה של כרטיסייה רגילה של 5 שעות — אחת מהן בלבד" : "להזמנה הראשונה"}</p>
         </div>
       </section>
     </div>
