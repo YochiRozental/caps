@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Loading, SectionTitle } from "@/components/ui";
+import { RemoveRowButton } from "@/components/admin/remove-row-button";
 import { api, useSingleFlight } from "@/lib/payments/client";
 import { hhmm, setShiftWindowRegistry, validateWindowInputs, type ShiftWindowDef, type WindowInput } from "@/lib/shifts/windows";
 
@@ -70,6 +71,10 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
   const addRow = () =>
     setRows([...rows, { key: `new-${++newRowCounter}`, name: "", start: "07:00", end: "11:00", price: "", workshopPrice: "", active: true }]);
 
+  // רק שורה שטרם נשמרה אפשר להסיר; משבצת שמורה רק מושבתת
+  const removeRow = (key: string) => setRows(rows.filter((r) => r.key !== key));
+  const hasNewRows = rows.some((r) => !r.id);
+
   const inputs = rows.map(toInput);
   const problem = validateWindowInputs(inputs);
 
@@ -96,7 +101,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
         משבצת שאינה נחוצה אפשר להשבית (אין מחיקה, כי משמרות קיימות מצביעות עליה). המחיר הוא בשקלים שלמים.
       </p>
       <div className="card overflow-x-auto">
-        <table className="table-base">
+        <table className="table-base [&_td]:px-2! [&_th]:px-2!">
           <thead>
             <tr>
               <th scope="col">שם</th>
@@ -105,6 +110,11 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
               <th scope="col">מחיר ל-4 מפגשים (₪)</th>
               <th scope="col">מחיר חדר סדנאות (₪)</th>
               <th scope="col">פעילה</th>
+              {hasNewRows && (
+                <th scope="col">
+                  <span className="sr-only">ביטול הוספה</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -112,7 +122,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
               return (
                 <tr key={r.key}>
                   <td>
-                    <input aria-label="שם משבצת" className="field" maxLength={40} value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} />
+                    <input aria-label="שם משבצת" className="field min-w-32" maxLength={40} value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} />
                   </td>
                   <td>
                     <input aria-label="שעת התחלה" type="time" step={900} dir="ltr" className="field" value={r.start} onChange={(e) => update(r.key, { start: e.target.value })} />
@@ -129,6 +139,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
                   <td>
                     <input aria-label="משבצת פעילה" type="checkbox" className="w-5 h-5" checked={r.active} onChange={(e) => update(r.key, { active: e.target.checked })} />
                   </td>
+                  {hasNewRows && <td>{!r.id && <RemoveRowButton onClick={() => removeRow(r.key)} disabled={busy} />}</td>}
                 </tr>
               );
             })}

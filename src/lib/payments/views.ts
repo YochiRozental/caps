@@ -157,7 +157,7 @@ export async function getHoldDetails(appointmentId: string, userId: string, now:
 
   let fullPriceAgorot = 0;
   try {
-    fullPriceAgorot = regularPriceAgorot(durationMinutes, hourlyAgorotFor(await getRegularPricing(), appt.room.key));
+    fullPriceAgorot = appt.agreedListPriceAgorot ?? regularPriceAgorot(durationMinutes, hourlyAgorotFor(await getRegularPricing(), appt.room.key));
   } catch {
     // משך שאינו ניתן לתמחור: נשאר 0 והתשלום יידחה בשרת
   }

@@ -3,6 +3,7 @@ import { BrandHeader, Icon, SectionTitle } from "@/components/ui";
 import { TRIAL_DISCOUNT_PERCENT, formatAgorot, regularPriceAgorot } from "@/lib/payments/pricing";
 import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { listCatalog } from "@/lib/payments/catalog-db";
+import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
 import { hhmm, shiftHourlyAgorot } from "@/lib/shifts/windows";
 
@@ -29,7 +30,9 @@ export default async function PricingPage() {
   const workshopPackages = cards.filter((c) => c.workshop);
   const hasTrialCard = packages.some((c) => c.trialEligible && c.hours === 5);
   const singleHourAgorot = regularPriceAgorot(60, pricing.hourlyAgorot);
-  const workshopSingleHourAgorot = regularPriceAgorot(60, pricing.workshopHourlyAgorot);
+  const workshopSingleHourAgorot = regularPriceAgorot(60, hourlyAgorotFor(pricing, "WORKSHOP"));
+  // קפסולות עם מחיר פרטני שונה מברירת המחדל
+  const ownPriceRooms = ROOM_KEYS.filter((key) => key !== "ROOM1_2" && key !== "WORKSHOP" && pricing.roomHourlyAgorot?.[key] !== undefined);
   const comboSingleHourAgorot = regularPriceAgorot(60, hourlyAgorotFor(pricing, "ROOM1_2"));
   const trialAgorot = Math.round((singleHourAgorot * (100 - TRIAL_DISCOUNT_PERCENT)) / 100);
 
@@ -129,6 +132,12 @@ export default async function PricingPage() {
             <p className="font-display text-lg font-bold text-stone-900">שעה אחת בחדר סדנאות</p>
             <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{workshopSingleHourAgorot / 100} ₪</p>
           </div>
+          {ownPriceRooms.map((key) => (
+            <div key={key} className="card p-6 flex items-center justify-between gap-4" data-testid="room-hour">
+              <p className="font-display text-lg font-bold text-stone-900">שעה אחת ב{ROOM_LABELS[key]}</p>
+              <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{hourlyAgorotFor(pricing, key) / 100} ₪</p>
+            </div>
+          ))}
         </div>
       </section>
 

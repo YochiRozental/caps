@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Icon, Loading, SectionTitle } from "@/components/ui";
+import { Alert, Loading, SectionTitle } from "@/components/ui";
+import { RemoveRowButton } from "@/components/admin/remove-row-button";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { validateCatalog, MAX_CARD_NAME, type CatalogCard, type CatalogInput } from "@/lib/payments/catalog";
 
@@ -124,9 +125,7 @@ export function CatalogTab() {
                   {rows.some((x) => !x.id) && (
                     <td>
                       {!r.id && (
-                        <button type="button" className="btn btn-ghost px-3! py-2.5!" aria-label="ביטול הוספת השורה" title="ביטול הוספת השורה" onClick={() => removeRow(r.key)} disabled={busy}>
-                          <Icon name="x" className="w-4 h-4" />
-                        </button>
+                        <RemoveRowButton onClick={() => removeRow(r.key)} disabled={busy} />
                       )}
                     </td>
                   )}

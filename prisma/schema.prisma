@@ -1146,3 +1146,14 @@ model PackageCatalogItem {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @default(now()) @updatedAt
 }
+
+/// מחיר שעה בודדת פרטני לחדר (ניהול הזמנות > תמחור). שורה אחת לכל חדר; ללא שורה פעילה חל מחיר ברירת המחדל.
+/// אין מחיקה, רק השבתה
+model RoomPrice {
+  id           String   @id @default(cuid())
+  roomKey      RoomKey  @unique
+  hourlyAgorot Int
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+}
