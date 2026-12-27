@@ -1566,7 +1566,7 @@ describe("תשלום על הזמנה והחזקת חדרים: מול PostgreSQL 
       const pay = await payOf(started.paymentId);
       assert.deepEqual([pay.amountAgorot, pay.discountAgorot, pay.promotionId, pay.discountOnce], [q.cashAgorot, 1000, "intro-25", true]);
     } finally {
-      await set({ active: true, published: true, discountType: "PERCENT", discountValue: 25, discountLabel: "הנחת היכרות 25%" });
+      await set({ active: true, published: true, discountType: "PERCENT", discountValue: 25, discountLabel: "הנחת היכרות" });
     }
   });
 
