@@ -594,6 +594,17 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /לשעה, סך הכל/);
   });
 
+  test("שלוחה 8: מחיר פרטני לחדר מוקרא בקו", async () => {
+    await prisma.roomPrice.create({ data: { id: "line-room", roomKey: "ROOM3", hourlyAgorot: 9000 } });
+    try {
+      const call = await dial(STRANGER);
+      await call.press("8", "1");
+      assert.match(call.reply, /בקפסולה 3 90 שקלים/, call.reply);
+    } finally {
+      await prisma.roomPrice.delete({ where: { id: "line-room" } });
+    }
+  });
+
   test("שלוחה 8: כרטיסייה שנוספה או הושבתה בקטלוג משתקפת מיד בקו", async () => {
     await prisma.packageCatalogItem.create({ data: { id: "line-7", name: "שבע", hours: 7, priceAgorot: 42000 } });
     await prisma.packageCatalogItem.update({ where: { id: "regular-20" }, data: { active: false } });

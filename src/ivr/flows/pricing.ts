@@ -1,4 +1,4 @@
-import { getRegularPricing } from "@/lib/payments/pricing-db";
+import { getRegularPricing, hourlyAgorotFor } from "@/lib/payments/pricing-db";
 import { listCatalog } from "@/lib/payments/catalog-db";
 import { TRIAL_DISCOUNT_PERCENT, trialDiscountAgorot } from "@/lib/payments/pricing";
 import { listShiftWindows } from "@/lib/shifts/windows-db";
@@ -27,7 +27,9 @@ async function repeatable(d: Dialog, text: string) {
 
 async function single() {
   const p = await getRegularPricing();
-  return `שעה בקפסולה ${say.money(p.hourlyAgorot)}, בקפסולה 1 ו2 יחד ${say.money(p.hourlyAgorot * 2)}, בחדר סדנאות ${say.money(p.workshopHourlyAgorot)}`;
+  // קפסולות עם מחיר פרטני
+  const own = ([1, 2, 3, 4] as const).filter((n) => p.roomHourlyAgorot?.[`ROOM${n}`] !== undefined).map((n) => `, בקפסולה ${n} ${say.money(hourlyAgorotFor(p, `ROOM${n}`))}`);
+  return `שעה בקפסולה ${say.money(p.hourlyAgorot)}, בקפסולה 1 ו2 יחד ${say.money(hourlyAgorotFor(p, "ROOM1_2"))}, בחדר סדנאות ${say.money(hourlyAgorotFor(p, "WORKSHOP"))}${own.join("")}`;
 }
 
 async function cards(d: Dialog) {
