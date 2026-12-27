@@ -2006,4 +2006,15 @@ describe("חבילות שעות, יתרות ותשלום משולב: מול Post
     }
     assert.deepEqual(await catalog.listCatalog(), original);
   });
+
+  test("כרטיסייה: לא נפתחת רכישה בסכום גבוה מהסכום שאושר", async () => {
+    const price = (await prisma.packageCatalogItem.findFirstOrThrow({ where: { hours: 10, workshop: false, active: true } })).priceAgorot;
+    const open = (expectedAmountAgorot: number) => pkgs.startPackagePurchase({ userId: userA, hours: 10, clientKey: nextKey(), provider, expectedAmountAgorot });
+    await assert.rejects(() => open(price - 100), { code: "PLAN_CHANGED" });
+    // לא נשארת רכישה פתוחה בסכום שלא אושר
+    assert.equal(await prisma.payment.count({ where: { userId: userA, purpose: "PACKAGE" } }), 0);
+    assert.equal((await open(price)).amountAgorot, price);
+    // המשך רכישה קיימת נבדק גם הוא
+    await assert.rejects(() => open(price - 100), { code: "PLAN_CHANGED" });
+  });
 });

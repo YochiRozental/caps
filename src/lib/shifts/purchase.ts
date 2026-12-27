@@ -15,6 +15,7 @@ import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/
 import { PaymentFlowError, audit, environmentOf, isUniqueViolation, lockPaymentRow, lockUserRow } from "@/lib/payments/shared";
 import { addDays, weekdayOf } from "@/lib/shifts/calendar";
 import { ShiftError } from "@/lib/shifts/errors";
+import { assertNotAboveShown } from "@/lib/payments/shown-amount";
 import { msg } from "@/lib/booking-messages";
 import { SHIFT_HOLD_MINUTES, MAX_OPEN_SHIFTS_PER_USER } from "@/lib/shifts/policy";
 import { assertShiftEligible, buildPlan, findRoomConflicts, shiftWeekdayForStart } from "@/lib/shifts/schedule";
@@ -116,8 +117,10 @@ export async function startShiftPurchase(params: {
   /** מנהל שפותח את הרכישה עבור הלקוח. אותה עסקה ואותן בדיקות; בלעדיו הלקוח עצמו */
   adminId?: string;
   now?: Date;
+  /** הסכום הכולל שהלקוח ראה לפני שאישר. לא פותחים חיוב בסכום גבוה ממנו */
+  expectedAmountAgorot?: number;
 }): Promise<StartedShiftPurchase> {
-  const { userId, roomKey, windowId, startDate, clientKey, provider, now = new Date() } = params;
+  const { userId, roomKey, windowId, startDate, clientKey, provider, now = new Date(), expectedAmountAgorot } = params;
   assertOnlineShiftPaymentAllowed(provider);
   if (params.adminId !== undefined) await assertAdminActor(params.adminId);
   if (!CLIENT_KEY.test(clientKey)) throw new PaymentFlowError(msg("BAD_REQUEST"), "INVALID");
@@ -168,6 +171,7 @@ export async function startShiftPurchase(params: {
         const conflicts = await findRoomConflicts(tx, roomKey, plan.occurrences, now);
         if (conflicts.length > 0) throw new ShiftError(msg("SESSION_ROOM_TAKEN"), "CONFLICT", { conflicts });
 
+        assertNotAboveShown(plan.totalAgorot, expectedAmountAgorot);
         const created = await tx.payment.create({
           data: {
             userId,
@@ -206,6 +210,8 @@ export async function startShiftPurchase(params: {
     ...extra,
   });
   if (payment!.status !== "PENDING" || shift.status !== "PENDING") return done({ status: shift.status === "ACTIVE" ? "SUCCEEDED" : payment!.status });
+  // רכישה קיימת שממשיכים אותה
+  assertNotAboveShown(payment!.amountAgorot, expectedAmountAgorot);
 
   // בקשה קודמת ל-Make נשלחה ולא התקבלה תשובה: ייתכן שנוצר קישור. לא יוצרים קישור נוסף ולא מנחשים - בירור מנהל
   const stateProvider = provider as CreateStateProvider;
@@ -241,20 +247,33 @@ export function renewalStartDate(shift: { endDate: string; weekday: number }, no
   return startDate;
 }
 
-/**
- * חידוש ססיה: אותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה (או מהיום הפנוי הקרוב), במחיר הנוכחי, באישור מפורש. אותה רכישה
- * בדיוק (עסקה אחת, החזקה, תשלום), ללא חידוש אוטומטי. לקוח מחדש רק ססיה שלו; מנהל (adminId) מחדש עבור בעל הססיה.
- */
-export async function startShiftRenewal(params: { userId?: string; adminId?: string; shiftId: string; confirm: unknown; clientKey: string; provider: PaymentProvider; now?: Date }) {
-  const { userId, adminId, shiftId, clientKey, provider, now = new Date() } = params;
-  if (params.confirm !== true) throw new ShiftError(msg("RENEW_CONFIRM_REQUIRED"), "INVALID");
+/** הססיה לחידוש (לקוח: רק שלו) ותאריך המפגש הראשון של התקופה החדשה */
+async function renewalOf(params: { userId?: string; adminId?: string; shiftId: string; now: Date }) {
+  const { userId, adminId, shiftId, now } = params;
   if (adminId !== undefined) await assertAdminActor(adminId);
   else if (!userId) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
   const shift = await prisma.shift.findFirst({ where: { id: shiftId, ...(adminId === undefined ? { userId } : {}) }, include: { room: true } });
   if (!shift) throw new ShiftError(msg("SESSION_NOT_FOUND"), "NOT_FOUND");
   if (shift.status === "CANCELLED" || shift.status === "PENDING") throw new ShiftError(msg("SESSION_NOT_RENEWABLE"), "CONFLICT");
-  const startDate = renewalStartDate(shift, now);
-  return startShiftPurchase({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, clientKey, provider, renewedFromShiftId: shift.id, adminId, now });
+  return { shift, startDate: renewalStartDate(shift, now) };
+}
+
+/** המחיר הנוכחי של חידוש, להצגה ללקוח לפני שהוא מאשר */
+export async function quoteShiftRenewal(params: { userId: string; shiftId: string; now?: Date }): Promise<ShiftQuote> {
+  const { userId, shiftId, now = new Date() } = params;
+  const { shift, startDate } = await renewalOf({ userId, shiftId, now });
+  return quoteShiftPurchase({ userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, now });
+}
+
+/**
+ * חידוש ססיה: אותו חדר/יום/משבצת, מהשבוע שאחרי סיום התקופה (או מהיום הפנוי הקרוב), במחיר הנוכחי, באישור מפורש. אותה רכישה
+ * בדיוק (עסקה אחת, החזקה, תשלום), ללא חידוש אוטומטי. לקוח מחדש רק ססיה שלו; מנהל (adminId) מחדש עבור בעל הססיה.
+ */
+export async function startShiftRenewal(params: { userId?: string; adminId?: string; shiftId: string; confirm: unknown; clientKey: string; provider: PaymentProvider; now?: Date; expectedAmountAgorot?: number }) {
+  const { userId, adminId, shiftId, clientKey, provider, now = new Date(), expectedAmountAgorot } = params;
+  if (params.confirm !== true) throw new ShiftError(msg("RENEW_CONFIRM_REQUIRED"), "INVALID");
+  const { shift, startDate } = await renewalOf({ userId, adminId, shiftId, now });
+  return startShiftPurchase({ userId: shift.userId, roomKey: shift.room.key, windowId: shift.windowId, startDate, clientKey, provider, renewedFromShiftId: shift.id, adminId, now, expectedAmountAgorot });
 }
 
 // ───────────────────────────── שורות הססיה (משותף לרכישה באשראי ולפתיחה ידנית) ─────────────────────────────

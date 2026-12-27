@@ -1,3 +1,4 @@
+import { assertNotAboveShown } from "@/lib/payments/shown-amount";
 import { msg } from "@/lib/booking-messages";
 import { MANUAL_PROVIDER, manualPaymentFields, parseManualReceipt } from "@/lib/finance/manual-payment";
 import { debtPaymentRequest, finalizeDebtPayment, type DebtFinalizeResult } from "@/lib/payments/debt-payment";
@@ -309,9 +310,7 @@ export async function startBookingPayment(params: {
   }
   if (!payment) throw new PaymentFlowError(msg("PAYMENT_START_FAILED"), "CONFLICT");
   // נבדק מול התשלום עצמו (אחרי ההכרעה הנעולה על ההנחה ועל היתרה): הלקוח רואה את הסכום המעודכן ומאשר שוב
-  if (expectedAmountAgorot !== undefined && payment.amountAgorot > expectedAmountAgorot) {
-    throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
-  }
+  assertNotAboveShown(payment.amountAgorot, expectedAmountAgorot);
 
   // הקריאה לספק אידמפוטנטית לפי אותו מפתח: אם נפלנו לפני שמירת המזהה, ניסיון חוזר ימשיך מאותה נקודה
   const request = await provider.createPaymentRequest({

@@ -4,6 +4,7 @@ import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { startPackagePurchase } from "@/lib/payments/packages";
+import { requireShownAmount } from "@/lib/payments/shown-amount";
 import { errorResponse, getFlowProvider, notFound, withoutProviderInternals } from "@/lib/payments/flow";
 import { handlePackagePing, isPackagePingAvailable, type PackagePingEnv } from "@/lib/payments/make-diagnostics";
 import { findActiveCard } from "@/lib/payments/catalog-db";
@@ -74,7 +75,8 @@ export async function POST(request: Request) {
       }
 
       try {
-        const started = await startPackagePurchase({ userId: session.user.id, hours, workshop, clientKey, provider });
+        const expectedAmountAgorot = requireShownAmount(body?.expectedAmountAgorot);
+        const started = await startPackagePurchase({ userId: session.user.id, hours, workshop, clientKey, provider, expectedAmountAgorot });
         // האם להציג את דף התשלום ב-iframe. דומיין שידוע שאוסר הטמעה (grow.link) מוכרע בלי בקשת רשת
         let checkoutEmbeddable: boolean | undefined;
         if (started.checkoutUrl) {

@@ -1,3 +1,4 @@
+import { assertNotAboveShown } from "@/lib/payments/shown-amount";
 import { msg } from "@/lib/booking-messages";
 import { maxPaymentsForAmount } from "@/lib/payments/installments";
 import { prisma } from "@/lib/prisma";
@@ -127,8 +128,10 @@ export async function startPackagePurchase(params: {
    * אישית: hours ומחיר שהמנהל קבע, לא מהמחירון (ולא כפופה להיקף הרכישה העצמאית)
    */
   admin?: { adminId: string; pricing: AdminPricingInput; expectedFinalAgorot: unknown; customPriceAgorot?: number };
+  /** הסכום שהלקוח ראה לפני שאישר (כולל הנחת התנסות). לא פותחים חיוב בסכום גבוה ממנו */
+  expectedAmountAgorot?: number;
 }): Promise<StartedPackagePurchase> {
-  const { userId, hours, clientKey, provider, workshop = false, admin } = params;
+  const { userId, hours, clientKey, provider, workshop = false, admin, expectedAmountAgorot } = params;
 
   const user = await timeStep("db.user", () => prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true, adultDeclaredAt: true } }));
   if (!user) throw new PaymentFlowError(msg("USER_NOT_FOUND"), "NOT_FOUND");
@@ -187,6 +190,8 @@ export async function startPackagePurchase(params: {
           const u = await tx.user.findUniqueOrThrow({ where: { id: userId } });
           if (trialFree(u)) discountAgorot = trialDiscountAgorot(option.priceAgorot);
         }
+        // נזרק לפני יצירת התשלום: לא נשארת רכישה פתוחה בסכום שהלקוח לא אישר
+        assertNotAboveShown(listOrPriced - discountAgorot, expectedAmountAgorot);
         const created = await tx.payment.create({
           data: {
             userId,
@@ -219,6 +224,8 @@ export async function startPackagePurchase(params: {
   if (payment.userId !== userId || payment.purpose !== "PACKAGE" || payment.packageHours !== option.hours || payment.packageWorkshop !== workshop) {
     throw new PaymentFlowError(msg("REQUEST_ALREADY_USED"), "CONFLICT");
   }
+  // רכישה קיימת שממשיכים אותה
+  if (payment.status === "PENDING") assertNotAboveShown(payment.amountAgorot, expectedAmountAgorot);
 
   if (payment.status !== "PENDING") {
     return {
