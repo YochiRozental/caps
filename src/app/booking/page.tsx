@@ -579,6 +579,7 @@ export default function BookingPage() {
                 <p role="status" className="text-emerald-700 font-semibold" data-testid="auto-clinic-success">
                   נמצאה קליניקה פנויה: {ROOM_LABELS[autoPick.roomKey]}. הבחירה סומנה
                   למטה, ואפשר לשנות אותה ידנית. טרם נקבעה הזמנה.
+                  {listPrice !== null && autoPick.roomKey === roomKey && <> מחיר מחירון: {shekel(listPrice)}.</>}
                 </p>
               ) : (
                 <p className="text-stone-500">

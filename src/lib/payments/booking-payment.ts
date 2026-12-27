@@ -274,8 +274,10 @@ export async function startBookingPayment(params: {
    * הסכום שהמנהל ראה בממשק: אם הוא שונה ממה שהשרת מחשב עכשיו, לא נפתח תשלום (מונע חיוב בסכום שלא אושר)
    */
   adminPricing?: { adminId: string; input: AdminPricingInput; expectedFinalAgorot?: number };
+  /** הסכום שהלקוח ראה לפני שאישר. אם הסכום לחיוב גבוה ממנו, לא נפתחת בקשת תשלום אצל הספק */
+  expectedAmountAgorot?: number;
 }): Promise<StartedPayment> {
-  const { appointmentId, userId, provider, now = new Date(), useBalance = true, adminPricing } = params;
+  const { appointmentId, userId, provider, now = new Date(), useBalance = true, adminPricing, expectedAmountAgorot } = params;
 
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
   // מסתירים קיום הזמנה של אחרים
@@ -306,6 +308,10 @@ export async function startBookingPayment(params: {
     }
   }
   if (!payment) throw new PaymentFlowError(msg("PAYMENT_START_FAILED"), "CONFLICT");
+  // נבדק מול התשלום עצמו (אחרי ההכרעה הנעולה על ההנחה ועל היתרה): הלקוח רואה את הסכום המעודכן ומאשר שוב
+  if (expectedAmountAgorot !== undefined && payment.amountAgorot > expectedAmountAgorot) {
+    throw new PaymentFlowError(msg("PRICE_CHANGED"), "PLAN_CHANGED");
+  }
 
   // הקריאה לספק אידמפוטנטית לפי אותו מפתח: אם נפלנו לפני שמירת המזהה, ניסיון חוזר ימשיך מאותה נקודה
   const request = await provider.createPaymentRequest({
