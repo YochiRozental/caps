@@ -396,6 +396,29 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await prisma.appointment.delete({ where: { id: held.id } });
   });
 
+  test("קוד כניסה: נאמר תו אחר תו אחרי אישור ההזמנה בלבד, ולא בחזרה מפרטי ההזמנה", async () => {
+    const { setEntryCode } = await import("@/lib/entry-code");
+    await setEntryCode(userId, "007#*");
+    const before = await remaining();
+    const earlier = (await prisma.appointment.findMany({ where: { userId }, select: { id: true } })).map((a) => a.id);
+    try {
+      const call = await dial();
+      await call.press(PASSWORD, "1", "4", ddmm(), "09", "3");
+      assert.ok(!call.reply.includes("הקוד לכניסה"), "לא לפני אישור ההזמנה");
+      await call.press("1");
+      assert.match(call.reply, /הזמנתכם אושרה בהצלחה/, call.reply);
+      assert.match(call.reply, /הקוד לכניסה לקפסולה הינו, 0, 0, 7, סולמית, כוכבית/, call.reply);
+      await call.press("1");
+      assert.ok(!call.reply.includes("הקוד לכניסה"), call.reply);
+      await call.hangup();
+    } finally {
+      await setEntryCode(userId, "");
+      // השעה והיתרה חוזרות לבדיקות הבאות
+      await prisma.appointment.deleteMany({ where: { userId, id: { notIn: earlier } } });
+      await prisma.hoursPackage.update({ where: { id: packageId }, data: { minutesRemaining: before } });
+    }
+  });
+
   test("הזמנה מהיתרה לקפסולה 3, בשעה הנכונה לפי ירושלים", async () => {
     const call = await dial();
     await call.press(PASSWORD, "1", "4", ddmm(), "09", "3", "1");
@@ -1463,10 +1486,15 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await cancelled.press("3");
     assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: { not: "CANCELLED" } } }), 0);
 
+    const { setEntryCode } = await import("@/lib/entry-code");
+    await setEntryCode(userId, "05#");
     const call = await dial();
     await call.press(...toPayment);
+    assert.ok(!call.reply.includes("הקוד לכניסה"), "לא לפני אימות התשלום");
     await call.press("1");
     assert.match(call.reply, /המשמרת הופעלה/);
+    assert.match(call.reply, /הקוד לכניסה לקפסולה הינו, 0, 5, סולמית/, call.reply);
+    await setEntryCode(userId, "");
     const [shift] = await prisma.shift.findMany({ where: { userId, status: "ACTIVE" } });
     assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: "CONFIRMED" } }), 12);
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: shift.purchasePaymentId! } });

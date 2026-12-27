@@ -46,6 +46,7 @@
 | `014.wav` | `general.noRecording` | לא נקלטה הקלטה |
 | `015.wav` | `general.passwordUnavailable` | אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה |
 | `016.wav` | `general.noInputBye` | לא התקבלה הקשה, תודה ולהתראות |
+| `017.wav` | `general.entryCodeIntro` | הקוד לכניסה לקפסולה הינו |
 
 ## פתיחה וכניסה: תיקייה `90/2`
 

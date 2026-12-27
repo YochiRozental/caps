@@ -10,6 +10,7 @@ import { bookingBlockBody } from "@/lib/profile";
 import { mustVerifyEmail } from "@/lib/email-verification-policy";
 import { findOwnHold, isSameSlot } from "@/lib/booking";
 import { balanceCoversSlot, holdRoom, quoteHold, confirmBookingFromBalance, startBookingPayment, finalizeBookingPayment } from "@/lib/payments/booking-payment";
+import { entryCodeSpeech } from "@/ivr/entry-code";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import { isAutoRefundEligible } from "@/lib/payments/policy";
 import { Nav } from "@/ivr/engine";
@@ -323,8 +324,10 @@ async function summarizeAndConfirm(s: Session, appointmentId: string, roomKey: R
 }
 
 function success(s: Session, roomKey: RoomKey, start: Date): Step {
-  let first = "הזמנתכם אושרה בהצלחה, לפרטי ההזמנה הקישו 1";
+  let first: string | undefined;
   return step(null, async (self) => {
+    // קוד הכניסה נאמר רק בהודעת האישור הראשונה, לא אחרי חזרה מפרטי ההזמנה
+    first ??= ["הזמנתכם אושרה בהצלחה", await entryCodeSpeech(), "לפרטי ההזמנה הקישו 1"].filter(Boolean).join(", ");
     const key = await s.d.menu(`${first}, להזמנה נוספת הקישו 2, לתפריט הראשי הקישו 0`, ["1", "2"]);
     if (key === "2") return "again";
     s.d.say(`${roomName(roomKey)}, ${spokenDay(start)}, ${timeRange(start)}`);

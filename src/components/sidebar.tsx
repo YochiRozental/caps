@@ -302,6 +302,12 @@ export function Sidebar({
       icon: "users",
       active: pathname?.startsWith("/admin/users") ?? false,
     },
+    {
+      href: "/admin/settings",
+      label: "הגדרות מערכת",
+      icon: "lock",
+      active: pathname?.startsWith("/admin/settings") ?? false,
+    },
     ...(showFinance
       ? [
           {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
@@ -43,6 +43,7 @@ import {
 } from "@/components/ui";
 import type { RoomKey } from "@/generated/prisma/client";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
+import { EntryCodePanel, type EntryCodeOrder } from "@/components/entry-code-panel";
 import { usePendingApproval, useSignedOut } from "./pending-approval";
 
 type BusyInterval = {
@@ -169,6 +170,11 @@ export default function BookingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // הזמנה ישירה שאושרה: מסך האישור הראשוני עם קוד הכניסה
+  const [confirmedOrder, setConfirmedOrder] = useState<EntryCodeOrder | null>(null);
+  const leaveAfterSuccess = useCallback(() => {
+    setTimeout(() => router.push("/booking/my"), 1200);
+  }, [router]);
   // חסר פרט פרופיל שחוסם הזמנה (כולל מגדר, שאינו מוזכר כאן בשם — ראו "אין להחזיר כיתובים על בנים/בנות")
   const [profileIncomplete, setProfileIncomplete] = useState(false);
 
@@ -473,7 +479,7 @@ export default function BookingPage() {
       }
 
       setSuccess(true);
-      setTimeout(() => router.push("/booking/my"), 1200);
+      setConfirmedOrder({ kind: "BOOKING", appointmentId: data.id });
     } catch {
       setError(renderMessage("GENERIC_ERROR"));
       setSubmitting(false);
@@ -802,9 +808,11 @@ export default function BookingPage() {
 
         {success && (
           <Alert tone="success">
-            ההזמנה ל{durationText(durationMinutes)}, בין {startTime} ל-{endTime}, נקבעה בהצלחה! מעביר אותך להזמנות שלי...
+            ההזמנה ל{durationText(durationMinutes)}, בין {startTime} ל-{endTime}, נקבעה בהצלחה!{" "}
+            <Link href="/booking/my" className="font-bold underline">להזמנות שלי</Link>
           </Alert>
         )}
+        {confirmedOrder && <EntryCodePanel order={confirmedOrder} onEmpty={leaveAfterSuccess} />}
 
         <div data-a11y-avoid-fab="" className="sticky bottom-3 z-10 panel-brand rounded-[1.5rem] p-4 sm:px-7 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">

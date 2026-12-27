@@ -20,6 +20,7 @@ import {
   renewalStartDate,
   startShiftPurchase,
 } from "@/lib/shifts/purchase";
+import { sayEntryCode } from "@/ivr/entry-code";
 import { G, Nav, listPosition, menuLoop, type Option } from "@/ivr/engine";
 import { committing } from "@/ivr/errors";
 import * as say from "@/ivr/say";
@@ -125,8 +126,10 @@ async function purchase(s: Session, choice: Choice): Promise<"done" | "change"> 
         const { outcome } = await committing(finalizeShiftPayment({ paymentId: started.paymentId, provider }));
         settled = outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED" || outcome === "PAYMENT_REVIEW";
         if (outcome === "PAYMENT_REVIEW") d.say(G.unknown);
-        else if (settled) d.say(`תשלום הבדיקה התקבל, המשמרת הופעלה, המפגש הראשון ב${day(quote.dates[0])}`);
-        else d.say("התשלום לא בוצע, לא חויבתם");
+        else if (settled) {
+          d.say(`תשלום הבדיקה התקבל, המשמרת הופעלה, המפגש הראשון ב${day(quote.dates[0])}`);
+          await sayEntryCode(d);
+        } else d.say("התשלום לא בוצע, לא חויבתם");
         return "done";
       } finally {
         // ביטול, כשל או ניתוק לפני תשלום: המפגשים משתחררים מיד

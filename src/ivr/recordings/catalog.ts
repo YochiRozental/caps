@@ -37,6 +37,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [14, "noRecording", "לא נקלטה הקלטה"],
       [15, "passwordUnavailable", "אימות בסיסמה אינו זמין כרגע, לא בוצעה פעולה"],
       [16, "noInputBye", "לא התקבלה הקשה, תודה ולהתראות"],
+      [17, "entryCodeIntro", "הקוד לכניסה לקפסולה הינו"],
     ],
   },
   {

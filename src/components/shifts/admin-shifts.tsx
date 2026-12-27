@@ -2,7 +2,7 @@
 
 import { onTablistKeyDown, tabPanelProps, tabProps } from "@/components/a11y/tabs";
 import { Sessions12Panel } from "@/components/shifts/sessions12-panel";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Icon, Alert, EmptyState, Loading, SectionTitle } from "@/components/ui";
 import { Dialog, ToneBadge, jerusalemTime } from "@/components/shifts/bits";
@@ -12,6 +12,7 @@ import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { parseReturnPaymentId } from "@/lib/payments/embedded-checkout";
 import { PaymentLink } from "@/components/shifts/payment-link";
 import { ManualOrderDialog } from "@/components/admin/manual-order-dialog";
+import { AdminEntryCodeSend, type EntryCodeOrder } from "@/components/entry-code-panel";
 import { DebtByIdDialog } from "@/components/finance/finance-actions";
 import { SortableTh } from "@/components/table-filter";
 import { nextSort, type Sort } from "@/lib/table-filters";
@@ -79,11 +80,14 @@ export function AdminShifts({ customer, version: outerVersion = 0, onChanged }: 
 
   // חזרה מדף התשלום של Grow (?purchase=<paymentId>): התוצאה מוצגת לפי אימות השרת בלבד
   const returnId = parseReturnPaymentId(useSearchParams().get("purchase"));
+  const [activatedPayment, setActivatedPayment] = useState<EntryCodeOrder | null>(null);
   useEffect(() => {
     if (!returnId) return;
     api<{ outcome?: string }>("/api/admin/shifts/purchase", { body: { action: "verify", paymentId: returnId } }).then((res) => {
       if (!res.ok) return setNotice({ tone: "error", text: res.data.error ?? "לא ניתן לאמת את התשלום כרגע" });
-      setNotice(purchaseOutcomeNotice((res.data as { outcome?: string }).outcome));
+      const { outcome } = res.data as { outcome?: string };
+      setNotice(purchaseOutcomeNotice(outcome));
+      if (isActivated(outcome)) setActivatedPayment({ kind: "SHIFT", paymentId: returnId });
       window.history.replaceState(null, "", "/admin/shifts");
       setVersion((v) => v + 1);
     });
@@ -112,6 +116,7 @@ export function AdminShifts({ customer, version: outerVersion = 0, onChanged }: 
         ))}
       </div>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      {activatedPayment && <AdminEntryCodeSend order={activatedPayment} />}
       <div {...(customer ? {} : tabPanelProps("ashift", tab))}>
       {!overview ? (
         <Loading />
@@ -139,6 +144,8 @@ export function AdminShifts({ customer, version: outerVersion = 0, onChanged }: 
 
 type Tell = (tone: "success" | "error", text: string) => void;
 
+const isActivated = (outcome: string | undefined) => outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED";
+
 function purchaseOutcomeNotice(outcome: string | undefined): { tone: "success" | "error"; text: string } {
   if (outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED") return { tone: "success", text: "התשלום אומת והמשמרת פעילה" };
   if (outcome === "PENDING") return { tone: "error", text: "התשלום טרם אושר. המשמרת ממתינה לתשלום" };
@@ -147,7 +154,7 @@ function purchaseOutcomeNotice(outcome: string | undefined): { tone: "success" |
 }
 
 /** משמרת שממתינה לתשלום: המשך לדף התשלום הקיים, אימות מול Grow או ביטול. אין סימון ידני כשולם */
-function PendingPurchase({ shiftId, onChanged, tell }: { shiftId: string; onChanged: () => void; tell: Tell }) {
+function PendingPurchase({ shiftId, onChanged, tell, onActivated }: { shiftId: string; onChanged: () => void; tell: Tell; onActivated: () => void }) {
   const [link, setLink] = useState<{ checkoutUrl: string | null; holdExpiresAt: string } | null>(null);
   const { busy, run } = useSingleFlight();
   useEffect(() => {
@@ -168,6 +175,7 @@ function PendingPurchase({ shiftId, onChanged, tell }: { shiftId: string; onChan
       else {
         const n = purchaseOutcomeNotice(res.data.outcome);
         tell(n.tone, n.text);
+        if (isActivated(res.data.outcome)) onActivated();
       }
       onChanged();
     });
@@ -488,6 +496,8 @@ function ShiftDetailDialog({ id, version, requests, onClose, onChanged, tell, pu
   const [shift, setShift] = useState<AdminShiftDetail | null>(null);
   const [reason, setReason] = useState("");
   const { busy, run } = useSingleFlight();
+  const [activated, setActivated] = useState(false);
+  const activatedOrder = useMemo<EntryCodeOrder>(() => ({ kind: "SHIFT", shiftId: id }), [id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -537,13 +547,15 @@ function ShiftDetailDialog({ id, version, requests, onClose, onChanged, tell, pu
             <p className="text-xs text-stone-500">משמרת במודל הישן (שלושה חודשים) עד להמרה למודל 12 המפגשים.</p>
           )}
 
+          {activated && <AdminEntryCodeSend order={activatedOrder} />}
+
           {shift.debt ? (
             <p className="text-xs text-stone-500">
               תשלום דחוי: {shift.debt.status === "PAID" ? "שולם" : shift.debt.status === "WAIVED" ? "החוב נסגר בוויתור" : `טרם שולם (יתרה ${shekel(shift.debt.remainingAgorot)}). ההסדרה בכפתור "הסדרת תשלום" ברשימה`}
             </p>
           ) : shift.onlinePurchase ? (
             shift.status === "PENDING" ? (
-              <PendingPurchase shiftId={shift.id} onChanged={onChanged} tell={tell} />
+              <PendingPurchase shiftId={shift.id} onChanged={onChanged} tell={tell} onActivated={() => setActivated(true)} />
             ) : (
               <p className="text-xs text-stone-500">{shift.manualMethod === "CASH" ? "שולם במזומן." : shift.manualMethod === "BANK_TRANSFER" ? "שולם בהעברה בנקאית." : "תשלום בעסקה אחת ב-Grow."}</p>
             )

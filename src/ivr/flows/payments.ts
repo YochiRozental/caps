@@ -4,6 +4,7 @@ import { providerFor } from "@/lib/payments/provider-for";
 import { getPaymentHistory, type HistoryEntry } from "@/lib/payments/views";
 import { finalizePackagePayment, restartPackagePurchase } from "@/lib/payments/packages";
 import { finalizeShiftPayment } from "@/lib/shifts/purchase";
+import { sayEntryCode } from "@/ivr/entry-code";
 import { listPosition, menuLoop } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import { currentUser, type Session } from "@/ivr/session";
@@ -87,6 +88,8 @@ async function pending(s: Session): Promise<void> {
     const { outcome } = payment.purpose === "PACKAGE" ? await finalizePackagePayment(params) : await finalizeShiftPayment(params);
     const done = outcome === "PACKAGE_ACTIVATED" || outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED";
     s.d.say(done ? "תשלום הבדיקה התקבל, הרכישה הופעלה" : "התשלום לא בוצע, לא חויבתם");
+    // כרטיסייה אינה מזכה בקוד כניסה
+    if (done && payment.purpose === "SHIFT_PURCHASE") await sayEntryCode(s.d);
     return;
   }
   if (payment.shiftPurchase) return cancelPendingShift(s, payment.shiftPurchase.id, payment.provider);
