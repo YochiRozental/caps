@@ -6,6 +6,8 @@ import { unusablePasswordHash } from "@/lib/ivr-pin/service";
 import { text } from "@/ivr/messages";
 import { isIvrPaymentsEnabled } from "@/ivr/payments-flag";
 import { runPaidBooking } from "@/ivr/payment-flow";
+import { getEntryCodeSafe } from "@/lib/entry-code";
+import { ENTRY_CODE_INTRO, spokenEntryCode } from "@/ivr/entry-code";
 import { getRuntimeProvider } from "@/lib/payments/runtime";
 import { identifyCaller, type CallerIdentity } from "@/ivr/identify";
 import { ROOM_DIGIT_MAP, DURATION_DIGIT_MAP } from "@/ivr/ivr-options";
@@ -288,7 +290,16 @@ async function runBookingDialog(
         : "אירעה שגיאה בהזמנת הקליניקה, נסו שוב מאוחר יותר";
     return call.id_list_message([text(message)]);
   }
-  return call.id_list_message([bookingFile(BOOKING_FILES.SUCCESS)]);
+  // הקוד נמסר רק אחרי שההזמנה נשמרה. בלי קוד מוגדר: ההודעה המוקלטת הקיימת, ללא שינוי
+  const code = await getEntryCodeSafe();
+  if (!code) return call.id_list_message([bookingFile(BOOKING_FILES.SUCCESS)]);
+  // ההקלטה הקיימת מסתיימת ב"להתראות", ולכן כשיש קוד האישור מוקרא והפרידה באה אחרי הקוד
+  return call.id_list_message([
+    text("ההזמנה נקבעה בהצלחה"),
+    text(ENTRY_CODE_INTRO),
+    text(spokenEntryCode(code)),
+    text("תודה ולהתראות"),
+  ]);
 }
 
 /** הודעות שאין להן קובץ מוקלט בפאנל (מספר חסוי, תקלה) — נשארות טקסט עד שיוקלטו קבצים ייעודיים */

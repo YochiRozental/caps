@@ -10,6 +10,8 @@ import { getRuntimeProvider } from "@/lib/payments/runtime";
 import { getHoldDetails } from "@/lib/payments/views";
 import { ROOM_LABELS } from "@/lib/rooms";
 import { text } from "@/ivr/messages";
+import { getEntryCodeSafe } from "@/lib/entry-code";
+import { ENTRY_CODE_INTRO, spokenEntryCode } from "@/ivr/entry-code";
 import { spokenMinutes, spokenShekel, spokenWhen } from "@/ivr/spoken";
 
 /**
@@ -59,7 +61,7 @@ function resultMessage(result: AuthorizedBookingResult, ctx: { roomLabel: string
     case "CONFIRMED":
       return {
         ok: true,
-        message: `ההזמנה אושרה, ${ctx.roomLabel}, ${spokenWhen(ctx.start)}, למשך ${spokenMinutes(ctx.durationMinutes)}, נוצלו ${spokenMinutes(result.paidFromBalanceMinutes)} מהיתרה, תודה ולהתראות`,
+        message: `ההזמנה אושרה, ${ctx.roomLabel}, ${spokenWhen(ctx.start)}, למשך ${spokenMinutes(ctx.durationMinutes)}, נוצלו ${spokenMinutes(result.paidFromBalanceMinutes)} מהיתרה`,
       };
     case "AUTH_INVALID":
       return { ok: false, message: "האימות פג תוקף ולא בוצעה פעולה, אנא התחילו מחדש" };
@@ -182,7 +184,10 @@ export async function runPaidBooking(
       start: details.startTime,
       durationMinutes: quote.durationMinutes,
     });
-    return end(message, { release: !ok });
+    if (!ok) return end(message, { release: true });
+    const code = await getEntryCodeSafe();
+    const spokenCode = code ? `, ${ENTRY_CODE_INTRO}, ${spokenEntryCode(code)}` : "";
+    return end(`${message}${spokenCode}, תודה ולהתראות`, { release: false });
   };
 
   try {
