@@ -5,6 +5,10 @@
 
 export type DiscountType = "PERCENT" | "AMOUNT";
 
+/** INTRO = הטבת היכרות (אחת ללקוח, משותפת לכל מבצעי ההיכרות), ONCE = פעם אחת ללקוח במבצע הזה, UNLIMITED = ללא הגבלה */
+export const USAGE_LIMITS = ["INTRO", "ONCE", "UNLIMITED"] as const;
+export type UsageLimit = (typeof USAGE_LIMITS)[number];
+
 export interface PromotionInput {
   /** ריק = מבצע חדש */
   id?: string;
@@ -19,8 +23,10 @@ export interface PromotionInput {
   appliesToBooking: boolean;
   /** כרטיסיות רגילות מהקטלוג שהמבצע חל על רכישתן */
   cardIds: string[];
-  /** הטבה חד-פעמית: כל המבצעים החד-פעמיים חולקים הטבה אחת לכל לקוח */
-  oncePerCustomer: boolean;
+  usageLimit: UsageLimit;
+  /** YYYY-MM-DD בשעון ירושלים, כולל היום עצמו. null = ללא הגבלה */
+  startDate: string | null;
+  endDate: string | null;
   active: boolean;
   published: boolean;
 }
@@ -33,6 +39,8 @@ export const MAX_DISCOUNT_LABEL = 60;
 /** תשלום לעולם אינו מתאפס: נשאר לפחות שקל אחד */
 export const MIN_CHARGE_AGOROT = 100;
 
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
+
 /** null = תקין */
 export function validatePromotion(p: PromotionInput): string | null {
   if (!p.title.trim()) return "יש להזין כותרת";
@@ -44,6 +52,9 @@ export function validatePromotion(p: PromotionInput): string | null {
   if (p.discountType === "PERCENT" && !(Number.isInteger(p.discountValue) && p.discountValue >= 1 && p.discountValue <= 99)) return "אחוז ההנחה חייב להיות מספר שלם בין 1 ל-99";
   if (p.discountType === "AMOUNT" && !(Number.isInteger(p.discountValue) && p.discountValue >= 100 && p.discountValue <= 10_000_000)) return "סכום ההנחה חייב להיות בין ₪1 ל-₪100,000";
   if (!p.appliesToBooking && p.cardIds.length === 0) return "יש לבחור על מה המבצע חל";
+  if (!USAGE_LIMITS.includes(p.usageLimit)) return "הגבלת מימוש לא תקינה";
+  if ([p.startDate, p.endDate].some((d) => d !== null && !isDate(d))) return "תאריך לא תקין";
+  if (p.startDate && p.endDate && p.startDate > p.endDate) return "תאריך הסיום קודם לתאריך ההתחלה";
   return null;
 }
 
@@ -56,26 +67,31 @@ export interface AppliedDiscount {
   discountAgorot: number;
   promotionId: string | null;
   discountLabel: string | null;
-  /** ההנחה מנצלת את ההטבה החד-פעמית של הלקוח */
+  /** ההנחה מנצלת את הטבת ההיכרות של הלקוח */
   discountOnce: boolean;
+  /** ההנחה מנצלת את המימוש החד-פעמי של המבצע הזה */
+  discountPromoOnce: boolean;
 }
 
-export const NO_DISCOUNT: AppliedDiscount = { discountAgorot: 0, promotionId: null, discountLabel: null, discountOnce: false };
+export const NO_DISCOUNT: AppliedDiscount = { discountAgorot: 0, promotionId: null, discountLabel: null, discountOnce: false, discountPromoOnce: false };
 
 export type PromotionTarget = { booking: true } | { cardId: string };
 
 /**
- * ההנחה הטובה ביותר לרכישה. onceAvailable = ללקוח עוד נשארה ההטבה החד-פעמית. בשוויון עדיף מבצע שאינו חד-פעמי,
- * כדי לא לנצל את ההטבה החד-פעמית לחינם.
+ * ההנחה הטובה ביותר לרכישה. available = ללקוח עוד נשאר מימוש למבצע מוגבל (INTRO או ONCE). תאריכי התוקף מסוננים
+ * בשליפה (listPromotions). בשוויון עדיף מה שעולה ללקוח פחות: ללא הגבלה, אחר כך חד-פעמי למבצע, ולבסוף היכרות.
  */
-export function bestDiscount(promotions: Promotion[], target: PromotionTarget, baseAgorot: number, onceAvailable: boolean): AppliedDiscount {
+export function bestDiscount(promotions: Promotion[], target: PromotionTarget, baseAgorot: number, available: (p: Promotion) => boolean): AppliedDiscount {
+  const cost: Record<UsageLimit, number> = { UNLIMITED: 0, ONCE: 1, INTRO: 2 };
   let best = NO_DISCOUNT;
+  let bestCost = 0;
   for (const p of promotions) {
-    if (!p.active || (p.oncePerCustomer && !onceAvailable)) continue;
+    if (!p.active || (p.usageLimit !== "UNLIMITED" && !available(p))) continue;
     if ("booking" in target ? !p.appliesToBooking : !p.cardIds.includes(target.cardId)) continue;
     const discountAgorot = discountFor(p, baseAgorot);
-    const better = discountAgorot > best.discountAgorot || (discountAgorot === best.discountAgorot && best.discountOnce && !p.oncePerCustomer);
-    if (discountAgorot > 0 && better) best = { discountAgorot, promotionId: p.id, discountLabel: p.discountLabel, discountOnce: p.oncePerCustomer };
+    if (discountAgorot <= 0 || discountAgorot < best.discountAgorot || (discountAgorot === best.discountAgorot && cost[p.usageLimit] >= bestCost)) continue;
+    best = { discountAgorot, promotionId: p.id, discountLabel: p.discountLabel, discountOnce: p.usageLimit === "INTRO", discountPromoOnce: p.usageLimit === "ONCE" };
+    bestCost = cost[p.usageLimit];
   }
   return best;
 }

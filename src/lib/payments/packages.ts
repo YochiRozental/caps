@@ -14,7 +14,7 @@ import { CUSTOM_PRICING_MODE, customHoursError, customPriceError, refundHourlyAg
 import type { PaidTransaction, PaymentProvider, VerifiedPaymentStatus } from "@/lib/payments/provider";
 import { recordPaymentAnomaly } from "@/lib/payments/anomalies";
 import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
-import { releaseStaleAppointmentReservation } from "@/lib/payments/trial-reservation";
+import { freeForPurchase, loadBenefits, markPromotionUsed, releasePaymentReservations, releaseStaleAppointmentReservation, reservePromotion } from "@/lib/payments/trial-reservation";
 import { timeStep } from "@/lib/payments/timing";
 import {
   PaymentFlowError,
@@ -64,40 +64,39 @@ type CreateStateProvider = PaymentProvider & {
   findExistingPaymentRequest?(idempotencyKey: string): Promise<{ providerPaymentId: string; checkoutUrl?: string } | null>;
 };
 
-type TrialUser = { trialDiscountUsedAt: Date | null; trialDiscountReservedAppointmentId: string | null; trialDiscountReservedPaymentId: string | null };
-/** הטבה אחת ללקוח: לא נוצלה, ואינה שמורה להזמנה או לרכישה אחרת */
-const trialFree = (u: TrialUser, paymentId?: string) =>
-  !u.trialDiscountUsedAt && !u.trialDiscountReservedAppointmentId && (!u.trialDiscountReservedPaymentId || u.trialDiscountReservedPaymentId === paymentId);
-
 /** תצוגה בלבד: הנחת המבצע שהלקוח יקבל כרגע על כרטיסייה מהקטלוג (ההכרעה הנעולה היא ב-startPackagePurchase) */
 export async function previewCardDiscount(userId: string, card: { id: string; priceAgorot: number }): Promise<AppliedDiscount> {
   await releaseStaleAppointmentReservation(userId);
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { trialDiscountUsedAt: true, trialDiscountReservedAppointmentId: true, trialDiscountReservedPaymentId: true } });
-  if (!u) return NO_DISCOUNT;
-  let onceAvailable = !u.trialDiscountUsedAt && !u.trialDiscountReservedAppointmentId;
-  if (onceAvailable && u.trialDiscountReservedPaymentId) {
-    // הטבה ששמורה לרכישה שננטשה תשוחרר בפתיחת רכישה חדשה (אחרי אימות שלא שולמה), ולכן מוצגת כזמינה
-    const held = await prisma.payment.findUnique({ where: { id: u.trialDiscountReservedPaymentId }, select: { status: true } });
-    if (held?.status === "SUCCEEDED") onceAvailable = false;
+  const benefits = await loadBenefits(userId);
+  if (!benefits) return NO_DISCOUNT;
+  // הטבה ששמורה לרכישה שננטשה תשוחרר בפתיחת רכישה חדשה (אחרי אימות שלא שולמה), ולכן מוצגת כזמינה
+  const paid = new Set<string>();
+  for (const s of [benefits.intro, ...benefits.promotions.values()]) {
+    if (!s.reservedPaymentId) continue;
+    const held = await prisma.payment.findUnique({ where: { id: s.reservedPaymentId }, select: { status: true } });
+    if (held?.status === "SUCCEEDED") paid.add(s.reservedPaymentId);
   }
-  return bestDiscount(await listPromotions({ activeOnly: true }), { cardId: card.id }, card.priceAgorot, onceAvailable);
+  return bestDiscount(await listPromotions({ activeOnly: true }), { cardId: card.id }, card.priceAgorot, (p) => {
+    const s = p.usageLimit === "INTRO" ? benefits.intro : benefits.promotions.get(p.id);
+    return !s || (!s.usedAt && !s.reservedAppointmentId && !(s.reservedPaymentId && paid.has(s.reservedPaymentId)));
+  });
 }
 
-async function releaseTrialCardReservation(paymentId: string) {
-  await prisma.user.updateMany({ where: { trialDiscountReservedPaymentId: paymentId }, data: { trialDiscountReservedPaymentId: null } });
-}
 
 /**
  * שחרור הטבה ששמורה לרכישה שכבר אינה פתוחה (נכשלה/בוטלה/הוחלפה), כדי שתעבור לרכישה החדשה. רכישה פתוחה (PENDING)
  * לעולם אינה מבוטלת כאן: היא ממשיכה (startPackagePurchase מחזיר אותה), וכך ההטבה נשארת על הרכישה הפתוחה היחידה.
  */
 async function releaseStaleTrialReservation(userId: string, currentKey: string) {
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { trialDiscountReservedPaymentId: true } });
-  if (!u?.trialDiscountReservedPaymentId) return;
-  const held = await prisma.payment.findUnique({ where: { id: u.trialDiscountReservedPaymentId } });
-  if (!held || held.idempotencyKey === currentKey) return;
-  if (held.status === "SUCCEEDED" || held.status === "PENDING") return;
-  await releaseTrialCardReservation(held.id);
+  const benefits = await loadBenefits(userId);
+  if (!benefits) return;
+  for (const { reservedPaymentId } of [benefits.intro, ...benefits.promotions.values()]) {
+    if (!reservedPaymentId) continue;
+    const held = await prisma.payment.findUnique({ where: { id: reservedPaymentId } });
+    if (!held || held.idempotencyKey === currentKey) continue;
+    if (held.status === "SUCCEEDED" || held.status === "PENDING") continue;
+    await releasePaymentReservations(held.id);
+  }
 }
 
 /** רכישת מחירון שכבר נפתחה (אותו מפתח, או ממתינה לאותה כרטיסייה): השעות והמחיר שלה */
@@ -186,8 +185,10 @@ export async function startPackagePurchase(params: {
         // ההכרעה על הנחת ההתנסות נעשית תחת אותה נעילה: שתי רכישות מקבילות לא יקבלו שתיהן את ההטבה
         let discount = NO_DISCOUNT;
         if (offerCard) {
-          const u = await tx.user.findUniqueOrThrow({ where: { id: userId } });
-          discount = bestDiscount(await listPromotions({ activeOnly: true, db: tx }), { cardId: offerCard.id }, option.priceAgorot, trialFree(u));
+          const benefits = (await loadBenefits(userId, tx))!;
+          discount = bestDiscount(await listPromotions({ activeOnly: true, db: tx }), { cardId: offerCard.id }, option.priceAgorot, (p) =>
+            freeForPurchase(p.usageLimit === "INTRO" ? benefits.intro : benefits.promotions.get(p.id))
+          );
         }
         const { discountAgorot } = discount;
         // נזרק לפני יצירת התשלום: לא נשארת רכישה פתוחה בסכום שהלקוח לא אישר
@@ -212,6 +213,7 @@ export async function startPackagePurchase(params: {
           },
         });
         if (discount.discountOnce) await tx.user.update({ where: { id: userId }, data: { trialDiscountReservedPaymentId: created.id } });
+        if (discount.discountPromoOnce) await reservePromotion(tx, userId, discount.promotionId!, { reservedPaymentId: created.id });
         if (admin) await writeAudit(tx, { action: "PACKAGE_CARD_OPENED_BY_ADMIN", adminId: admin.adminId, userId, entityType: "Payment", entityId: created.id, paymentId: created.id, outcome: "ok", after: { hours: option.hours, workshop, amountAgorot: created.amountAgorot, listPriceAgorot: option.priceAgorot, ...(custom ? { custom: true } : {}) } });
         return created;
       })
@@ -442,7 +444,7 @@ export async function finalizePackagePayment(params: {
         });
         await audit(payment.id, "status", "ok", decision.status.toLowerCase());
         // רכישה שנכשלה/בוטלה אינה "מבזבזת" את הטבת ההתנסות
-        if (payment.discountAgorot > 0) await releaseTrialCardReservation(payment.id);
+        if (payment.discountAgorot > 0) await releasePaymentReservations(payment.id);
         return result(decision.status === "FAILED" ? "PAYMENT_FAILED" : "PAYMENT_CANCELLED");
       case "RETURN":
         if (decision.outcome === "AMOUNT_MISMATCH") await audit(payment.id, "status", "error", "amount_mismatch");
@@ -471,10 +473,9 @@ export async function finalizePackagePayment(params: {
       const current = await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, select: { status: true, failureCode: true } });
       if (current.status === "CANCELLED" && !isSupersededFailure(current.failureCode)) return null;
       const honored = current.status === "CANCELLED";
+      const benefits = payment.discountAgorot > 0 ? await loadBenefits(payment.userId, tx) : null;
       const trialAlreadyUsed =
-        payment.discountAgorot > 0 &&
-        payment.discountOnce &&
-        !!(await tx.user.findUniqueOrThrow({ where: { id: payment.userId }, select: { trialDiscountUsedAt: true } })).trialDiscountUsedAt;
+        (payment.discountOnce && !!benefits?.intro.usedAt) || (payment.discountPromoOnce && !!benefits?.promotions.get(payment.promotionId!)?.usedAt);
 
       await tx.payment.updateMany({
         where: { id: payment.id, status: { not: "SUCCEEDED" } },
@@ -499,6 +500,7 @@ export async function finalizePackagePayment(params: {
         await tx.user.updateMany({ where: { id: payment.userId, trialDiscountUsedAt: null }, data: { trialDiscountUsedAt: now } });
         await tx.user.updateMany({ where: { id: payment.userId, trialDiscountReservedPaymentId: payment.id }, data: { trialDiscountReservedPaymentId: null } });
       }
+      if (payment.discountAgorot > 0 && payment.discountPromoOnce) await markPromotionUsed(tx, payment.userId, payment.promotionId!, now);
       return { id: created.id, created: true, honored, trialAlreadyUsed };
     });
     if (!pkg) {
@@ -561,7 +563,7 @@ async function afterSecondaryActivation(
       });
       if (count === 1) {
         await audit(o.id, "cancel", "ok", "superseded_after_paid");
-        if (o.discountAgorot > 0) await releaseTrialCardReservation(o.id);
+        if (o.discountAgorot > 0) await releasePaymentReservations(o.id);
       }
     } catch {
       // לא מכריעים כשהאימות לא זמין: הרכישה נשארת פתוחה, והלקוח יראה אותה כרגיל
@@ -631,7 +633,7 @@ export async function restartPackagePurchase(params: {
     return { restarted: false, outcome: r.outcome };
   }
   await audit(paymentId, "cancel", "ok", "superseded_by_customer");
-  if (payment.discountAgorot > 0) await releaseTrialCardReservation(paymentId);
+  if (payment.discountAgorot > 0) await releasePaymentReservations(paymentId);
   return { restarted: true, outcome: "PAYMENT_CANCELLED" };
 }
 

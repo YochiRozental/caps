@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { financeErrorResponse, mutationGuard, readJson, requireAdminUser } from "@/lib/finance/http";
 import { listCatalog } from "@/lib/payments/catalog-db";
-import type { PromotionInput } from "@/lib/payments/promotions";
+import { USAGE_LIMITS, type PromotionInput, type UsageLimit } from "@/lib/payments/promotions";
 import { listPromotions, savePromotion } from "@/lib/payments/promotions-db";
 
 /** ניהול מבצעים, למנהל בלבד: כל המבצעים, והכרטיסיות הרגילות שאפשר להחיל עליהן מבצע */
@@ -20,11 +20,13 @@ function parsePromotion(value: unknown): PromotionInput | null {
   if (!value || typeof value !== "object") return null;
   const p = value as Record<string, unknown>;
   const strings = ["title", "badge", "description", "discountLabel"] as const;
-  const booleans = ["appliesToBooking", "oncePerCustomer", "active", "published"] as const;
+  const booleans = ["appliesToBooking", "active", "published"] as const;
   if (strings.some((k) => typeof p[k] !== "string") || booleans.some((k) => typeof p[k] !== "boolean")) return null;
   if (p.discountType !== "PERCENT" && p.discountType !== "AMOUNT") return null;
   if (typeof p.discountValue !== "number") return null;
   if (!Array.isArray(p.cardIds) || p.cardIds.length > 100 || p.cardIds.some((c) => typeof c !== "string")) return null;
+  if (!USAGE_LIMITS.includes(p.usageLimit as UsageLimit)) return null;
+  if ([p.startDate, p.endDate].some((d) => d !== null && typeof d !== "string")) return null;
   if (p.id !== undefined && typeof p.id !== "string") return null;
   return {
     id: p.id as string | undefined,
@@ -36,7 +38,9 @@ function parsePromotion(value: unknown): PromotionInput | null {
     discountValue: p.discountValue,
     appliesToBooking: p.appliesToBooking as boolean,
     cardIds: p.cardIds as string[],
-    oncePerCustomer: p.oncePerCustomer as boolean,
+    usageLimit: p.usageLimit as UsageLimit,
+    startDate: p.startDate as string | null,
+    endDate: p.endDate as string | null,
     active: p.active as boolean,
     published: p.published as boolean,
   };
