@@ -49,9 +49,28 @@ export default async function PricingPage() {
         </Link>
       </BrandHeader>
 
+      {/* מבצע השקה */}
+      <section className="mb-10">
+        <SectionTitle index="1" hint={hasTrialCard ? "הטבה אחת ללקוח: הזמנה ראשונה או כרטיסיית 5 שעות ראשונה" : "הטבה אחת ללקוח: הזמנה ראשונה"}>
+          שעת היכרות
+        </SectionTitle>
+        <div className="card p-6 sm:p-7 max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
+          <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />
+          <span className="badge bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200">
+            <Icon name="sparkle" className="w-3.5 h-3.5" />
+            {TRIAL_DISCOUNT_PERCENT}% הנחה להתנסות הראשונה
+          </span>
+          <div className="mt-4 flex items-baseline gap-3">
+            <span className="text-stone-400 line-through text-lg tabular-nums">{formatAgorot(singleHourAgorot)} ₪</span>
+            <span className="font-display text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(trialAgorot)} ₪</span>
+          </div>
+          <p className="text-sm text-stone-500 mt-2">{hasTrialCard ? "להזמנה הראשונה, או לרכישה הראשונה של כרטיסייה רגילה של 5 שעות — אחת מהן בלבד" : "להזמנה הראשונה"}</p>
+        </div>
+      </section>
+
       {/* משמרות קבועות */}
       <section className="mb-10">
-        <SectionTitle index="1" hint="יום קבוע בחדר קבוע, פעם בשבוע — 12 מפגשים בעסקה אחת באתר, תשלום אחד, ובסכומים מעל 500 ₪ אפשר לפרוס לתשלומים">
+        <SectionTitle index="2" hint="יום קבוע בחדר קבוע, פעם בשבוע — 12 מפגשים בעסקה אחת באתר, תשלום אחד, ובסכומים מעל 500 ₪ אפשר לפרוס לתשלומים">
           משמרות קבועות
         </SectionTitle>
         <div className="card overflow-hidden">
@@ -87,7 +106,7 @@ export default async function PricingPage() {
 
       {/* כרטיסיות לקפסולות */}
       <section className="mb-10">
-        <SectionTitle index="2" hint="יתרת שעות לניצול גמיש, ללא התחייבות למשמרת קבועה">
+        <SectionTitle index="3" hint="יתרת שעות לניצול גמיש, ללא התחייבות למשמרת קבועה">
           כרטיסיות לקפסולות
         </SectionTitle>
         <div className="grid sm:grid-cols-3 gap-4">
@@ -115,48 +134,29 @@ export default async function PricingPage() {
       </section>
 
       {/* הזמנה בודדת */}
-      <section className="mb-10">
-        <SectionTitle index="3" hint="תשלום לפי שעה: 1 עד 4 שעות רצופות, ללא רכישת כרטיסייה או משמרת">
+      <section>
+        <SectionTitle index="4" hint="תשלום לפי שעה: 1 עד 4 שעות רצופות, ללא רכישת כרטיסייה או משמרת">
           הזמנה בודדת
         </SectionTitle>
-        <div className="grid sm:grid-cols-2 gap-4 max-w-2xl">
-          <div className="card p-6 flex items-center justify-between gap-4">
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center">
             <p className="font-display text-lg font-bold text-stone-900">שעה אחת בקפסולה</p>
-            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{singleHourAgorot / 100} ₪</p>
+            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{singleHourAgorot / 100} ₪</p>
           </div>
-          <div className="card p-6 flex items-center justify-between gap-4" data-testid="combo-hour">
+          <div className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center" data-testid="combo-hour">
             <p className="font-display text-lg font-bold text-stone-900">שעה אחת בקפסולה 1+2</p>
-            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{comboSingleHourAgorot / 100} ₪</p>
+            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{comboSingleHourAgorot / 100} ₪</p>
           </div>
-          <div className="card p-6 flex items-center justify-between gap-4" data-testid="workshop-hour">
+          <div className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center" data-testid="workshop-hour">
             <p className="font-display text-lg font-bold text-stone-900">שעה אחת בחדר סדנאות</p>
-            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{workshopSingleHourAgorot / 100} ₪</p>
+            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{workshopSingleHourAgorot / 100} ₪</p>
           </div>
           {ownPriceRooms.map((key) => (
-            <div key={key} className="card p-6 flex items-center justify-between gap-4" data-testid="room-hour">
+            <div key={key} className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center" data-testid="room-hour">
               <p className="font-display text-lg font-bold text-stone-900">שעה אחת ב{ROOM_LABELS[key]}</p>
-              <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{hourlyAgorotFor(pricing, key) / 100} ₪</p>
+              <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{hourlyAgorotFor(pricing, key) / 100} ₪</p>
             </div>
           ))}
-        </div>
-      </section>
-
-      {/* מבצע השקה */}
-      <section>
-        <SectionTitle index="4" hint={hasTrialCard ? "הטבה אחת ללקוח: הזמנה ראשונה או כרטיסיית 5 שעות ראשונה" : "הטבה אחת ללקוח: הזמנה ראשונה"}>
-          שעת היכרות
-        </SectionTitle>
-        <div className="card p-6 sm:p-7 max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
-          <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />
-          <span className="badge bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200">
-            <Icon name="sparkle" className="w-3.5 h-3.5" />
-            {TRIAL_DISCOUNT_PERCENT}% הנחה להתנסות הראשונה
-          </span>
-          <div className="mt-4 flex items-baseline gap-3">
-            <span className="text-stone-400 line-through text-lg tabular-nums">{formatAgorot(singleHourAgorot)} ₪</span>
-            <span className="font-display text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(trialAgorot)} ₪</span>
-          </div>
-          <p className="text-sm text-stone-500 mt-2">{hasTrialCard ? "להזמנה הראשונה, או לרכישה הראשונה של כרטיסייה רגילה של 5 שעות — אחת מהן בלבד" : "להזמנה הראשונה"}</p>
         </div>
       </section>
     </div>
