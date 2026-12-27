@@ -9,7 +9,6 @@ import { api } from "@/lib/payments/client";
 import { refundReasonLabel } from "@/lib/finance/refund-reasons";
 import { AUDIT_ACTION, LEDGER_TYPE, Money, PAYMENT_STATUS, PURPOSE_LABEL, fmtDateTime } from "@/components/finance/bits";
 import { DebtsTab, PackageRequestsTab, RefundsTab, UnknownTab } from "@/components/finance/finance-actions";
-import { PricingTab } from "@/components/finance/pricing-tab";
 import { ManualRefundsPanel } from "@/components/finance/policy-actions";
 import { monthLabel, SHIFT_STATUS_TEXT, suspensionText, windowLabel, WEEKDAY_NAMES } from "@/lib/shifts/labels";
 
@@ -40,7 +39,7 @@ export interface Overview {
   unusualAdminActions: { action: string; count: number }[];
 }
 
-type Tab = "overview" | "pricing" | "debts" | "refunds" | "manualRefunds" | "packages" | "unknown" | "shifts" | "audit";
+type Tab = "overview" | "debts" | "refunds" | "manualRefunds" | "packages" | "unknown" | "shifts" | "audit";
 
 export function FinanceAdmin() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -51,7 +50,6 @@ export function FinanceAdmin() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "תמונת מצב" },
-    { id: "pricing", label: "ניהול תמחור" },
     { id: "debts", label: "חובות" },
     { id: "refunds", label: "החזרים" },
     { id: "manualRefunds", label: "החזרים ידניים (Grow)" },
@@ -82,7 +80,6 @@ export function FinanceAdmin() {
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <div {...tabPanelProps("fin", tab)}>
       {tab === "overview" && <OverviewTab version={version} />}
-      {tab === "pricing" && <PricingTab onChanged={refresh} tell={tell} />}
       {tab === "debts" && <DebtsTab version={version} onChanged={refresh} tell={tell} />}
       {tab === "refunds" && <RefundsTab version={version} onChanged={refresh} tell={tell} />}
       {tab === "manualRefunds" && <ManualRefundsPanel version={version} onChanged={refresh} tell={tell} />}
