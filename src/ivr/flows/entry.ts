@@ -9,6 +9,7 @@ import { login } from "@/ivr/flows/auth";
 import { mainMenu } from "@/ivr/flows/main";
 import { publicExtension } from "@/ivr/flows/public";
 import { completeSignup } from "@/ivr/flows/password";
+import { NO_ANSWER_EXTENSION, noAnswer } from "@/ivr/flows/service";
 
 /** שלוחה בימות שאליה מועבר מספר שאינו ברשימת הבודקים */
 const UNLISTED_FOLDER = "/1";
@@ -35,6 +36,12 @@ export function lineHandler(config: LineConfig, recordings?: Recordings, now: ()
       prisma.user.findMany({ where: { phone: { endsWith: last9 } }, select: { id: true, name: true, status: true }, take: 2 }),
     );
     console.log(`[ivr] caller identity=${identity.kind} callId=${call.callId}`);
+
+    // חזרה מניתוב שלא נענה: בלי ברכה ובלי סיסמה, ישר להשארת הודעה
+    if (call.extension?.replace(/^\//, "") === NO_ANSWER_EXTENSION) {
+      const userId = "user" in identity ? identity.user.id : undefined;
+      return noAnswer({ ...line, userId } as Line);
+    }
 
     const account =
       identity.kind === "APPROVED" || identity.kind === "PENDING" || identity.kind === "BLOCKED"

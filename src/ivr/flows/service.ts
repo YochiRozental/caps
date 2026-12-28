@@ -2,12 +2,19 @@ import { spokenNotice } from "@/ivr/flows/legal";
 import { LEGAL_NOTICES } from "@/content/legal/notices";
 import { createInquiry, inquiryLimitReached, newReference, type InquiryKind } from "@/lib/line-inquiries";
 import { normalizeCallerPhone } from "@/ivr/identify";
-import { menuLoop } from "@/ivr/engine";
+import { Nav, menuLoop } from "@/ivr/engine";
 import * as say from "@/ivr/say";
 import type { Line, Session } from "@/ivr/session";
 
 /** תיקיית ההקלטות בימות המשיח */
 export const RECORDINGS_PATH = "/99/inquiries";
+
+/**
+ * מסלול "שיחה עם נציג" בימות (ההגדרות ב-DEPLOY.md): /3 מחייגת לנציג הראשון, /3/1 לשני, ובלי מענה ימות מעבירה
+ * ל-/3/2 — שלוחת API של הקו הזה, שפותחת מיד את השארת ההודעה
+ */
+export const AGENT_FOLDER = "/3";
+export const NO_ANSWER_EXTENSION = "3/2";
 
 const CONTACT = "טלפון ווואטסאפ 0534841223, דואר אלקטרוני info כרוכית caps נקודה co נקודה il";
 const userIdOf = (line: Line) => (line as Partial<Session>).userId;
@@ -102,6 +109,21 @@ async function cancelTransaction(line: Line) {
   );
 }
 
+/** שני הנציגים לא ענו: השארת הודעה, וכוכבית חוזרת לתחילת אותו שלב (אין לאן לחזור) */
+export async function noAnswer(line: Line): Promise<never> {
+  const { d } = line;
+  d.say("לא הצלחנו לענות כרגע");
+  for (;;) {
+    try {
+      await message(line);
+      break;
+    } catch (err) {
+      if (!(err instanceof Nav)) throw err;
+    }
+  }
+  return d.end("להתראות");
+}
+
 /** שלוחה 9 */
 export async function service(line: Line): Promise<void> {
   const { d } = line;
@@ -109,8 +131,7 @@ export async function service(line: Line): Promise<void> {
     () => d.menu("לשיחה עם נציג 1, להשארת הודעה 2, לביטול עסקה 3, לדרכי התקשרות 4", ["1", "2", "3", "4"]),
     async (key) => {
       if (key === "1") {
-        // מספר הנציג ושעות המענה טרם הוחלטו (§11.3)
-        d.say("כרגע אין מענה, להשארת הודעה 2");
+        d.transfer(AGENT_FOLDER);
       } else if (key === "2") await message(line);
       else if (key === "3") await cancelTransaction(line);
       else d.say(CONTACT);

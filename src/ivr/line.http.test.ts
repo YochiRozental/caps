@@ -137,9 +137,9 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await other.close();
   });
 
-  async function dial(phone = PHONE) {
+  async function dial(phone = PHONE, extension = "") {
     const callId = `line-${Date.now()}-${counter++}`;
-    const params: [string, string][] = [["ApiPhone", phone], ["ApiDID", "035551234"], ["ApiExtension", ""], ["ApiCallId", callId]];
+    const params: [string, string][] = [["ApiPhone", phone], ["ApiDID", "035551234"], ["ApiExtension", extension], ["ApiCallId", callId]];
     let base = app.base;
     const request = async () => (await h.send(base, `/line-${SECRET}`, "POST", params)).text;
     let last = await request();
@@ -197,6 +197,32 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.match(call.reply, /הקו סגור/, call.reply);
     assert.ok(call.reply.endsWith("&go_to_folder=hangup"), call.reply);
     assert.ok(!call.reply.includes("שלום שרה"), call.reply);
+  });
+
+  test("שיחה עם נציג מעבירה לשלוחה /3", async () => {
+    const call = await dial(STRANGER);
+    await call.press("9");
+    await call.press("1");
+    assert.equal(call.reply, "go_to_folder=/3");
+  });
+
+  test("חזרה מניתוב שלא נענה: בלי ברכה וסיסמה, השארת הודעה שנשמרת כפנייה", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const call = await dial(PHONE, "3/2");
+    assert.match(call.reply, /^read=t-לא הצלחנו לענות כרגע/, call.reply);
+    assert.ok(!call.reply.includes("סיסמה"), call.reply);
+    await call.press("*");
+    assert.match(call.reply, /לאישור 1, למספר אחר 2/, call.reply);
+    await call.press("1");
+    await call.press(REC);
+    await call.press("1");
+    assert.match(call.reply, /ההודעה נשלחה/);
+    assert.ok(call.reply.endsWith("&go_to_folder=hangup"), call.reply);
+    const inquiry = await prisma.lineInquiry.findFirstOrThrow();
+    assert.equal(inquiry.kind, "MESSAGE");
+    assert.equal(inquiry.userId, userId);
+    assert.match(inquiry.recordingPath ?? "", /^\/99\/inquiries\//);
+    await prisma.lineInquiry.deleteMany({});
   });
 
   test("בודק לא רשום שומע את תפריט הפתיחה", async () => {

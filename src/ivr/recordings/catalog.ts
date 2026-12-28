@@ -305,7 +305,6 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
     title: "שירות לקוחות",
     entries: [
       [1, "menu", "לשיחה עם נציג 1, להשארת הודעה 2, לביטול עסקה 3, לדרכי התקשרות 4"],
-      [2, "noRepresentative", "כרגע אין מענה, להשארת הודעה 2"],
       [3, "contact", "טלפון ווואטסאפ 0534841223, דואר אלקטרוני info כרוכית caps נקודה co נקודה il"],
       [4, "inquiryLimit", "הגעתם למגבלת הפניות, נסו מאוחר יותר"],
       [5, "sendRecording", "לשליחה 1, להקלטה מחדש 2, לביטול 3"],
@@ -318,6 +317,7 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [12, "callbackNumber", "הקישו מספר לחזרה וסולמית"],
       [13, "confirmCallback", "לאישור 1, למספר אחר 2"],
       [14, "cancelReceived", "בקשת הביטול נמסרה"],
+      [15, "noAnswer", "לא הצלחנו לענות כרגע"],
     ],
   },
 ];

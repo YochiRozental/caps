@@ -122,6 +122,12 @@ export class Dialog {
     throw new Error("unreachable");
   }
 
+  /** מעביר לשלוחה בימות. תמיד זורק */
+  transfer(folder: string): never {
+    this.call.go_to_folder(folder);
+    throw new Error("unreachable");
+  }
+
   private async read(messages: Msg[], maxDigits: number, secWait = SEC_WAIT): Promise<string> {
     for (;;) {
       const raw = await this.readOnce(messages, maxDigits, secWait);
