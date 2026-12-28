@@ -1,11 +1,11 @@
 import { after, before, beforeEach, describe, mock, test } from "node:test";
+import { dayLimit } from "@/lib/shabbat/rules";
 import assert from "node:assert/strict";
 import type { PrismaClient, RoomKey } from "@/generated/prisma/client";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import { computeAdminPrice } from "@/lib/payments/admin-pricing";
 import { isRetroactive } from "@/lib/retroactive";
-import { jerusalemTodayIso } from "@/lib/jerusalem-time";
-import { isClosedDate } from "@/lib/opening-hours";
+import { shabbatViolation } from "@/lib/shabbat/rules";
 
 /**
  * הזמנה רטרואקטיבית ע"י מנהל, מקצה לקצה מול PostgreSQL מקומי ייעודי (RETRO_TEST_DATABASE_URL, מסד *_test בלבד), דרך
@@ -19,7 +19,7 @@ const DAY = 24 * HOUR;
 /** יום שני שעבר (לפני שבוע לפחות): עבר בוודאות, ואינו יום סגור */
 const pastMonday = (() => {
   const d = new Date(Date.now() - 7 * DAY);
-  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() !== 1 || dayLimit(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 })();
 const slot = (hour: number, minutes = 60) => {
@@ -184,7 +184,7 @@ describe("הזמנה רטרואקטיבית: מול PostgreSQL מקומי", { sk
 
   // שבת לפי שעון ירושלים (לא UTC): גם התחלה וגם סוף הטווח צריכים ליפול ביום פתוח
   const recentStart = new Date(Date.now() - 20 * 60_000);
-  const onShabbat = [recentStart, new Date(recentStart.getTime() + HOUR)].some((d) => isClosedDate(jerusalemTodayIso(d)));
+  const onShabbat = shabbatViolation(recentStart, new Date(recentStart.getTime() + HOUR)) !== null;
   test("שעה שכבר עברה היום", { skip: onShabbat && "שבת: אין הזמנות" }, async () => {
     const startTime = recentStart;
     const range = { startTime, endTime: new Date(startTime.getTime() + HOUR) };

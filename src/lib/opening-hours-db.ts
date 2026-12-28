@@ -2,16 +2,13 @@ import { prisma } from "@/lib/prisma";
 import { BookingError } from "@/lib/booking-error";
 import { msg } from "@/lib/booking-messages";
 import {
-  closedDayViolation,
   defaultDayWindow,
   hoursRejection,
   trackForGender,
   fitsOpening,
   isActivityType,
-  isClosedDate,
-  isClosedWeekday,
   jerusalemParts,
-  resolveDay,
+  parseDateKey,
   validateWindows,
   type ActivityType,
   type BookingTrack,
@@ -19,6 +16,7 @@ import {
   type HoursWindow,
   type ResolvedDay,
 } from "@/lib/opening-hours";
+import { resolveBookingDay, shabbatViolation } from "@/lib/shabbat/rules";
 
 /** מקור הנתונים היחיד לשעות הפעילות (לוח אחד לכל החדרים): הדף הציבורי, הניהול וההזמנות (אתר, IVR, API) קוראים מכאן */
 
@@ -45,7 +43,7 @@ export async function loadWindows(): Promise<HoursWindow[]> {
 }
 
 export async function loadDay(dateStr: string): Promise<ResolvedDay> {
-  return resolveDay(await loadWindows(), dateStr);
+  return resolveBookingDay(await loadWindows(), dateStr);
 }
 
 /** מסלול ההזמנה של משתמש לפי המגדר שבפרופיל שלו (מהמסד, לא מהבקשה); בלי מגדר — FAMILIES. undefined = אין משתמש */
@@ -60,7 +58,7 @@ export async function trackForUser(
 }
 
 /**
- * אימות צד שרת לכל יצירת הזמנה (אתר, API, IVR, מנהל). קודם יום סגור (שבת) — לכולם, ללא גישה למסד;
+ * אימות צד שרת לכל יצירת הזמנה (אתר, API, IVR, מנהל). קודם שבת וחג (כולל ערב ומוצאי) — לכולם, ללא גישה למסד;
  * אחר כך יום סגור (לכולם), ושעות הפעילות והמסלול של המשתמש (לפי המגדר שלו) שמנהל פטור מהם.
  */
 export async function assertBookable(
@@ -69,7 +67,7 @@ export async function assertBookable(
   source: string,
   userId: string,
 ) {
-  const closed = closedDayViolation(startTime, endTime);
+  const closed = shabbatViolation(startTime, endTime);
   if (closed) throw new BookingError(closed);
   // מנהל פטור מהמסלול ומשעות הפעילות, אך לא מיום סגור — לכן הלוח נטען גם עבורו
   const track = source === "ADMIN" ? undefined : await trackForUser(userId);
@@ -96,8 +94,6 @@ export async function replaceWeekday(
   dayActivity: ActivityType,
   closed: boolean,
 ) {
-  if (isClosedWeekday(weekday))
-    throw new BookingError("יום שבת סגור ולא ניתן להגדיר בו שעות פעילות");
   const err = validateWindows(windows);
   if (err) throw new BookingError(err);
   if (!isActivityType(dayActivity))
@@ -134,10 +130,7 @@ export async function replaceDate(
     | { closed: true; note?: string | null }
     | { closed: false; windows: DayInterval[]; note?: string | null },
 ) {
-  if (isClosedDate(date))
-    throw new BookingError(
-      "יום שבת סגור (או תאריך לא תקין) — לא ניתן להגדיר בו חריג",
-    );
+  if (!parseDateKey(date)) throw new BookingError("תאריך לא תקין");
   const note = input.note?.trim() || null;
   if (note && note.length > 100) throw new BookingError("ההערה ארוכה מדי");
   if (!input.closed) {
@@ -191,7 +184,7 @@ async function countAppointmentsOutsideHours(): Promise<number> {
     const from = jerusalemParts(a.startTime);
     const to = jerusalemParts(a.endTime);
     if (!days.has(from.date))
-      days.set(from.date, resolveDay(windows, from.date));
+      days.set(from.date, resolveBookingDay(windows, from.date));
     const end = to.date === from.date ? to.minutes : 24 * 60;
     // משתמש ללא מגדר (הזמנה שקבע מנהל) נבדק מול כל המסלולים
     if (

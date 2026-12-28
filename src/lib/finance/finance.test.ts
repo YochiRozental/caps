@@ -1,4 +1,5 @@
 import { after, before, beforeEach, describe, test } from "node:test";
+import { dayLimit } from "@/lib/shabbat/rules";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@/generated/prisma/client";
 
@@ -147,12 +148,13 @@ describe(
     // ───────────── עזרים ─────────────
     let slotCounter = 0;
     /** חלון של שעה בעתיד הרחוק, ייחודי לכל קריאה (אין התנגשויות בין בדיקות) */
-    /** היום ה-k שאינו שבת (הקפסולה סגורה בשבת גם להזמנת מנהל) */
+    /** היום ה-k הרגיל: לא שבת, לא חג ולא ערב (מגבלות שבת וחג חלות גם על הזמנת מנהל) */
     function nthOpenDay(k: number) {
       const d = new Date(Date.UTC(2040, 0, 2));
-      while (k > 0 || d.getUTCDay() === 6) {
+      const regular = () => d.getUTCDay() !== 6 && !dayLimit(d.toISOString().slice(0, 10));
+      while (k > 0 || !regular()) {
         d.setUTCDate(d.getUTCDate() + 1);
-        if (d.getUTCDay() !== 6) k--;
+        if (regular()) k--;
       }
       return d;
     }
@@ -248,8 +250,8 @@ describe(
       > = {},
     ) => {
       const d = new Date(Date.now() + 5 * DAY);
-      while (d.getUTCDay() === 6 || d.getUTCDay() === 5)
-        d.setUTCDate(d.getUTCDate() + 1); // שבת סגורה; שישי עלול להיות מקוצר
+      while (d.getUTCDay() === 6 || dayLimit(d.toISOString().slice(0, 10)))
+        d.setUTCDate(d.getUTCDate() + 1); // שבת, חג וערב מוגבלים
       const date = d.toISOString().slice(0, 10);
       return {
         userId,
