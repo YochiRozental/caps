@@ -25,6 +25,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
 /** משתנה הסביבה של כל חבילה -> קובצי הבדיקה שקוראים אותו */
 const SUITES = {
+  ENTRYCODE_TEST_DATABASE_URL: { db: "clinics_entrycode_test", files: ["src/lib/entry-code.test.ts"] },
   TEST_DATABASE_URL: { db: "clinics_booking_test", files: ["src/lib/booking.concurrency.test.ts"] },
   PAYMENTS_TEST_DATABASE_URL: { db: "clinics_payments_test", files: ["src/lib/payments/booking-payment.test.ts"] },
   PACKAGES_TEST_DATABASE_URL: { db: "clinics_packages_test", files: ["src/lib/payments/packages.test.ts"] },

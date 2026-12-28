@@ -250,6 +250,21 @@ describe(
       }
     });
 
+    test("9/1: עם קוד כניסה מוגדר הוא מוקרא אחרי שההזמנה נקבעה, ולא לפני כן", async () => {
+      const { setEntryCode } = await import("@/lib/entry-code");
+      await setEntryCode(ids.male, "05#");
+      try {
+        await wipe();
+        const replies = await drive("POST", "booking", "9/1", PHONES.male, bookingAnswers(mondayLocal, "1200"));
+        assert.match(replies.at(-1)!, /ההזמנה נקבעה בהצלחה/);
+        assert.match(replies.at(-1)!, /הקוד לכניסה לקפסולה הינו/);
+        assert.match(replies.at(-1)!, /0, 5, סולמית/);
+        for (const earlier of replies.slice(0, -1)) assert.ok(!earlier.includes("הקוד לכניסה"));
+      } finally {
+        await setEntryCode(ids.male, "");
+      }
+    });
+
     test("9/1: מספר לא רשום מנותב ל-9/2, וממתין/חסום/חסוי מקבלים הודעה בשתי השיטות", async () => {
       await wipe();
       for (const method of METHODS) {

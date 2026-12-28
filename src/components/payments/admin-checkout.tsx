@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Icon, Loading, RoomTile, SectionTitle } from "@/components/ui";
 import {
   InfoRow,
@@ -22,6 +22,7 @@ import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import type { RoomKey } from "@/generated/prisma/client";
 import { CommonMethods, ManualReceiptFields, MethodOption, emptyReceipt, isManualPay, receiptReady, type PayMethod, type Receipt } from "@/components/admin/payment-options";
+import { AdminEntryCodeSend, type EntryCodeOrder } from "@/components/entry-code-panel";
 import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
 
 /** פרטי ההחזקה מנתיב המנהל: cardPaymentAvailable = האם תשלום באשראי על הזמנה מותר בסביבה (דגל שרת) */
@@ -158,6 +159,9 @@ export function AdminCheckout({
   const action = useSingleFlight();
   const checking = useRef(false);
   const confirmedRef = useRef(false);
+  const entryOrder = useMemo<EntryCodeOrder>(() => ({ kind: "BOOKING", appointmentId }), [appointmentId]);
+  // כשיש כפתור לשליחת קוד הכניסה, החלון נשאר פתוח עד "סיום"
+  const [codeButton, setCodeButton] = useState(false);
   const [method, setMethod] = useState<PayMethod | null>(null);
   const [receipt, setReceipt] = useState(emptyReceipt);
   const [pricing, setPricing] = useState<PricingState>(REGULAR_PRICING);
@@ -181,12 +185,8 @@ export function AdminCheckout({
     }
     const data = res.data as AdminHoldDetails;
     setDetails(data);
-    if (data.status === "CONFIRMED" && !confirmedRef.current) {
-      confirmedRef.current = true;
-      onConfirmed(data.customerName ?? customerName);
-    }
     return data;
-  }, [appointmentId, onConfirmed, customerName]);
+  }, [appointmentId]);
 
   const verifyPayment = useCallback(
     async (paymentId: string) => {
@@ -334,6 +334,13 @@ export function AdminCheckout({
     });
   }
 
+  /** פעם אחת: מודיע להורה שההזמנה אושרה (וההורה סוגר את החלון) */
+  function finish() {
+    if (confirmedRef.current) return;
+    confirmedRef.current = true;
+    onConfirmed(details?.customerName ?? customerName);
+  }
+
   if (details.status === "CONFIRMED") {
     return (
       <div className="space-y-4" data-testid="admin-confirmed">
@@ -380,6 +387,12 @@ export function AdminCheckout({
               </InfoRow>
             ))}
         </section>
+        <AdminEntryCodeSend order={entryOrder} onReady={(available) => (available ? setCodeButton(true) : finish())} />
+        {codeButton && (
+          <button type="button" className="btn btn-primary w-full" onClick={finish}>
+            סיום
+          </button>
+        )}
       </div>
     );
   }

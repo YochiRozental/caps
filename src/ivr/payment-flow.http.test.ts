@@ -302,6 +302,24 @@ describe(
 
     // ───────────── הצלחות ─────────────
 
+    test("קוד כניסה: מוקרא תו אחר תו אחרי אישור בלבד, ולא בקוד שגוי", async () => {
+      const { setEntryCode } = await import("@/lib/entry-code");
+      await setEntryCode(ids.u1, "007#*");
+      try {
+        await seedPackage(ids.u1, 300);
+        const s = new Session(PHONES.u1);
+        assert.ok(!(await s.toMenu()).includes("הקוד לכניסה"));
+        await s.answer("1");
+        const wrong = await s.answer("0000");
+        assert.ok(!wrong.includes("הקוד לכניסה"), "לא לפני השלמת ההזמנה");
+        const final = await s.answer(PIN);
+        assert.match(final, /הקוד לכניסה לקפסולה הינו/);
+        assert.match(final, /0, 0, 7, סולמית, כוכבית/);
+      } finally {
+        await setEntryCode(ids.u1, "");
+      }
+    });
+
     test("הזמנה מלאה מחבילה: החזקה, תפריט מחיר ויתרה, קוד ב-POST, ניכוי ואישור; ללא תשלום בכסף", async () => {
       await seedPackage(ids.u1, 300);
       const s = new Session(PHONES.u1);
@@ -316,6 +334,7 @@ describe(
       const final = await s.answer(PIN);
       assert.match(final, /ההזמנה אושרה/);
       assert.match(final, /נוצלו שעה מהיתרה/);
+      assert.ok(!final.includes("הקוד לכניסה"), "בלי קוד מוגדר אין הקראה");
 
       const appt = await prisma.appointment.findFirstOrThrow({
         where: { status: "CONFIRMED" },

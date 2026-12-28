@@ -1,8 +1,9 @@
 "use client";
 
 import { installmentsText } from "@/lib/payments/installments";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, SectionTitle } from "@/components/ui";
+import { EntryCodePanel, type EntryCodeOrder } from "@/components/entry-code-panel";
 import { api, shekel, useSingleFlight } from "@/lib/payments/client";
 import { RETURN_DEGRADED_POLL_MS, RETURN_POLL_MS, resolvePurchaseOutcome, returnPanelState, type ReturnPanelState } from "@/lib/payments/embedded-checkout";
 import { VERIFY_UNAVAILABLE_CODE } from "@/lib/payments/verify-errors";
@@ -47,6 +48,7 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
   const [unavailable, setUnavailable] = useState(false);
   const [round, setRound] = useState(0);
   const cb = useRef({ onActivated });
+  const entryOrder = useMemo<EntryCodeOrder>(() => ({ kind: "SHIFT", paymentId }), [paymentId]);
   useEffect(() => {
     cb.current = { onActivated };
   });
@@ -106,6 +108,7 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
         <>
           <h2 className="font-display text-2xl font-bold text-stone-900">הרכישה בוצעה בהצלחה!</h2>
           <p className="text-sm text-stone-700">המשמרת הופעלה והמפגשים שלכם שמורים. תודה שבחרתם בהקפסולה!</p>
+          <EntryCodePanel order={entryOrder} />
           <button type="button" className="btn btn-secondary btn-sm" onClick={onDismiss}>סגירה</button>
         </>
       )}

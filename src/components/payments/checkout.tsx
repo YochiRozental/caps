@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -31,6 +31,7 @@ import { paymentAttemptError, renderMessage } from "@/lib/booking-messages";
 import { isWorkshopRoom } from "@/lib/payments/pricing";
 import type { RoomKey } from "@/generated/prisma/client";
 import { LegalPolicyNotice } from "@/components/legal/legal-text";
+import { EntryCodePanel, type EntryCodeOrder } from "@/components/entry-code-panel";
 
 type Notice = { tone: "error" | "success" | "warn"; text: string };
 
@@ -103,6 +104,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const action = useSingleFlight();
   const checking = useRef(false);
+  const entryOrder = useMemo<EntryCodeOrder>(() => ({ kind: "BOOKING", appointmentId }), [appointmentId]);
 
   const load = useCallback(async () => {
     const res = await api<HoldDetails>(`/api/payments/holds/${appointmentId}`);
@@ -328,6 +330,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
             ))}
           <InfoRow label="תאריך">{dateText(details.startTime)}</InfoRow>
         </section>
+        <EntryCodePanel order={entryOrder} />
         <div className="flex flex-wrap gap-3">
           <Link href="/booking/my" className="btn btn-primary">
             לוחות הזמנים שלי

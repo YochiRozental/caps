@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Loading } from "@/components/ui";
 import { Dialog } from "@/components/shifts/bits";
 import { PaymentLink } from "@/components/shifts/payment-link";
 import { DayHours } from "@/components/hours-summary";
 import { AdminCheckout } from "@/components/payments/admin-checkout";
+import { AdminEntryCodeSend, type EntryCodeOrder } from "@/components/entry-code-panel";
 import { AdminPricingPanel, REGULAR_PRICING, resolvePricing, type PricingState } from "@/components/payments/admin-pricing-panel";
 import { CustomerPicker } from "@/components/admin/customer-picker";
 import type { CustomerRef } from "@/components/admin/shared";
@@ -202,6 +203,23 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
   );
 }
 
+/** אחרי הפעלת משמרת: אם אין כפתור להציג (אין מייל או קוד) החלון נסגר כרגיל */
+function ActivatedShift({ text, shiftId, onDone }: { text: string; shiftId?: string; onDone: (t: string) => void }) {
+  const order = useMemo<EntryCodeOrder>(() => ({ kind: "SHIFT", shiftId }), [shiftId]);
+  const [codeButton, setCodeButton] = useState(false);
+  return (
+    <div className="space-y-3 text-sm" data-testid="order-activated">
+      <Alert tone="success">{text}</Alert>
+      <AdminEntryCodeSend order={order} onReady={(available) => (available ? setCodeButton(true) : onDone(text))} />
+      {codeButton && (
+        <button type="button" className="btn btn-primary w-full" onClick={() => onDone(text)}>
+          סיום
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ───────────────────────────── כרטיסייה ומשמרת ─────────────────────────────
 
 interface Quote {
@@ -213,6 +231,7 @@ interface Quote {
 
 interface Created {
   status: "ACTIVE" | "AWAITING_PAYMENT";
+  shiftId?: string;
   paymentId?: string;
   checkoutUrl?: string;
   amountAgorot: number;
@@ -238,6 +257,8 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // משמרת שהופעלה: לפני סגירת החלון מוצע לשלוח ללקוח את קוד הכניסה
+  const [activated, setActivated] = useState<{ text: string; shiftId?: string } | null>(null);
   const clientKey = useRef(newKey());
   const { busy, run } = useSingleFlight();
 
@@ -312,7 +333,9 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
       }
       const data = res.data as Created;
       if (data.status === "ACTIVE") {
-        onDone(`${name}: ${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "המשמרת הופעלה"}${gift ? " (שעות במתנה)" : active === "DEFERRED" ? " (טרם שולם: נרשם חוב)" : ""}`);
+        const text = `${name}: ${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "המשמרת הופעלה"}${gift ? " (שעות במתנה)" : active === "DEFERRED" ? " (טרם שולם: נרשם חוב)" : ""}`;
+        if (kind === "SHIFT") setActivated({ text, shiftId: data.shiftId });
+        else onDone(text);
       } else {
         setCreated(data);
         onChanged?.();
@@ -325,10 +348,14 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
       const res = await api<{ outcome?: string }>(`/api/payments/${created!.paymentId}`);
       const outcome = res.ok ? (res.data as { outcome?: string }).outcome : undefined;
       if (outcome === "PACKAGE_ACTIVATED" || outcome === "SHIFT_ACTIVATED" || outcome === "ALREADY_ACTIVATED") {
-        onDone(`${name}: התשלום אומת ו${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "המשמרת הופעלה"}`);
+        const text = `${name}: התשלום אומת ו${kind === "PACKAGE" ? "הכרטיסייה הופעלה" : "המשמרת הופעלה"}`;
+        if (kind === "SHIFT") setActivated({ text, shiftId: created!.shiftId });
+        else onDone(text);
       } else setStatus(res.ok ? "התשלום טרם אושר על ידי הסליקה" : (res.data.error ?? "לא ניתן לבדוק כעת"));
     });
   }
+
+  if (activated) return <ActivatedShift text={activated.text} shiftId={activated.shiftId} onDone={onDone} />;
 
   if (created) {
     return (

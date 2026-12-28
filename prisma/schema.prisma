@@ -168,6 +168,8 @@ model Appointment {
   cancelledByCapsule Boolean @default(false)
   cancellationReason String?
   cancelledById   String?
+  /// מועד האישור בפועל. נקבע על ידי טריגר במסד בלבד (ראו migration entry_code). null = אושרה לפני הוספת השדה או טרם אושרה
+  confirmedAt     DateTime?
   payments  Payment[]
   paymentAuthorizations PaymentAuthorization[]
   shiftOccurrence ShiftOccurrence?
@@ -817,6 +819,8 @@ model Shift {
   requests       ShiftChangeRequest[]
   /// משמרת שהופעלה בתשלום דחוי: החוב שנרשם עליה (purchasePaymentId = null)
   debt           Debt?
+  /// מועד ההפעלה. נקבע על ידי טריגר במסד בלבד (ראו migration entry_code)
+  activatedAt DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -1149,4 +1153,31 @@ model RoomPrice {
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
+}
+
+/// הגדרות מערכת שמנהל עורך. כיום: קוד הכניסה לקפסולה (ראו lib/entry-code)
+model SystemSetting {
+  key         String   @id
+  value       String
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// חשיפה חד-פעמית של קוד הכניסה להזמנה: שורה אחת לכל הזמנה ולכל קהל (OWNER = המזמין, ADMIN = מנהל שיצר עבור לקוח).
+/// הקוד עצמו אינו נשמר כאן. האסימון (hash בלבד) מתיר שליחת מייל מתוך מסך האישור הראשוני
+model EntryCodeGrant {
+  id           String    @id @default(cuid())
+  orderKind    String
+  orderId      String
+  audience     String
+  viewerId     String
+  tokenHash    String
+  expiresAt    DateTime
+  sendCount    Int       @default(0)
+  attemptCount Int       @default(0)
+  lastSentAt   DateTime?
+  sendingAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@unique([orderKind, orderId, audience])
 }
