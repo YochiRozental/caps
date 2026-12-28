@@ -1,4 +1,5 @@
 import { after, before, beforeEach, describe, test } from "node:test";
+import { dayLimit } from "@/lib/shabbat/rules";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@/generated/prisma/client";
 
@@ -11,7 +12,7 @@ const HOUR = 3_600_000;
 /** יום שני בעוד שבועיים לפחות: עתידי מספיק לביטול עם החזר, ובתוך אופק ההתחלה של משמרת */
 const monday = (() => {
   const d = new Date(Date.now() + 14 * 24 * HOUR);
-  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  while (d.getUTCDay() !== 1 || dayLimit(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 })();
 

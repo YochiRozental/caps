@@ -1,4 +1,5 @@
 import { after, before, describe, test } from "node:test";
+import { dayLimit } from "@/lib/shabbat/rules";
 import assert from "node:assert/strict";
 import type { BookingSource, RoomKey } from "@/generated/prisma/client";
 
@@ -44,7 +45,7 @@ describe("createAppointment: מקביליות מול PostgreSQL מקומי", { s
 
     const d = new Date();
     d.setDate(d.getDate() + 90);
-    while (jerusalemParts(d).weekday !== 1) d.setDate(d.getDate() + 1);
+    while (jerusalemParts(d).weekday !== 1 || dayLimit(jerusalemParts(d).date)) d.setDate(d.getDate() + 1);
     d.setUTCHours(0, 0, 0, 0);
     mondayMs = d.getTime();
 

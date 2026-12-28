@@ -113,8 +113,8 @@ export function HoursEditor({
   onChange: (value: DayEdit) => void;
   disabled?: boolean;
   idPrefix: string;
-  /** שעות ברירת המחדל של היום כשאין חלונות מפורשים (ראו defaultDayWindow) */
-  defaultWindow: { startMinutes: number; endMinutes: number };
+  /** שעות ברירת המחדל של היום כשאין חלונות מפורשים (ראו defaultDayWindow); null = בלי חלונות היום סגור */
+  defaultWindow: { startMinutes: number; endMinutes: number } | null;
 }) {
   const { rows } = value;
   const dayActivity = effectiveDayActivity(value);
@@ -161,7 +161,10 @@ export function HoursEditor({
         </p>
       ) : (
         <>
-          {rows.length === 0 && (
+          {rows.length === 0 && !defaultWindow && (
+            <p className="text-sm text-stone-500">ללא חלונות מוגדרים — סגור.</p>
+          )}
+          {rows.length === 0 && defaultWindow && (
             <p className="text-sm text-stone-500">
               ללא חלונות מוגדרים — פתוח{" "}
               <span className="tabular-nums" dir="ltr">

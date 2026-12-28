@@ -16,12 +16,14 @@ const UNLISTED_FOLDER = "/1";
 const WELCOME = "ברוכים הבאים לקפסולה, קליניקות מעוצבות להשכרה לפי שעה";
 
 /** שלוחת ה-API היחידה של הקו */
-export function lineHandler(config: LineConfig, recordings?: Recordings) {
+export function lineHandler(config: LineConfig, recordings?: Recordings, now: () => Date = () => new Date()) {
   return async (call: Call) => {
+    const d = new Dialog(call, recordings, now);
+    // שבת וחג: הודעה וניתוק לפני הכול, לכל מתקשר (גם מי שהיה מועבר לשלוחה אחרת) ובלי גישה למסד
+    d.assertOpen();
     const phone = normalizeCallerPhone(call.phone);
     // בדיקות: הגישה למורשים בלבד. כל השאר מועברים מיד, בלי הודעה ולפני כל דבר אחר (כולל גישה למסד)
     if (config.testers && !(phone && config.testers.has(phone))) return call.go_to_folder(UNLISTED_FOLDER);
-    const d = new Dialog(call, recordings);
     // שיחה חדשה לשרת שכבר נושאת הקשות: מצב השיחה אבד (פריסה, קריסה או פקיעת המתנה). לא מתחילים מהתחלה
     if (Object.keys(call.values).some((key) => /^val_\d+$/.test(key))) {
       console.warn(`[ivr] call state lost callId=${call.callId}`);

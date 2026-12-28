@@ -16,7 +16,7 @@ import { customHoursError, customPriceError } from "@/lib/payments/custom-packag
 import type { CatalogCard } from "@/lib/payments/catalog";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { buildTimeOptions, combineDateAndTime, todayIsoDate, ADMIN_DURATION_OPTIONS } from "@/lib/slots";
-import { fitsOpening, isClosedDate, parseTimeOption } from "@/lib/opening-hours";
+import { fitsOpening, parseTimeOption } from "@/lib/opening-hours";
 import { useDayHours } from "@/lib/use-day-hours";
 import { maxStartDate, parseIso, weekdayOf } from "@/lib/shifts/calendar";
 import { windowLabelOf, windowPriceFor, type ShiftWindowDef } from "@/lib/shifts/windows";
@@ -101,11 +101,13 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
 
   // שעות הפעילות של התאריך הנבחר (מקור מרכזי). יום סגור חוסם גם מנהל; מחוץ לשעות בימי פעילות - חריג מנהל
   const { day } = useDayHours(date);
-  const saturday = isClosedDate(date);
-  const dayClosed = saturday || !!day?.closed;
+  const dayClosed = !!day?.closed;
+  // שבת וחג חוסמים גם מנהל: שעות שמחוץ למגבלה אינן מוצעות בכלל
+  const allowed = (t: string) =>
+    parseTimeOption(t) >= (day?.limit?.earliestStartMinutes ?? 0) && parseTimeOption(t) + duration <= (day?.limit?.latestEndMinutes ?? Infinity);
   const inside = (t: string) => !!day && fitsOpening(day, parseTimeOption(t), parseTimeOption(t) + duration);
   const open = TIME_OPTIONS.filter(inside);
-  const outside = TIME_OPTIONS.filter((t) => !inside(t));
+  const outside = TIME_OPTIONS.filter((t) => !inside(t) && allowed(t));
   const time = timeTouched ? chosenTime : (open[0] ?? chosenTime);
   const selectedOutside = !!day && !dayClosed && !inside(time);
   // לתצוגה בלבד (ההרשאה והזמינות נקבעות בשרת). מתעדכן בכל שינוי של תאריך או שעה
@@ -183,7 +185,7 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
       <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-3 space-y-2" aria-live="polite">
         <p className="font-semibold text-stone-600">שעות הפעילות בתאריך הנבחר:</p>
         {dayClosed ? (
-          <p className="font-semibold text-red-700">{saturday ? "יום שבת סגור" : "היום הוגדר כסגור"} — לא ניתן להזמין בו קליניקה, גם למנהל.</p>
+          <p className="font-semibold text-red-700">{day?.note ? `סגור (${day.note})` : "היום הוגדר כסגור"} — לא ניתן להזמין בו קליניקה, גם למנהל.</p>
         ) : day ? (
           <>
             <DayHours day={day} />

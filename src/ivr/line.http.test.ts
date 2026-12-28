@@ -20,6 +20,11 @@ const OUTSIDER = "0501110077";
 const NEWCOMER = "0501110055";
 const UNVERIFIED = "0501110044";
 
+/** השעון של סגירת שבת וחג בלבד: יום חול קבוע, כדי שהבדיקות ירוצו גם בשבת */
+const WEEKDAY = new Date("2026-12-28T10:00:00Z");
+let closureNow = WEEKDAY;
+const closureClock = () => closureNow;
+
 describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABASE_URL לא מוגדר" }, () => {
   let prisma: typeof import("@/lib/prisma").prisma;
   let h: typeof import("@/ivr/test-harness");
@@ -79,13 +84,15 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
 
     // יום עתידי (לפחות 3 ימים, לא שבת) עם חלון פתוח מפורש
     let at = Date.parse(`${jerusalemTodayIso()}T00:00:00Z`) + 3 * 86_400_000;
-    if (new Date(at).getUTCDay() === 6) at += 86_400_000;
+    // לא שבת, לא חג ולא ערב (שבהם ההזמנות מוגבלות)
+    const { dayLimit } = await import("@/lib/shabbat/rules");
+    while (dayLimit(new Date(at).toISOString().slice(0, 10))) at += 86_400_000;
     bookingDate = new Date(at).toISOString().slice(0, 10);
     await prisma.openingWindow.create({ data: { date: bookingDate, startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
     // שעות שבועיות לאותו יום: בסיס למשמרת של 12 שבועות
     await prisma.openingWindow.create({ data: { weekday: new Date(at).getUTCDay(), startMinutes: 8 * 60, endMinutes: 20 * 60, activity: "GIRLS" } });
 
-    app = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig()) }));
+    app = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig(), undefined, closureClock) }));
   });
 
   // המיילים נתפסים כאן ואינם יוצאים לשום מקום
@@ -122,7 +129,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const { lineHandler } = await import("@/ivr/flows/entry");
     const { readLineConfig } = await import("@/ivr/config");
     const recordings = { find: (file: string) => (file === "/90/2/001" ? file : undefined), refreshIfStale() {} };
-    const other = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig(), recordings) }));
+    const other = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig(), recordings, closureClock) }));
     const { text } = await h.send(other.base, `/line-${SECRET}`, "POST", [["ApiPhone", "0501110066"], ["ApiDID", "1"], ["ApiExtension", ""], ["ApiCallId", "rec-1"]]);
     assert.match(text, /^read=f-\/90\/2\/001\.t-/, text);
     assert.ok(!text.includes("ברוכים הבאים"), text);
@@ -177,6 +184,19 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
       assert.equal(call.reply, "go_to_folder=/1");
     }
     assert.ok(!log.mock.calls.some((c) => String(c.arguments[0]).includes("caller identity=")));
+  });
+
+  test("שיחה שהתחילה לפני כניסת השבת נסגרת בהקשה הבאה, בלי לבצע אותה", async (t) => {
+    t.after(() => {
+      closureNow = WEEKDAY;
+    });
+    const call = await dial();
+    assert.match(call.reply, /להתחברות הקישו סיסמה/);
+    closureNow = new Date("2027-01-02T10:00:00Z");
+    await call.press(PASSWORD);
+    assert.match(call.reply, /הקו סגור/, call.reply);
+    assert.ok(call.reply.endsWith("&go_to_folder=hangup"), call.reply);
+    assert.ok(!call.reply.includes("שלום שרה"), call.reply);
   });
 
   test("בודק לא רשום שומע את תפריט הפתיחה", async () => {
@@ -910,7 +930,7 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     const { createIvrApp } = await import("@/ivr/app");
     const { lineHandler } = await import("@/ivr/flows/entry");
     const { readLineConfig } = await import("@/ivr/config");
-    const restarted = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig()) }));
+    const restarted = await h.startApp(createIvrApp({ secret: SECRET, line: lineHandler(readLineConfig(), undefined, closureClock) }));
     // הסגירה גם בכשל, אחרת תהליך הבדיקות לא מסתיים
     t.after(() => restarted.close());
     const call = await dial("0501110033");

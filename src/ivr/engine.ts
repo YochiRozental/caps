@@ -2,6 +2,8 @@ import type { Call, Msg } from "yemot-router2";
 import { RECORDINGS_ROOT } from "@/ivr/recordings/catalog";
 import { renderText } from "@/ivr/recordings/render";
 import type { Recordings } from "@/ivr/recordings/store";
+import { closureSpeech } from "@/ivr/closure";
+import { currentClosure } from "@/lib/shabbat/times";
 
 /**
  * מנוע התפריטים (אפיון §4): הקשה שגויה, אין תגובה, כוכבית לחזרה ואפס לתפריט הראשי. כל הקלט נקלט כאן בלבד.
@@ -78,6 +80,7 @@ export class Dialog {
   constructor(
     readonly call: Call,
     private readonly recordings?: Recordings,
+    private readonly now: () => Date = () => new Date(),
   ) {
     recordings?.refreshIfStale();
   }
@@ -130,7 +133,20 @@ export class Dialog {
     }
   }
 
+  /**
+   * שבת וחג: משמיע את הודעת הסגירה ומנתק. נבדק לפני כל קלט (שיחה שהתחילה לפני הכניסה) ואחריו, כדי
+   * שהקשה שהגיעה אחרי הכניסה לא תבצע פעולה
+   */
+  assertOpen(): void {
+    const state = currentClosure(this.now());
+    if (!state.closed) return;
+    this.queue = [];
+    console.log(`[ivr] closed for Shabbat or Yom Tov callId=${this.call.callId}`);
+    this.end(closureSpeech(state.closure));
+  }
+
   private async readOnce(messages: Msg[], maxDigits: number, secWait: number): Promise<string> {
+    this.assertOpen();
     const value = await this.call.read(messages, "tap", {
       max_digits: maxDigits,
       min_digits: 1,
@@ -142,6 +158,7 @@ export class Dialog {
       block_zero_key: false,
       timeout: STEP_TIMEOUT_MS,
     } as Parameters<Call["read"]>[2]);
+    this.assertOpen();
     return value === EMPTY || value === undefined ? "" : String(value);
   }
 
@@ -266,7 +283,8 @@ export class Dialog {
   }
 
   private async readTyped(prompt: string, keyboard: Keyboard): Promise<unknown> {
-    return this.call.read(this.take(prompt), "tap", {
+    this.assertOpen();
+    const value = await this.call.read(this.take(prompt), "tap", {
       typing_playback_mode: keyboard,
       min_digits: 1,
       max_digits: "",
@@ -277,12 +295,15 @@ export class Dialog {
       block_zero_key: false,
       timeout: TYPING_TIMEOUT_MS,
     } as unknown as Parameters<Call["read"]>[2]);
+    this.assertOpen();
+    return value;
   }
 
   /** הקלטה בלבד, בלי זיהוי דיבור ותמלול. מחזיר את נתיב הקובץ בימות, או null אם לא נקלטה */
   async record(prompt: string, path: string, fileName: string, seconds = { min: 2, max: 120 }): Promise<string | null> {
     // כל מה שצריך להישמע לפני ההקלטה, כולל ההנחיה, נשלח פעם אחת כ-id_list_message משורשר: בשיחת בדיקה הוא
     // נשמע, בעוד שהודעה בתוך ה-read בלבד לא נשמעה. אין להעביר את ההנחיה ל-read (שקט לפני הקלטה) ואין לשכפל אותה בו
+    this.assertOpen();
     const spoken = this.take(prompt);
     this.call.id_list_message(spoken, { prependToNextAction: true });
     const value = await this.call.read([{ type: "text", data: SILENT }], "record", {
@@ -294,6 +315,7 @@ export class Dialog {
       max_length: seconds.max,
       timeout: STEP_TIMEOUT_MS * 2,
     } as Parameters<Call["read"]>[2]);
+    this.assertOpen();
     const file = String(value ?? "").trim();
     if (!file || file === EMPTY) return null;
     const full = file.includes("/") ? `/${file.replace(/^\/+/, "")}` : `${path}/${file}`;

@@ -4,6 +4,8 @@ import { blockingAppointmentWhere } from "@/lib/booking";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import { msg, renderMessage } from "@/lib/booking-messages";
 import { hoursRejection, resolveDay } from "@/lib/opening-hours";
+import { shabbatViolation } from "@/lib/shabbat/rules";
+import { isHolyDate } from "@/lib/shabbat/times";
 import { loadWindows, trackForUser } from "@/lib/opening-hours-db";
 import { CONFLICTING_ROOM_KEYS, ROOM_KEYS } from "@/lib/rooms";
 import { ensureRooms } from "@/lib/rooms-db";
@@ -16,6 +18,7 @@ import {
   periodKeyOf,
   validateStartDate,
   SHIFT_WEEKDAYS,
+  addDays,
 } from "@/lib/shifts/calendar";
 import { requireActiveWindow } from "@/lib/shifts/windows-db";
 import { groupKey, planSessions12 } from "@/lib/shifts/sessions12";
@@ -125,6 +128,14 @@ export async function planOccurrences(
       priceAgorot: occurrencePriceAgorot(priceOverrideAgorot ?? shiftWindow.monthlyPriceAgorot, startDate, weekday, date),
     };
     const day = resolveDay(windows, date);
+    const holy = shabbatViolation(startTime, endTime);
+    if (holy) {
+      // חג, או ערב חג אחרי 12:00: המפגש נדחה ואינו נספר (כמו סגירה של ההנהלה). משמרת קבועה של שישי אחרי 12:00 אינה אפשרית
+      const chag = isHolyDate(date) || (weekday !== 5 && isHolyDate(addDays(date, 1)));
+      if (chag) occ.skipReason = isHolyDate(date) ? "חג" : "ערב חג";
+      else conflicts.push({ date, reason: renderMessage(holy) });
+      return occ;
+    }
     if (day.closed) {
       // סגירה מפורשת של תאריך (חריג של מנהל): המופע מדולג והלקוח זכאי לשעה חלופית. יום שבועי סגור: אי אפשר לקבוע משמרת בו
       if (day.source === "exception") occ.skipReason = `יום סגור${day.note ? ` (${day.note})` : ""}`;
