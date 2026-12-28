@@ -53,6 +53,8 @@ export async function POST(request: Request) {
       endTime: end,
       notes,
       source: "ADMIN",
+      // רק כאן, אחרי requireAdminUser (תפקיד מול המסד): מנהל רשאי לרשום הזמנה שמועדה כבר עבר
+      allowPast: true,
     });
     return NextResponse.json(
       {

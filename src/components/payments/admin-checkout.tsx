@@ -266,6 +266,7 @@ export function AdminCheckout({
       <span dir="ltr">
         {timeText(details.startTime)} – {timeText(details.endTime)}
       </span>
+      {details.retroactive && <span className="font-semibold text-amber-800"> · הזמנה רטרואקטיבית</span>}
     </>
   );
 

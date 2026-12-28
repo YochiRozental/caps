@@ -1,4 +1,5 @@
 import { msg } from "@/lib/booking-messages";
+import { isRetroactive } from "@/lib/retroactive";
 import { prisma } from "@/lib/prisma";
 import { quoteHold } from "@/lib/payments/booking-payment";
 import { loadUsableBalances } from "@/lib/payments/balances";
@@ -119,6 +120,8 @@ export interface HoldDetails {
   startTime: string;
   endTime: string;
   durationMinutes: number;
+  /** הזמנת מנהל שנקלטה אחרי מועד ההתחלה שלה */
+  retroactive: boolean;
   /** זמן השרת ברגע התשובה. הדפדפן מחשב ממנו את ההפרש בלבד, לצורך תצוגה */
   serverNow: string;
   /** מועד פקיעת ההחזקה כפי שנקבע בשרת (רק בהחזקה פעילה) */
@@ -191,6 +194,7 @@ export async function getHoldDetails(appointmentId: string, userId: string, now:
     startTime: appt.startTime.toISOString(),
     endTime: appt.endTime.toISOString(),
     durationMinutes,
+    retroactive: isRetroactive(appt),
     serverNow: now.toISOString(),
     holdExpiresAt: holdActive ? appt.holdExpiresAt!.toISOString() : null,
     holdActive,

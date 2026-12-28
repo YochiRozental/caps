@@ -3,6 +3,7 @@ import { msg } from "@/lib/booking-messages";
 import { MANUAL_PROVIDER, manualPaymentFields, parseManualReceipt } from "@/lib/finance/manual-payment";
 import { debtPaymentRequest, finalizeDebtPayment, type DebtFinalizeResult } from "@/lib/payments/debt-payment";
 import { prisma } from "@/lib/prisma";
+import { isRetroactive } from "@/lib/retroactive";
 import { BookingError, blockingAppointmentWhere, createBookingHold, lockRoomZone } from "@/lib/booking";
 import { CONFLICTING_ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import { sendOpsAlertOnce } from "@/lib/payments/ops-alerts";
@@ -114,6 +115,11 @@ async function hasBlockingConflict(
   return count > 0;
 }
 
+/** החזקה רטרואקטיבית שמנהל פתח מושלמת רק ע"י מנהל: לקוח (אתר או טלפון) אינו יכול לאשר או לשלם הזמנה שמועדה עבר */
+function assertNotRetroactiveForCustomer(appt: { source: string; startTime: Date; createdAt: Date }) {
+  if (isRetroactive(appt)) throw new PaymentFlowError(msg("PAST_TIME"), "FORBIDDEN");
+}
+
 // ───────────────────────────── יצירת החזקה ─────────────────────────────
 
 export async function holdRoom(params: {
@@ -124,6 +130,7 @@ export async function holdRoom(params: {
   notes?: string;
   source?: BookingSource;
   now?: Date;
+  allowPast?: boolean;
 }) {
   return createBookingHold(params);
 }
@@ -274,7 +281,10 @@ export async function startBookingPayment(params: {
   // היקף ההשקה: אין תשלום מקוון בכסף על הזמנה (ראו online-scope.ts)
   // הזמנה ידנית של מנהל מוגנת בדגל נפרד משל הלקוחות: פתיחת אחד אינה פותחת את השני
   if (adminPricing) assertAdminBookingPaymentAllowed(provider);
-  else assertOnlineBookingPaymentAllowed(provider);
+  else {
+    assertOnlineBookingPaymentAllowed(provider);
+    assertNotRetroactiveForCustomer(appt);
+  }
 
   const plan = await planFor(appt, userId, now, useBalance, adminPricing?.input);
   if (plan.fullyCoveredByBalance) {
@@ -482,10 +492,13 @@ export async function confirmBookingFromBalance(params: {
   userId: string;
   provider: PaymentProvider;
   now?: Date;
+  /** רק נתיב המנהל (אחרי אימות מנהל מול המסד) מעביר true */
+  byAdmin?: boolean;
 }): Promise<BalanceConfirmResult> {
-  const { appointmentId, userId, provider, now = new Date() } = params;
+  const { appointmentId, userId, provider, now = new Date(), byAdmin = false } = params;
   const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, include: { room: true } });
   if (!appt || appt.userId !== userId) throw new PaymentFlowError(msg("BOOKING_NOT_FOUND"), "NOT_FOUND");
+  if (!byAdmin) assertNotRetroactiveForCustomer(appt);
   const minutes = balanceMinutesOf(appt);
   priceFor(appt, hourlyAgorotFor(await getRegularPricing(), appt.room.key)); // מוודא שהמשך ניתן לתמחור
 
@@ -927,7 +940,8 @@ export async function cancelBooking(params: {
     throw new PaymentFlowError("זהו מופע של משמרת קבועה. שינוי או ביטול מחייבים אישור מנהל", "CONFLICT");
   }
 
-  const eligible = isAutoRefundEligible({ startTime: appt.startTime, now, adminException: isAdmin && adminException });
+  // ביטול ע"י מנהל של הזמנה שנקלטה בדיעבד הוא תיקון רישום: מטופל כחריג מנהל (החזר, החזרת שעות ומחילת חוב)
+  const eligible = isAutoRefundEligible({ startTime: appt.startTime, now, adminException: isAdmin && (adminException || isRetroactive(appt)) });
 
   const cancelled = await prisma.$transaction(async (tx) => {
     await lockRoomZone(tx, appt.room.key);
