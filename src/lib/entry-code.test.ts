@@ -6,7 +6,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 // ה-API האמיתיים. אין שליחת מייל אמיתית: ספק המייל מוחלף ברשימה בזיכרון.
 const testUrl = process.env.ENTRYCODE_TEST_DATABASE_URL;
 const HOUR = 3_600_000;
-const CODE = "007#*1";
+const CODE = "007#*aB";
 
 const monday = (() => {
   const d = new Date(Date.now() + 14 * 24 * HOUR);
@@ -119,7 +119,7 @@ describe("קוד כניסה לקפסולה: מול PostgreSQL מקומי", { ski
     assert.equal(await entry.getEntryCode(), CODE);
     await entry.setEntryCode(ids.admin, "0000");
     assert.equal(await entry.getEntryCode(), "0000");
-    for (const bad of ["12a", "1 2", "1".repeat(21), 1234, undefined]) await assert.rejects(entry.setEntryCode(ids.admin, bad), entry.EntryCodeError);
+    for (const bad of ["12א", "1 2", "1".repeat(21), 1234, undefined]) await assert.rejects(entry.setEntryCode(ids.admin, bad), entry.EntryCodeError);
     assert.equal(await entry.getEntryCode(), "0000");
     await entry.setEntryCode(ids.admin, "");
     assert.equal(await entry.getEntryCode(), null);
@@ -140,7 +140,7 @@ describe("קוד כניסה לקפסולה: מול PostgreSQL מקומי", { ski
     assert.equal(await entry.getEntryCode(), null);
     sessionUser = ids.admin;
     assert.equal((await put(CODE, "cross-site")).status, 403);
-    assert.equal((await put("abc")).status, 400);
+    assert.equal((await put("אבג")).status, 400);
     assert.equal((await put(CODE)).status, 200);
     const got = await route.GET();
     assert.equal(got.headers.get("cache-control"), "no-store");
@@ -223,10 +223,10 @@ describe("קוד כניסה לקפסולה: מול PostgreSQL מקומי", { ski
     assert.deepEqual(await sendWith(email!, ids.a), { ok: false, reason: "FAILED" });
     failSend = false;
 
-    await entry.setEntryCode(ids.admin, "*9#0");
+    await entry.setEntryCode(ids.admin, "*9#Qq");
     assert.deepEqual(await sendWith(email!, ids.a), { ok: true });
     assert.equal(sent[0].to, "code-a@test.local");
-    assert.ok(sent[0].text.includes("*9#0") && sent[0].html!.includes("*9#0") && !sent[0].text.includes(CODE));
+    assert.ok(sent[0].text.includes("*9#Qq") && sent[0].html!.includes("*9#Qq") && !sent[0].text.includes(CODE));
 
     assert.deepEqual(await sendWith(email!, ids.a), { ok: false, reason: "TOO_SOON" });
     const later = (minutes: number) => ({ now: new Date(Date.now() + minutes * 60_000) });
