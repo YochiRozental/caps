@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Loading } from "@/components/ui";
 import { api, useSingleFlight } from "@/lib/payments/client";
+import { ENTRY_CODE_HINT, ENTRY_CODE_MAX_LENGTH, entryCodeProblem } from "@/lib/entry-code-format";
 
 export function EntryCodeSettings() {
   const [code, setCode] = useState<string | null>(null);
@@ -18,6 +19,8 @@ export function EntryCodeSettings() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    const problem = entryCodeProblem((code ?? "").trim());
+    if (problem) return setNotice({ tone: "error", text: problem });
     await run(async () => {
       setNotice(null);
       const res = await api<{ code: string | null }>("/api/admin/settings/entry-code", { method: "PUT", body: { code } });
@@ -37,8 +40,8 @@ export function EntryCodeSettings() {
         <form onSubmit={save} className="space-y-4">
           <div>
             <label className="field-label" htmlFor="entry-code">קוד הכניסה לקפסולה</label>
-            <input id="entry-code" className="field" dir="ltr" autoComplete="off" spellCheck={false} maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} aria-describedby="entry-code-hint" />
-            <p id="entry-code-hint" className="text-sm text-stone-500 mt-1">ספרות, # ו-* בלבד, עד 20 תווים. אפסים בתחילת הקוד נשמרים. שדה ריק מוחק את הקוד.</p>
+            <input id="entry-code" className="field font-mono" dir="ltr" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={ENTRY_CODE_MAX_LENGTH} value={code} onChange={(e) => setCode(e.target.value)} aria-describedby="entry-code-hint" />
+            <p id="entry-code-hint" className="text-sm text-stone-500 mt-1">{ENTRY_CODE_HINT} בלבד, עד {ENTRY_CODE_MAX_LENGTH} תווים. יש הבדל בין אות גדולה לקטנה, ואפסים בתחילת הקוד נשמרים. שדה ריק מוחק את הקוד.</p>
           </div>
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "שומר..." : "שמירה"}</button>
         </form>

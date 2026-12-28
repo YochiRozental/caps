@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/finance/audit";
+import { entryCodeProblem } from "@/lib/entry-code-format";
 
 /**
  * קוד הכניסה לקפסולה: מקור האמת היחיד לאתר ולקו הטלפון. נקרא מהמסד בכל פעם (בלי מטמון), כך שעדכון חל מיד.
@@ -7,18 +8,14 @@ import { writeAudit } from "@/lib/finance/audit";
  */
 const KEY = "capsuleEntryCode";
 
-export const ENTRY_CODE_MAX_LENGTH = 20;
-const PATTERN = /^[0-9#*]+$/;
-
 export class EntryCodeError extends Error {}
 
-/** מחרוזת ריקה = ביטול הקוד. נשמרת כמחרוזת: אפסים מובילים, # ו-* נשמרים כפי שהם */
+/** מחרוזת ריקה = ביטול הקוד. נשמרת כמחרוזת: אפסים מובילים, רישיות האותיות, # ו-* נשמרים כפי שהם */
 export function parseEntryCode(value: unknown): string {
   if (typeof value !== "string") throw new EntryCodeError("יש להזין את הקוד כטקסט");
   const code = value.trim();
-  if (code === "") return "";
-  if (code.length > ENTRY_CODE_MAX_LENGTH) throw new EntryCodeError(`הקוד יכול להכיל עד ${ENTRY_CODE_MAX_LENGTH} תווים`);
-  if (!PATTERN.test(code)) throw new EntryCodeError("הקוד יכול להכיל ספרות, # ו-* בלבד");
+  const problem = entryCodeProblem(code);
+  if (problem) throw new EntryCodeError(problem);
   return code;
 }
 

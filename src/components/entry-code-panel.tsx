@@ -55,7 +55,7 @@ export function EntryCodePanel({ order, onEmpty }: { order: EntryCodeOrder; onEm
   return (
     <section className="card p-5 space-y-3 text-center" data-testid="entry-code">
       <p className="font-semibold text-stone-700">קוד הכניסה לקפסולה:</p>
-      <p className="font-display text-3xl font-bold tracking-widest text-brand-800" dir="ltr">{reveal.code}</p>
+      <p className="font-mono text-3xl font-bold tracking-widest text-brand-800 break-all" dir="ltr">{reveal.code}</p>
       <p className="text-sm text-stone-500">הקוד מוצג כאן פעם אחת בלבד. רשמו אותו לפני שתעזבו את העמוד.</p>
       {reveal.email && <SendButton delivery={reveal.email} label="שליחת קוד הכניסה למייל" />}
     </section>

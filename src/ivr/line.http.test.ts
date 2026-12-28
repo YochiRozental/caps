@@ -1487,13 +1487,13 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: { not: "CANCELLED" } } }), 0);
 
     const { setEntryCode } = await import("@/lib/entry-code");
-    await setEntryCode(userId, "05#");
+    await setEntryCode(userId, "0aB#");
     const call = await dial();
     await call.press(...toPayment);
     assert.ok(!call.reply.includes("הקוד לכניסה"), "לא לפני אימות התשלום");
     await call.press("1");
     assert.match(call.reply, /המשמרת הופעלה/);
-    assert.match(call.reply, /הקוד לכניסה לקפסולה הינו, 0, 5, סולמית/, call.reply);
+    assert.match(call.reply, /הקוד לכניסה לקפסולה הינו, 0, אות קטנה אֵיי, אות גדולה בִּי, סולמית/, call.reply);
     await setEntryCode(userId, "");
     const [shift] = await prisma.shift.findMany({ where: { userId, status: "ACTIVE" } });
     assert.equal(await prisma.appointment.count({ where: { userId, source: "SHIFT", status: "CONFIRMED" } }), 12);

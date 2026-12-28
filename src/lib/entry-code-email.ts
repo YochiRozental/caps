@@ -10,7 +10,7 @@ export function entryCodeEmail(params: { to: string; name: string; code: string 
   const subject = "קוד הכניסה לקפסולה";
   const before = `שלום ${name},\n\nקוד הכניסה לקפסולה:`;
   const after = "שמרו את הקוד לעצמכם ואל תעבירו אותו לאחרים.\n\nבברכה,\nהקפסולה";
-  const codeHtml = `<p dir="ltr" style="margin: 0 0 14px; font-family: Arial, Helvetica, sans-serif; font-size: 30px; font-weight: bold; letter-spacing: 4px; color: #1f5f55; text-align: right; direction: ltr;">${escapeHtml(code)}</p>`;
+  const codeHtml = `<p dir="ltr" style="margin: 0 0 14px; font-family: Consolas, 'Courier New', monospace; font-size: 30px; font-weight: bold; letter-spacing: 4px; color: #1f5f55; text-align: right; direction: ltr;">${escapeHtml(code)}</p>`;
   return {
     to,
     subject,
