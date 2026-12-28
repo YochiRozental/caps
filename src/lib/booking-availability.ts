@@ -7,7 +7,6 @@ import {
   activityMatches,
   explainUnavailable,
   formatMinutes,
-  isClosedDate,
   jerusalemParts,
   type BookingTrack,
   type ResolvedDay,
@@ -49,16 +48,25 @@ export function startTimeReason(context: DayContext, startMinutes: number): stri
   if (!day) return renderMessage("HOURS_LOADING");
   // כמו בשרת (validateTimeRange): שעה שתחילתה כבר חלפה
   if (startOf(date, startMinutes).getTime() < now.getTime()) return renderMessage("PAST_TIME");
-  if (!explainUnavailable(day, startMinutes, startMinutes + durationOf(context), track)) return null;
+  const endMinutes = startMinutes + durationOf(context);
+  if (!explainUnavailable(day, startMinutes, endMinutes, track)) return null;
   // ההסבר הפנימי (כולל המסלול) אינו מוצג: מציגים רק את ההודעה המרכזית המתאימה
-  return dayClosedReason(date, day) ?? renderMessage(day.windows.length === 0 ? "NO_ACTIVITY_DAY" : "OUTSIDE_HOURS");
+  return dayClosedReason(day) ?? limitReason(day.limit, startMinutes, endMinutes) ?? renderMessage(day.windows.length === 0 ? "NO_ACTIVITY_DAY" : "OUTSIDE_HOURS");
 }
 
-function dayClosedReason(date: string, day: ResolvedDay): string | null {
+function dayClosedReason(day: ResolvedDay): string | null {
   if (!day.closed) return null;
-  return isClosedDate(date)
-    ? renderMessage("SHABBAT_CLOSED")
-    : renderMessage("DAY_CLOSED", "client", { note: day.note ?? undefined });
+  if (day.limit?.kind === "CLOSED" && day.limit.note === "יום טוב") return renderMessage("CHAG_CLOSED");
+  if (day.limit?.kind === "CLOSED" || day.note === "יום שבת") return renderMessage("SHABBAT_CLOSED");
+  return renderMessage("DAY_CLOSED", "client", { note: day.note ?? undefined });
+}
+
+/** שעה שנחסמה בגלל ערב או מוצאי שבת/חג */
+function limitReason(limit: ResolvedDay["limit"], startMinutes: number, endMinutes: number): string | null {
+  if (limit?.latestEndMinutes !== undefined && endMinutes > limit.latestEndMinutes) return renderMessage("EREV_EARLY_END");
+  if (limit?.earliestStartMinutes !== undefined && startMinutes < limit.earliestStartMinutes)
+    return renderMessage("MOTZAEI_NOT_YET", "client", { from: formatMinutes(limit.earliestStartMinutes) });
+  return null;
 }
 
 /** האם יש בחדר לפחות שעה עגולה אחת בתאריך שאפשר להזמין בפועל: לא עברה, בתוך שעות המסלול ולא תפוסה */
@@ -128,10 +136,10 @@ export function timeBlockReason(
     otherRoomsBusy: BusyRange[][] | null;
   },
 ): string | null {
-  const { date, day, startMinutes, roomBusy, otherRoomsBusy } = context;
+  const { day, startMinutes, roomBusy, otherRoomsBusy } = context;
   const selected = startTimeReason(context, startMinutes);
   if (!day) return selected;
-  const closed = dayClosedReason(date, day);
+  const closed = dayClosedReason(day);
   if (closed) return closed;
   // לפני שהתפוסה נטענה אין לדעת אם נשארה שעה: לא ממליצים על שעה אחרת
   if (!roomBusy) return selected === null ? null : renderMessage("HOURS_LOADING");

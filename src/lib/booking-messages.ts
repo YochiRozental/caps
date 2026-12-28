@@ -65,6 +65,10 @@ export const BOOKING_MESSAGES = {
   DURATION_STEP: def("availability", (p) => `משך ההזמנה חייב להיות מכפלה של ${num(p.step) ?? ""} דקות.`),
   PAST_TIME: def("availability", "השעה שנבחרה כבר עברה. יש לבחור שעה מאוחרת יותר."),
   SHABBAT_CLOSED: def("availability", "הקפסולה סגורה בשבת. יש לבחור יום אחר."),
+  CHAG_CLOSED: def("availability", "הקפסולה סגורה ביום טוב. יש לבחור יום אחר."),
+  EREV_EARLY_END: def("availability", "בערב שבת ובערב חג אפשר להזמין רק עד השעה 12:00. יש לבחור שעה מוקדמת יותר."),
+  MOTZAEI_NOT_YET: def("availability", (p) => `במוצאי שבת וחג אפשר להזמין החל מהשעה ${p.from ?? ""}. יש לבחור שעה מאוחרת יותר.`),
+  CLOSURE_UNKNOWN: def("availability", "לא ניתן לבצע הזמנה כרגע. יש לנסות שוב מאוחר יותר."),
   DAY_CLOSED: def(
     "availability",
     (p) => `הקפסולה סגורה בתאריך זה${p.note ? ` (${p.note})` : ""}. יש לבחור תאריך אחר.`,

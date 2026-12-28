@@ -1,6 +1,6 @@
 import type { RoomKey } from "@/generated/prisma/client";
 import { loadDay } from "@/lib/opening-hours-db";
-import { closedDayViolation, jerusalemParts } from "@/lib/opening-hours";
+import { jerusalemParts } from "@/lib/opening-hours";
 import { jerusalemTodayIso, jerusalemWallInstant } from "@/lib/jerusalem-time";
 import { BookingError } from "@/lib/booking-error";
 import { msg, renderMessage } from "@/lib/booking-messages";
@@ -78,14 +78,8 @@ function dateEntry(s: Session, days: Step): Step {
   });
 }
 
-/** יום פתוח ממשיך לשעה; שבת או יום סגור נאמרים וחוזרים לבחירת היום */
+/** יום פתוח ממשיך לשעה; יום סגור (כולל שבת ויום טוב, ראו loadDay) נאמר וחוזרים לבחירת היום */
 async function openDay(s: Session, iso: string, from: Step, days: Step): Promise<Step> {
-  const noon = jerusalemWallInstant(iso, 12 * 60);
-  const shabbat = closedDayViolation(noon, new Date(noon.getTime() + HOUR));
-  if (shabbat) {
-    s.d.say(renderMessage(shabbat, "ivr"));
-    return days;
-  }
   const day = await loadDay(iso);
   if (day.closed) {
     s.d.say(renderMessage(msg("DAY_CLOSED", { note: day.note ?? undefined }), "ivr"));

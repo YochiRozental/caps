@@ -5,6 +5,7 @@ import { authConfig } from "@/auth.config";
 import { buildStagingUrl, GATE_COOKIE_NAME, LOGIN_PAGE_PATH, SERVICE_KEY_HEADER, type StagingGateEnv } from "@/lib/staging-gate/config";
 import { decideStagingGate } from "@/lib/staging-gate/evaluate";
 import { safeInternalPath } from "@/lib/safe-path";
+import { closureGate } from "@/lib/shabbat/gate";
 import { prisma } from "@/lib/prisma";
 import { COMPLETE_PROFILE_PATH, isOpenDuringSignup, readSignupState, VERIFY_EMAIL_PATH } from "@/lib/signup-gate";
 
@@ -116,6 +117,10 @@ async function signupGate(req: NextRequest): Promise<NextResponse | null> {
  * וגם תמיד ב-Production) ההתנהגות זהה לחלוטין לקודם.
  */
 export default async function proxy(req: NextRequest, event: NextFetchEvent) {
+  // שבת וחג קודמים לכל: בזמן הסגירה אין שער, התחברות, עמודים או API (מלבד ההחרגות שב-closureGate)
+  const closed = closureGate(req);
+  if (closed) return closed;
+
   const { pathname } = req.nextUrl;
   const decision = await decideStagingGate({
     hostname: req.nextUrl.hostname,

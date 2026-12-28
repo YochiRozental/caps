@@ -67,10 +67,11 @@ describe("הרשאה חד-פעמית בטלפון וביצוע מורשה (אי�
     ({ MockPaymentProvider } = await import("@/lib/payments/testing/mock-provider"));
     ({ PrismaMockStore } = await import("@/lib/payments/mock-store"));
     const { jerusalemParts } = await import("@/lib/opening-hours");
+    const { dayLimit } = await import("@/lib/shabbat/rules");
 
     const d = new Date();
     d.setDate(d.getDate() + 90);
-    while (jerusalemParts(d).weekday !== 1) d.setDate(d.getDate() + 1);
+    while (jerusalemParts(d).weekday !== 1 || dayLimit(jerusalemParts(d).date)) d.setDate(d.getDate() + 1);
     d.setUTCHours(0, 0, 0, 0);
     mondayMs = d.getTime();
 
