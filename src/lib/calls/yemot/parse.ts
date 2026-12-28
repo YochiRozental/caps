@@ -2,13 +2,14 @@
  * הפיכת דוחות ימות לשיחות. מבוסס על דוחות אמיתיים מהקו:
  *  - LogFolderEnterExit-YYYY-MM: שורה לכל שהות בשלוחה (CallId, Phone, IncomingDID, Folder, EnterDate/Time, ExitTime, TimeTotal).
  *  - LogRouting: שורה לכל ניסיון חיוג לנציג (Phone, Folder, Date/Time בסיום, DialStatus, Routing, DialTime, AnswerTime). אין בה CallId.
- *  - מעבר בניתוב לשלוחת-בת (routing_end_goto, למשל 1 -> 1/2) מקבל CallId חדש, ולכן שני החלקים מאוחדים כאן לשיחה אחת.
+ *  - העברה פנימית בקו (routing_end_goto, או go_to_folder ממודול ה-API, למשל 2 -> 1) מקבלת CallId חדש, ולכן החלקים
+ *    מאוחדים כאן לשיחה אחת. בדוחות האמיתיים ההמשך מתחיל באותה שנייה, וחיוג חוזר אורך 4 שניות לפחות.
  */
 import { jerusalemWallInstant } from "@/lib/jerusalem-time";
 import type { CallEventInput, EventData } from "@/lib/calls/summary";
 
 export type Row = Record<string, string | undefined>;
-export type ParsedCall = { providerCallId: string; callerPhone: string; dialedNumber: string; events: CallEventInput[] };
+export type ParsedCall = { providerCallId: string; callerPhone: string; dialedNumber: string; events: CallEventInput[]; absorbed: string[] };
 
 const DIAL_STATUS: Record<string, EventData["result"]> = { ANSWER: "answered", NOANSWER: "no_answer", BUSY: "busy", CANCEL: "canceled", HangupBeforeDial: "canceled" };
 
@@ -54,7 +55,7 @@ export function parseYemotCalls(visitRows: Row[], routingRows: Row[]): ParsedCal
   const byCallId = new Map<string, Visit[]>();
   for (const v of visits) (byCallId.get(v.callId) ?? byCallId.set(v.callId, []).get(v.callId)!).push(v);
 
-  // איחוד חלקים: שלוחת-בת שהתחילה מיד כשהשלוחה הקודמת הסתיימה, מאותו מספר
+  // איחוד חלקים: מקטע מאותו מספר שהתחיל מיד כשהקודם הסתיים
   const chains: Visit[][] = [];
   for (const group of byCallId.values()) {
     const first = group[0];
@@ -62,7 +63,7 @@ export function parseYemotCalls(visitRows: Row[], routingRows: Row[]): ParsedCal
       ? chains.find((c) => {
           const last = c[c.length - 1];
           const gap = first.start - last.end;
-          return last.phone === first.phone && last.did === first.did && first.folder.startsWith(`${last.folder}/`) && gap >= -2000 && gap <= 3000;
+          return last.phone === first.phone && last.did === first.did && gap >= -2000 && gap <= 2000;
         })
       : undefined;
     if (parent) parent.push(...group);
@@ -102,7 +103,8 @@ export function parseYemotCalls(visitRows: Row[], routingRows: Row[]): ParsedCal
     const last = chain.reduce((a, b) => (b.end >= a.end ? b : a));
     events.unshift({ source: "yemot", type: "CALL_START", occurredAt: new Date(first.start), key: "yemot", data: {} });
     add("HANGUP", last.end, `${last.callId}:${last.end}`, { complete, waitSec });
-    return { providerCallId: first.callId, callerPhone: first.phone, dialedNumber: first.did, events };
+    const absorbed = [...new Set(chain.map((v) => v.callId))].filter((id) => id !== first.callId);
+    return { providerCallId: first.callId, callerPhone: first.phone, dialedNumber: first.did, events, absorbed };
   });
 }
 

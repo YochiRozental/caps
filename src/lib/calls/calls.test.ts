@@ -209,5 +209,11 @@ describe("יומן שיחות: מול PostgreSQL מקומי", { skip: !testUrl &
     assert.equal(row.handling, "PENDING");
     assert.equal(row.userId, ids.client);
     assert.equal((await readSyncState(prisma))?.ok, true);
+
+    // מקטע שנקלט בעבר כשיחה נפרדת ואוחד: הכפילות נמחקת
+    await lib.ingestCall(prisma, { provider: "yemot", providerCallId: "y2", callerPhone: "0501111111", events: [start()] });
+    client.report = async (path: string) => (path.includes("Routing") ? routing : path.includes("2026-12") ? [visit, { ...visit, CallId: "y2", Folder: "1/2", EnterTime: "12:00:30", ExitTime: "12:00:40" }] : []);
+    await sync();
+    assert.deepEqual((await prisma.callLog.findMany()).map((c) => c.providerCallId), ["y1"]);
   });
 });

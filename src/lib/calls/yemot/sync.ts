@@ -51,6 +51,8 @@ async function run(db: PrismaClient, client: YemotClient, now: Date): Promise<Sy
     const calls = parseYemotCalls(visits, await client.report("/Log/LogRouting.ymgr"));
     // תיקיית ההודעות עשויה לא להתקיים; זה לא כשל של הסנכרון
     matchVoicemails(calls, await client.listFiles(`/${VOICEMAIL_FOLDER}`).catch(() => []), VOICEMAIL_FOLDER);
+    // מקטע שאוחד לשיחה אחרת ונקלט בעבר כשיחה נפרדת. רשומה שטופלה ידנית או שיש בה הערה אינה נמחקת
+    await db.callLog.deleteMany({ where: { provider: "yemot", providerCallId: { in: calls.flatMap((c) => c.absorbed) }, handlingManual: false, notes: { none: {} } } });
     const changed = await changedCalls(db, calls);
     let failed = 0;
     for (const call of changed) {
