@@ -4,6 +4,8 @@ import type { PrismaClient, RoomKey } from "@/generated/prisma/client";
 import type { PaymentProvider } from "@/lib/payments/provider";
 import { computeAdminPrice } from "@/lib/payments/admin-pricing";
 import { isRetroactive } from "@/lib/retroactive";
+import { jerusalemTodayIso } from "@/lib/jerusalem-time";
+import { isClosedDate } from "@/lib/opening-hours";
 
 /**
  * הזמנה רטרואקטיבית ע"י מנהל, מקצה לקצה מול PostgreSQL מקומי ייעודי (RETRO_TEST_DATABASE_URL, מסד *_test בלבד), דרך
@@ -177,8 +179,11 @@ describe("הזמנה רטרואקטיבית: מול PostgreSQL מקומי", { sk
     silent();
   });
 
-  test("שעה שכבר עברה היום", { skip: new Date().getUTCDay() === 6 && "שבת: אין הזמנות" }, async () => {
-    const startTime = new Date(Date.now() - 20 * 60_000);
+  // שבת לפי שעון ירושלים (לא UTC): גם התחלה וגם סוף הטווח צריכים ליפול ביום פתוח
+  const recentStart = new Date(Date.now() - 20 * 60_000);
+  const onShabbat = [recentStart, new Date(recentStart.getTime() + HOUR)].some((d) => isClosedDate(jerusalemTodayIso(d)));
+  test("שעה שכבר עברה היום", { skip: onShabbat && "שבת: אין הזמנות" }, async () => {
+    const startTime = recentStart;
     const range = { startTime, endTime: new Date(startTime.getTime() + HOUR) };
     const id = await held(range);
     await settle(id, "CASH");
