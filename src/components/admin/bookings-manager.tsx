@@ -17,6 +17,7 @@ import { DebtDialog, ExceptionDialog, RefundDialog, type DebtView, type Exceptio
 import { BOOKING_ACTION_LABEL, BookingPolicyDialog, availableBookingActions, type PolicyAppointment } from "@/components/finance/policy-actions";
 import { QuickViews, type CustomerRef, type Tell } from "@/components/admin/shared";
 import { bookingPaymentState } from "@/lib/admin/payment-state";
+import { isRetroactive } from "@/lib/retroactive";
 
 type Appointment = Omit<PolicyAppointment, "room"> & {
   id: string;
@@ -25,6 +26,7 @@ type Appointment = Omit<PolicyAppointment, "room"> & {
   room: { key: RoomKey; name: string };
   user: { id: string; name: string; email: string | null; phone: string | null };
   holdExpiresAt: string | null;
+  createdAt: string;
   paidCashAgorot: number;
   shiftId: string | null;
   hasSucceededPayment: boolean;
@@ -139,8 +141,10 @@ export function BookingsManager({
 
   async function handleCancel(a: Appointment) {
     const late = new Date(a.startTime).getTime() - now < 24 * 3600_000;
-    const paid = a.hasSucceededPayment || a.paidFromBalanceMinutes > 0 || a.status === "PENDING_PAYMENT";
-    const consequence = a.status === "PENDING_PAYMENT" ? "ההחזקה תשוחרר." : paid ? "ההחזר, אם מגיע, נעשה לפי מדיניות הביטולים." : late ? "זהו ביטול פחות מ-24 שעות לפני ההתחלה: לפי מדיניות הביטולים ייווצר חוב." : "";
+    const retro = isRetroactive(a);
+    // הזמנה רטרואקטיבית מבוטלת תמיד במסלול עם ההחזר, שמוחל גם את החוב שנרשם עליה
+    const paid = retro || a.hasSucceededPayment || a.paidFromBalanceMinutes > 0 || a.status === "PENDING_PAYMENT";
+    const consequence = a.status === "PENDING_PAYMENT" ? "ההחזקה תשוחרר." : retro ? "זו הזמנה רטרואקטיבית, ולכן הביטול נחשב תיקון רישום: תשלום יוחזר (מזומן או העברה נרשמים כהחזר ממתין), שעות יוחזרו וחוב פתוח יימחל." : paid ? "ההחזר, אם מגיע, נעשה לפי מדיניות הביטולים." : late ? "זהו ביטול פחות מ-24 שעות לפני ההתחלה: לפי מדיניות הביטולים ייווצר חוב." : "";
     if (!window.confirm(`לבטל את ההזמנה של ${a.user.name}? ${consequence}`.trim())) return;
     setBusyId(a.id);
     // הזמנה ששולמה (בכסף או מהיתרה) או החזקה מבוטלת רק במסלול הביטול עם החזר
@@ -160,7 +164,7 @@ export function BookingsManager({
     );
     const holdActive = a.status === "PENDING_PAYMENT" && !!a.holdExpiresAt && new Date(a.holdExpiresAt).getTime() > now;
     if (holdActive && a.source === "ADMIN") out.push(button("pay", "המשך לתשלום", () => setCheckout({ id: a.id, customerName: a.user.name }), "btn-primary"));
-    if (!a.isSession && (holdActive || (a.status === "CONFIRMED" && new Date(a.endTime).getTime() > now)))
+    if (!a.isSession && (holdActive || (a.status === "CONFIRMED" && (new Date(a.endTime).getTime() > now || isRetroactive(a)))))
       out.push(button("cancel", busyId === a.id ? "מבטל..." : holdActive ? "שחרור החזקה" : "ביטול", () => void handleCancel(a), "btn-danger"));
     if (financeEnabled) {
       for (const action of availableBookingActions(a)) {
@@ -221,6 +225,7 @@ export function BookingsManager({
                       <td className="whitespace-nowrap tabular-nums">
                         <span className="block text-stone-600">{new Date(a.startTime).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric" })}</span>
                         <span className="font-semibold text-stone-800" dir="ltr">{time(a.startTime)} – {time(a.endTime)}</span>
+                        {isRetroactive(a) && <span className="block text-xs text-amber-800">רטרואקטיבית · נקלטה {new Date(a.createdAt).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric" })}</span>}
                       </td>
                       <td className="whitespace-nowrap">
                         <span className="flex items-center gap-2">

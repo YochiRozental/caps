@@ -7,6 +7,7 @@ import {
   MAX_DURATION_MINUTES,
 } from "@/lib/business-rules";
 import { BookingError } from "@/lib/booking-error";
+import { isRetroactive } from "@/lib/retroactive";
 import { msg } from "@/lib/booking-messages";
 import { lockAppointmentRow } from "@/lib/payments/shared";
 import { releaseAppointmentReservations } from "@/lib/payments/trial-reservation";
@@ -30,6 +31,8 @@ export function validateTimeRange(
   startTime: Date,
   endTime: Date,
   source: BookingSource,
+  /** הזמנה רטרואקטיבית: נכבד רק עבור source ADMIN. מעביר אותו רק נתיב שאימת מנהל מול המסד */
+  allowPast = false,
 ) {
   if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
     throw new BookingError(msg("INVALID_DATETIME"));
@@ -50,7 +53,7 @@ export function validateTimeRange(
   if (durationMinutes > MAX_DURATION_MINUTES) {
     throw new BookingError(msg("DURATION_TOO_LONG", { max: MAX_DURATION_MINUTES }));
   }
-  if (startTime.getTime() < Date.now()) {
+  if (startTime.getTime() < Date.now() && !(allowPast && source === "ADMIN")) {
     throw new BookingError(msg("PAST_TIME"));
   }
 }
@@ -279,7 +282,9 @@ export async function cancelAppointment(
   }
   // מדיניות הביטול חלה גם על הזמנה שלא שולמה: ביטול מאושרת פחות מ-24 שעות לפני תחילתה יוצר חוב במחיר המלא (פעם אחת)
   const now = new Date();
-  const late = appointment.status === "CONFIRMED" && !isAutoRefundEligible({ startTime: appointment.startTime, now });
+  // ביטול ע"י מנהל של הזמנה שנקלטה בדיעבד הוא תיקון רישום, לא ביטול מאוחר של לקוח
+  const correction = requestingUser.role === "ADMIN" && isRetroactive(appointment);
+  const late = appointment.status === "CONFIRMED" && !correction && !isAutoRefundEligible({ startTime: appointment.startTime, now });
 
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.appointment.updateMany({
@@ -315,6 +320,8 @@ export async function createBookingHold(params: {
   notes?: string;
   source?: BookingSource;
   now?: Date;
+  /** ראו validateTimeRange */
+  allowPast?: boolean;
 }) {
   const {
     userId,
@@ -324,9 +331,10 @@ export async function createBookingHold(params: {
     notes,
     source = "WEB",
     now = new Date(),
+    allowPast = false,
   } = params;
 
-  validateTimeRange(startTime, endTime, source);
+  validateTimeRange(startTime, endTime, source, allowPast);
   await assertBookable(startTime, endTime, source, userId);
 
   await ensureRooms();
