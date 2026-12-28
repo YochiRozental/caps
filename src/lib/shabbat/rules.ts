@@ -30,7 +30,12 @@ export function shabbatViolation(start: Date, end: Date): MessageRef | null {
     const from = jerusalemTodayIso(start);
     const to = addDays(jerusalemTodayIso(end), 1);
     if (addDays(from, 7) < to) return msg("SHABBAT_CLOSED"); // טווח ארוך משבוע מכיל שבת
-    for (let date = from; date <= to; date = addDays(date, 1)) {
+    // לא לולאת for עם addDays בסעיף הקידום: הדחיסה של Next משאירה שם קריאה לא מקושרת ("addDays is not defined")
+    // והשרת דוחה כל הזמנה. הבדיקות רצות בלי build ולכן לא תופסות את זה
+    let next = from;
+    while (next <= to) {
+      const date = next;
+      next = addDays(date, 1);
       if (!isHolyDate(date)) continue;
       const closure = closureOfDate(date);
       const blocked = blockedRange(closure);
