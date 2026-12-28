@@ -108,6 +108,9 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
   const outside = TIME_OPTIONS.filter((t) => !inside(t));
   const time = timeTouched ? chosenTime : (open[0] ?? chosenTime);
   const selectedOutside = !!day && !dayClosed && !inside(time);
+  // לתצוגה בלבד (ההרשאה והזמינות נקבעות בשרת). מתעדכן בכל שינוי של תאריך או שעה
+  const [now, setNow] = useState(() => Date.now());
+  const retroactive = !dayClosed && combineDateAndTime(date, time).getTime() < now;
 
   async function createHold() {
     await run(async () => {
@@ -154,11 +157,11 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
         </div>
         <div>
           <label htmlFor="new-date" className="field-label">תאריך</label>
-          <input id="new-date" type="date" value={date} onChange={(e) => { setDate(e.target.value); setTimeTouched(false); }} className="field" />
+          <input id="new-date" type="date" value={date} onChange={(e) => { setDate(e.target.value); setTimeTouched(false); setNow(Date.now()); }} className="field" />
         </div>
         <div>
           <label htmlFor="new-time" className="field-label">שעה</label>
-          <select id="new-time" value={time} onChange={(e) => { setTime(e.target.value); setTimeTouched(true); }} disabled={dayClosed} className="field">
+          <select id="new-time" value={time} onChange={(e) => { setTime(e.target.value); setTimeTouched(true); setNow(Date.now()); }} disabled={dayClosed} className="field">
             {dayClosed ? (
               <option value={time}>{time}</option>
             ) : (
@@ -190,6 +193,12 @@ function BookingStep({ userId, name, resumeHold, onDone, onChanged }: { userId: 
           <p className="text-stone-500">טוען...</p>
         )}
       </div>
+
+      {retroactive && (
+        <p className="rounded-xl bg-amber-50 ring-1 ring-amber-200 px-4 py-3 font-semibold text-amber-800" role="status" data-testid="retro-notice">
+          המועד שנבחר כבר עבר: ההזמנה תירשם כרטרואקטיבית. לא נשלחים ללקוח אישור או תזכורת.
+        </p>
+      )}
 
       <div>
         <label htmlFor="new-notes" className="field-label">הערות</label>

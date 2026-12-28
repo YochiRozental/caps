@@ -11,7 +11,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if ("response" in authed) return authed.response;
 
   try {
-    return NextResponse.json(await confirmBookingFromBalance({ appointmentId: id, userId: authed.userId, provider }));
+    return NextResponse.json(await confirmBookingFromBalance({ appointmentId: id, userId: authed.userId, provider, byAdmin: true }));
   } catch (err) {
     return errorResponse(err);
   }
