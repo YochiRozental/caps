@@ -141,3 +141,22 @@ test("כשכל התיקיות נדחות נרשמת הסיבה, בלי המפת�
   assert.match(line, /FORBIDDEN: token \*\*\* blocked/);
   assert.ok(!line.includes("secret-key"), line);
 });
+
+test("תקלת רשת רגעית בתיקייה: ניסיון נוסף באותה טעינה, ותקלה מתמשכת נרשמת", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const calls = new Map<string, number>();
+  const fetcher = (async (_url: string, init: { body: URLSearchParams }) => {
+    const path = init.body.get("path")!;
+    const n = (calls.get(path) ?? 0) + 1;
+    calls.set(path, n);
+    if (path.endsWith("/10") && n === 1) throw new TypeError("fetch failed");
+    if (path.endsWith("/9")) throw new TypeError("fetch failed");
+    return { status: 200, json: async () => ({ responseStatus: "OK", files: [] }) };
+  }) as unknown as typeof fetch;
+  await new YemotRecordings("key", fetcher).refresh();
+  const line = String(log.mock.calls[0]!.arguments[0]);
+  assert.doesNotMatch(line, /10 \(TypeError\)/);
+  assert.match(line, /9 \(TypeError\)/);
+  assert.equal(calls.size, 10);
+  assert.deepEqual([...calls].filter(([, n]) => n > 1).map(([path, n]) => [path.split("/").at(-1), n]).sort(), [["10", 2], ["9", 3]]);
+});
