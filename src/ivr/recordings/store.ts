@@ -41,6 +41,8 @@ function mapRecordings(dir: string, files: RemoteRecording[]): Map<string, strin
 export const LIST_URL = "https://www.call2all.co.il/ym/api/GetIVR2Dir";
 const TTL_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 5_000;
+/** תקלת רשת רגעית (TypeError של fetch, או פסק זמן) בתיקייה אחת: בלי ניסיון נוסף ההודעות שלה מוקראות עד הטעינה הבאה */
+const ATTEMPTS = 3;
 
 export class YemotRecordings implements Recordings {
   /** לכל תיקייה: נתיב הקטלוג -> הנתיב בפועל בימות */
@@ -99,7 +101,7 @@ export class YemotRecordings implements Recordings {
   }
 
   /** מחרוזת = למה לא ניתן לקבל את הרשימה (הקודמת נשמרת) */
-  private async list(folder: number): Promise<Map<string, string> | string> {
+  private async list(folder: number, attempt = 1): Promise<Map<string, string> | string> {
     try {
       const response = await this.fetcher(LIST_URL, {
         method: "POST",
@@ -114,6 +116,7 @@ export class YemotRecordings implements Recordings {
       }
       return mapRecordings(`${RECORDINGS_ROOT}/${folder}`, data.files);
     } catch (err) {
+      if (attempt < ATTEMPTS) return this.list(folder, attempt + 1);
       return err instanceof Error ? err.name : "unknown error";
     }
   }
