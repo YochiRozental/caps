@@ -1,3 +1,4 @@
+import { startCallSync } from "@/lib/calls/yemot/scheduler";
 import { ensureCurrentLegalVersions } from "@/lib/legal";
 
 /**
@@ -18,3 +19,4 @@ async function registerLegalVersions() {
 }
 
 await registerLegalVersions();
+startCallSync();

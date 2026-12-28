@@ -50,6 +50,7 @@ export const ATTEMPT_LABELS: Record<string, string> = {
   no_answer: "לא ענה",
   busy: "תפוס",
   rejected: "נדחה",
+  canceled: "המתקשר ניתק",
 };
 
 export const callsChangedEvent = "calls:changed";

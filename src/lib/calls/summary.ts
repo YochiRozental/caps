@@ -9,7 +9,7 @@ export type EventData = {
   topic?: string;
   agentName?: string;
   agentPhone?: string;
-  result?: "answered" | "no_answer" | "busy" | "rejected";
+  result?: "answered" | "no_answer" | "busy" | "rejected" | "canceled";
   waitSec?: number;
   talkSec?: number;
   recordingRef?: string;
@@ -20,7 +20,7 @@ export type EventData = {
 export type CallEventInput = { source: string; type: EventType; occurredAt: Date; data?: EventData; key?: string };
 
 const STRING_FIELDS = ["extension", "topic", "agentName", "agentPhone", "recordingRef"] as const;
-const RESULTS = ["answered", "no_answer", "busy", "rejected"];
+const RESULTS = ["answered", "no_answer", "busy", "rejected", "canceled"];
 
 export function cleanData(data: Record<string, unknown> | undefined): EventData {
   const out: Record<string, unknown> = {};
@@ -28,7 +28,7 @@ export function cleanData(data: Record<string, unknown> | undefined): EventData 
   for (const k of STRING_FIELDS) if (typeof data[k] === "string" && data[k]) out[k] = (data[k] as string).slice(0, 200);
   for (const k of ["waitSec", "talkSec"]) if (Number.isInteger(data[k]) && (data[k] as number) >= 0) out[k] = data[k];
   if (typeof data.result === "string" && RESULTS.includes(data.result)) out.result = data.result;
-  if (data.complete === true) out.complete = true;
+  if (typeof data.complete === "boolean") out.complete = data.complete;
   return out as EventData;
 }
 
@@ -46,7 +46,8 @@ export function summarizeCall(events: { type: string; occurredAt: Date; data?: u
   const voicemail = of("VOICEMAIL")[0];
   const queued = of("QUEUE_ENTER");
   const agentRequested = Boolean(queued.length || attempts.length || answer);
-  const complete = data.some((e) => e.d.complete);
+  // המידע העדכני קובע: שיחה שהתארכה אחרי סנכרון קודם לא נשארת "מלאה" בגלל חלק ישן
+  const complete = [...data].reverse().find((e) => e.d.complete !== undefined)?.d.complete === true;
   const results = attempts.map((a) => a.d.result);
 
   let outcome: Outcome;
@@ -56,6 +57,7 @@ export function summarizeCall(events: { type: string; occurredAt: Date; data?: u
   else if (!endedAt) outcome = "ACTIVE";
   else if (results.length && results.every((r) => r === "busy")) outcome = "BUSY";
   else if (results.length && results.every((r) => r === "rejected")) outcome = "REJECTED";
+  else if (results.at(-1) === "canceled") outcome = "ABANDONED";
   else if (results.includes("no_answer")) outcome = "NO_ANSWER";
   else if (!complete) outcome = "UNKNOWN";
   else outcome = agentRequested ? "ABANDONED" : "SELF_SERVICE";
@@ -72,7 +74,8 @@ export function summarizeCall(events: { type: string; occurredAt: Date; data?: u
     agentRequested,
     waitSec: last("waitSec"),
     talkSec: last("talkSec"),
-    agentName: answer?.d.agentName ?? null,
+    // ימות מדווחת מספר בלבד: בלי שם ידוע, הנציג מזוהה לפי המספר
+    agentName: answer?.d.agentName ?? answer?.d.agentPhone ?? null,
     agentPhone: answer?.d.agentPhone ?? null,
     topics: [...new Set(data.map((e) => e.d.topic).filter((t): t is string => Boolean(t)))],
     recordingRef: last("recordingRef"),

@@ -153,4 +153,51 @@ describe("יומן שיחות: מול PostgreSQL מקומי", { skip: !testUrl &
     const broken = createIvrCallRecorder({ callLog: { createMany: async () => Promise.reject(new Error("down")) } } as unknown as PrismaClient);
     await broken({ type: "start", callId: "x" });
   });
+
+  test("סנכרון ימות: כשל והתאוששות, ייבוא חוזר בלי כפילויות, ומיזוג עם אירועי שרת המענה", async () => {
+    const { syncYemotCalls, readSyncState } = await import("@/lib/calls/yemot/sync");
+    await prisma.systemSetting.deleteMany({ where: { key: "callLogSync" } });
+    const visit = { CallId: "y1", Phone: "0501111111", IncomingDID: "0831111111", Folder: "1", EnterDate: "28/12/2026", EnterTime: "12:00:00", ExitTime: "12:00:30" };
+    const routing = [{ Folder: "1", Phone: "0509999999", Date: "01/12/2026", Time: "10:00:00", DialStatus: "CANCEL" }];
+    let down = true;
+    const reports: string[] = [];
+    const client = {
+      listFiles: async (path: string) => {
+        if (down) throw new Error("down");
+        return path === "/Log" ? [{ name: "LogFolderEnterExit-2026-11.ymgr" }, { name: "LogFolderEnterExit-2026-12.ymgr" }] : [];
+      },
+      report: async (path: string) => {
+        reports.push(path);
+        return path.includes("Routing") ? routing : path.includes("2026-12") ? [visit] : [];
+      },
+      download: async () => new ArrayBuffer(0),
+    };
+    const sync = () => syncYemotCalls(prisma, client, new Date("2026-12-28T12:00:00Z"))!;
+    mock.method(console, "error", () => {});
+    assert.equal((await sync()).ok, false);
+    assert.equal(await prisma.callLog.count(), 0);
+
+    // שרת המענה קלט את השיחה לפני הסנכרון
+    await lib.ingestCall(prisma, { provider: "yemot", providerCallId: "y1", callerPhone: "0501111111", events: [{ source: "ivr", type: "CALL_START", occurredAt: new Date("2026-12-28T10:00:01Z"), key: "once" }] });
+
+    down = false;
+    const first = await sync();
+    assert.equal(first.changed, 1);
+    assert.ok(first.fullDoneAt && reports.some((r) => r.includes("2026-11")), "הסנכרון הראשון מייבא את כל ההיסטוריה");
+    let row = await prisma.callLog.findFirstOrThrow();
+    assert.equal(row.outcome, "UNKNOWN", "שורת הניתוב טרם הגיעה");
+
+    // שורת הניתוב הגיעה באיחור: אותה שיחה מתעדכנת
+    routing.push({ Folder: "1", Phone: "0501111111", Date: "28/12/2026", Time: "12:00:30", DialStatus: "NOANSWER" });
+    reports.length = 0;
+    assert.equal((await sync()).changed, 1);
+    assert.ok(!reports.some((r) => r.includes("2026-11")), "סנכרון שוטף קורא את החודש הנוכחי בלבד");
+    assert.equal((await sync()).changed, 0);
+    assert.equal(await prisma.callLog.count(), 1);
+    row = await prisma.callLog.findFirstOrThrow();
+    assert.equal(row.outcome, "NO_ANSWER");
+    assert.equal(row.handling, "PENDING");
+    assert.equal(row.userId, ids.client);
+    assert.equal((await readSyncState(prisma))?.ok, true);
+  });
 });
