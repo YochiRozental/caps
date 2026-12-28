@@ -289,7 +289,6 @@
 | קובץ | מזהה | נוסח |
 |---|---|---|
 | `001.wav` | `service.menu` | לשיחה עם נציג 1, להשארת הודעה 2, לביטול עסקה 3, לדרכי התקשרות 4 |
-| `002.wav` | `service.noRepresentative` | כרגע אין מענה, להשארת הודעה 2 |
 | `003.wav` | `service.contact` | טלפון ווואטסאפ 0534841223, דואר אלקטרוני info כרוכית caps נקודה co נקודה il |
 | `004.wav` | `service.inquiryLimit` | הגעתם למגבלת הפניות, נסו מאוחר יותר |
 | `005.wav` | `service.sendRecording` | לשליחה 1, להקלטה מחדש 2, לביטול 3 |
@@ -302,3 +301,4 @@
 | `012.wav` | `service.callbackNumber` | הקישו מספר לחזרה וסולמית |
 | `013.wav` | `service.confirmCallback` | לאישור 1, למספר אחר 2 |
 | `014.wav` | `service.cancelReceived` | בקשת הביטול נמסרה |
+| `015.wav` | `service.noAnswer` | לא הצלחנו לענות כרגע |
