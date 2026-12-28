@@ -222,3 +222,25 @@ describe("לוגים", () => {
     }
   });
 });
+
+describe("אירועי יומן השיחות", () => {
+  test("תחילת שיחה וניתוק מדווחים, ותקלה בתיעוד לא משפיעה על התשובה לשיחה", async () => {
+    const events: string[] = [];
+    const logged = await startApp(
+      createIvrApp({
+        secret: SECRET,
+        line: members,
+        onCallEvent: (e) => {
+          events.push(`${e.type}:${e.callId}:${e.phone}:${e.did}`);
+          throw new Error("log is down");
+        },
+      }),
+    );
+    const id = newCallId();
+    const reply = await send(logged.base, path("line"), "GET", base(id));
+    assert.match(reply.text, /^read=/);
+    await send(logged.base, path("line"), "GET", [...base(id), ["hangup", "yes"]]);
+    await logged.close();
+    assert.deepEqual(events, [`start:${id}:${PHONE}:035551234`, `hangup:${id}:${PHONE}:035551234`]);
+  });
+});

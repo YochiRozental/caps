@@ -2,6 +2,7 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { YemotRouter } from "yemot-router2";
 import type { Call } from "yemot-router2";
+import type { IvrCallEvent } from "@/lib/calls/ivr-recorder";
 
 /**
  * בניית אפליקציית ה-IVR: נתב ימות המשיח + הקשחת בקשות + לוגים בטוחים. נפרד מ-server.ts כדי שאפשר יהיה לבדוק
@@ -80,8 +81,14 @@ function errorOrigin(error: unknown): string {
   return frames ? ` at ${frames.slice(0, 3).join(" < ")}` : "";
 }
 
-export function createIvrApp(params: { secret: string; line: IvrHandler }) {
-  const { secret, line } = params;
+export function createIvrApp(params: { secret: string; line: IvrHandler; onCallEvent?: (event: IvrCallEvent) => unknown }) {
+  const { secret, line, onCallEvent } = params;
+  // תיעוד ליומן השיחות: לא ממתינים לו, ושגיאה בו לא מגיעה לשיחה
+  const report = (type: IvrCallEvent["type"], call: Call) => {
+    try {
+      void Promise.resolve(onCallEvent?.({ type, callId: call.callId, phone: call.phone, did: call.did, extension: call.extension })).catch(() => {});
+    } catch {}
+  };
 
   const router = YemotRouter({
     // printLog של הספרייה רושם את מספר הטלפון של המתקשר (ApiPhone) ולכן כבוי. הלוגים התפעוליים הרלוונטיים
@@ -104,9 +111,11 @@ export function createIvrApp(params: { secret: string; line: IvrHandler }) {
   router.events.on("new_call", (call) => {
     // בכוונה בלי מספר הטלפון של המתקשר בלוג
     console.log(`[ivr] new call ${call.callId} extension=${call.extension}`);
+    report("start", call);
   });
   router.events.on("call_hangup", (call) => {
     console.log(`[ivr] call ${call.callId} hung up`);
+    report("hangup", call);
   });
 
   // אותה לוגיקה בדיוק לשתי השיטות: GET (כפי שהיה) ו-POST (api_url_post=yes של ימות המשיח)

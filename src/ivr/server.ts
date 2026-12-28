@@ -4,6 +4,7 @@ import { readLineConfig } from "@/ivr/config";
 import { lineHandler } from "@/ivr/flows/entry";
 import { YemotRecordings } from "@/ivr/recordings/store";
 import { databaseTarget, isTestDatabase } from "@/lib/payments/sim-provider";
+import { createIvrCallRecorder } from "@/lib/calls/ivr-recorder";
 import { prisma } from "@/lib/prisma";
 
 const secret = process.env.IVR_SHARED_SECRET;
@@ -18,7 +19,7 @@ const config = readLineConfig();
 // הקלטות המערכת: בלי מפתח אין פניות לימות, והכול מוקרא
 const recordingsKey = process.env.YEMOT_RECORDINGS_API_KEY?.trim();
 const recordings = recordingsKey ? new YemotRecordings(recordingsKey) : undefined;
-const app = createIvrApp({ secret, line: lineHandler(config, recordings) });
+const app = createIvrApp({ secret, line: lineHandler(config, recordings), onCallEvent: createIvrCallRecorder(prisma) });
 
 const port =
   Number(process.env.PORT) ||

@@ -35,6 +35,7 @@ const SUITES = {
   ADMINLISTS_TEST_DATABASE_URL: { db: "clinics_adminlists_test", files: ["src/lib/admin/admin-lists.test.ts"] },
   MANUALORDER_TEST_DATABASE_URL: { db: "clinics_manualorder_test", files: ["src/lib/admin/manual-order.test.ts"] },
   RETRO_TEST_DATABASE_URL: { db: "clinics_retro_test", files: ["src/lib/admin/retro-booking.test.ts"] },
+  CALLS_TEST_DATABASE_URL: { db: "clinics_calls_test", files: ["src/lib/calls/calls.test.ts"] },
   SHIFTS_TEST_DATABASE_URL: { db: "clinics_shifts_test", files: ["src/lib/shifts/shifts.test.ts"] },
   SESSIONS12_TEST_DATABASE_URL: { db: "clinics_sessions12_test", files: ["src/lib/shifts/sessions12.test.ts"] },
   SHIFTPURCHASE_TEST_DATABASE_URL: { db: "clinics_shiftpurchase_test", files: ["src/lib/shifts/purchase.test.ts"] },

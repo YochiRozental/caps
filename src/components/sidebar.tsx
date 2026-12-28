@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { Icon, Logo, LogoMark, type IconName } from "@/components/ui";
+import { callsChangedEvent } from "@/lib/calls/labels";
 import { useDialogFocus } from "@/components/a11y/use-dialog-focus";
 
 type NavItem = {
@@ -12,7 +13,32 @@ type NavItem = {
   label: string;
   icon: IconName;
   active: boolean;
+  /** מונה ליד הפריט. 0 או חסר = לא מוצג */
+  badge?: number;
 };
+
+/** מספר השיחות הממתינות לטיפול: נטען בכל מעבר עמוד, כל דקה, ומיד אחרי טיפול בשיחה */
+function usePendingCalls(enabled: boolean, pathname: string | null) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const load = () =>
+      fetch("/api/admin/calls/pending-count")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (typeof data?.count === "number") setCount(data.count);
+        })
+        .catch(() => {});
+    void load();
+    const timer = setInterval(load, 60_000);
+    window.addEventListener(callsChangedEvent, load);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(callsChangedEvent, load);
+    };
+  }, [enabled, pathname]);
+  return count;
+}
 
 function NavLink({
   link,
@@ -43,6 +69,12 @@ function NavLink({
         className={`w-5 h-5 shrink-0 ${link.active ? "" : "text-bronze-500"}`}
       />
       {!collapsed && <span className="truncate">{link.label}</span>}
+      {!collapsed && !!link.badge && (
+        <span className="badge ms-auto bg-gold-100 text-gold-600 tabular-nums">
+          {link.badge}
+          <span className="sr-only"> ממתינות לטיפול</span>
+        </span>
+      )}
     </Link>
   );
 }
@@ -231,6 +263,8 @@ export function Sidebar({
   }
   const adminOpen = adminOpenOverride ?? isAdminPath;
 
+  const pendingCalls = usePendingCalls(isAdmin, pathname);
+
   const adminLinks: NavItem[] = [
     {
       href: "/admin",
@@ -301,6 +335,13 @@ export function Sidebar({
       label: "משתמשים",
       icon: "users",
       active: pathname?.startsWith("/admin/users") ?? false,
+    },
+    {
+      href: "/admin/calls",
+      label: "יומן שיחות",
+      icon: "phone",
+      active: pathname?.startsWith("/admin/calls") ?? false,
+      badge: pendingCalls,
     },
     {
       href: "/admin/settings",
