@@ -28,7 +28,9 @@ export async function matchUser(db: PrismaClient | Prisma.TransactionClient, las
  */
 export async function ingestCall(db: PrismaClient, input: CallInput): Promise<string> {
   if (!input.providerCallId || input.events.length === 0) throw new Error("call without id or events");
-  const phone = normalizeCallerPhone(input.callerPhone);
+  // מספר שאינו ישראלי תקין (למשל קידומת מיוחדת) נשמר כספרות, ולא מוצג כחסוי
+  const digits = input.callerPhone?.trim() ?? "";
+  const phone = normalizeCallerPhone(digits) ?? (/^\d{7,15}$/.test(digits) ? digits : null);
   const key = { provider_providerCallId: { provider: input.provider, providerCallId: input.providerCallId } };
 
   // createMany עם skipDuplicates = ON CONFLICT DO NOTHING: מרוץ על יצירת השיחה לא נכשל
@@ -40,17 +42,19 @@ export async function ingestCall(db: PrismaClient, input: CallInput): Promise<st
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CallLog" WHERE provider = ${input.provider} AND "providerCallId" = ${input.providerCallId} FOR UPDATE`;
     const call = await tx.callLog.findUniqueOrThrow({ where: key });
-    await tx.callEvent.createMany({
-      data: input.events.map((e) => ({
-        callId: call.id,
-        source: e.source,
-        type: e.type,
-        occurredAt: e.occurredAt,
-        data: cleanData(e.data),
-        dedupeKey: `${e.source}:${e.type}:${e.key ?? e.occurredAt.toISOString()}`,
-      })),
-      skipDuplicates: true,
-    });
+    // אירוע קיים מתעדכן (למשל תוצאת חיוג שהגיעה באיחור), ואף פעם לא נוצר פעמיים
+    for (const e of input.events) {
+      const dedupeKey = `${e.source}:${e.type}:${e.key ?? e.occurredAt.toISOString()}`;
+      const data = cleanData(e.data);
+      // יומן ניתוב שהתקצר לא מוריד שיחה שכבר ידועה במלואה
+      const existing = data.complete === false ? await tx.callEvent.findUnique({ where: { callId_dedupeKey: { callId: call.id, dedupeKey } }, select: { data: true } }) : null;
+      if ((existing?.data as { complete?: boolean } | null)?.complete) continue;
+      await tx.callEvent.upsert({
+        where: { callId_dedupeKey: { callId: call.id, dedupeKey } },
+        create: { callId: call.id, source: e.source, type: e.type, occurredAt: e.occurredAt, data, dedupeKey },
+        update: e.source === "yemot" ? { data } : {},
+      });
+    }
     const events = await tx.callEvent.findMany({ where: { callId: call.id } });
     const { handling, ...summary } = summarizeCall(events);
     const callerPhone = call.callerPhone ?? phone;

@@ -72,7 +72,7 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
         ["משך כולל", formatDuration(call.durationSec)],
         ["זמן המתנה לנציג", formatDuration(call.waitSec)],
         ["משך השיחה עם הנציג", formatDuration(call.talkSec)],
-        ["הנציג שענה", call.agentName || call.agentPhone ? `${call.agentName ?? ""} ${call.agentPhone ?? ""}`.trim() : "—"],
+        ["הנציג שענה", [...new Set([call.agentName, call.agentPhone].filter(Boolean))].join(" · ") || "—"],
         ["נושא הפנייה", call.topics.join(", ") || "—"],
         ["תוצאת השיחה", OUTCOME_LABELS[call.outcome]],
         ["טופל ע״י", call.handledByName && call.handledAt ? `${call.handledByName}, ${callDateFmt.format(new Date(call.handledAt))}` : "—"],
@@ -128,7 +128,11 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
 
             <section className="space-y-1">
               <h3 className="font-display font-bold text-stone-900">הקלטה</h3>
-              <p className="text-sm text-stone-500">{call.recordingRef ? "קיימת הקלטה בימות המשיח. ההאזנה מהאתר עדיין לא מחוברת." : "אין הקלטה זמינה לשיחה זו."}</p>
+              {call.recordingRef ? (
+                <audio controls preload="none" className="w-full" src={`/api/admin/calls/${id}/recording`} />
+              ) : (
+                <p className="text-sm text-stone-500">אין הקלטה זמינה לשיחה זו.</p>
+              )}
             </section>
 
             <section className="space-y-3">

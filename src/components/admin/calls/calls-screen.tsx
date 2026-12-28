@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, EmptyState, Icon, Loading, StatCard } from "@/components/ui";
 import { Pager } from "@/components/table-filter";
 import { onTablistKeyDown, tabPanelProps, tabProps } from "@/components/a11y/tabs";
-import { CALL_TABS, HANDLING_LABELS, OUTCOME_LABELS, formatDuration, type CallTab } from "@/lib/calls/labels";
+import { CALL_TABS, HANDLING_LABELS, OUTCOME_LABELS, callsChangedEvent, formatDuration, type CallTab } from "@/lib/calls/labels";
 import { CallDialog } from "./call-dialog";
 import { HANDLING_CLASSES, OUTCOME_CLASSES, callDateFmt, callerName, type CallRow } from "./shared";
 
-type Result = { calls: CallRow[]; total: number; pageSize: number; stats: { total: number; answered: number; self: number; pending: number }; agents: string[] };
+type Result = { calls: CallRow[]; total: number; pageSize: number; stats: { total: number; answered: number; self: number; pending: number }; agents: string[]; sync: { configured: boolean; state: { at: string; ok: boolean } | null } };
 
 const EMPTY = { q: "", from: "", to: "", outcome: "", agent: "", handling: "" };
 const TAB_IDS = CALL_TABS.map((t) => t.id);
@@ -24,6 +24,8 @@ export function CallsScreen({ userId }: { userId?: string }) {
   const [error, setError] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   const query = useMemo(() => {
@@ -50,6 +52,24 @@ export function CallsScreen({ userId }: { userId?: string }) {
     const timer = setInterval(reload, REFRESH_MS);
     return () => clearInterval(timer);
   }, [reload]);
+
+  async function syncNow() {
+    setSyncing(true);
+    setSyncError(null);
+    const res = await fetch("/api/admin/calls/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    if (!res?.ok) setSyncError((await res?.json().catch(() => null))?.error ?? "הסנכרון נכשל");
+    setSyncing(false);
+    reload();
+    window.dispatchEvent(new Event(callsChangedEvent));
+  }
+
+  const syncText = !data
+    ? ""
+    : !data.sync.configured
+      ? "החיבור לימות המשיח לא מוגדר בסביבה הזו."
+      : !data.sync.state
+        ? "טרם בוצע סנכרון."
+        : `סנכרון אחרון: ${callDateFmt.format(new Date(data.sync.state.at))}${data.sync.state.ok ? "" : " (נכשל, יבוצע ניסיון נוסף)"}`;
 
   const set = (patch: Partial<typeof EMPTY>) => {
     setFilters((f) => ({ ...f, ...patch }));
@@ -106,10 +126,12 @@ export function CallsScreen({ userId }: { userId?: string }) {
           ))}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-stone-500">סנכרון מול ימות המשיח עדיין לא מחובר. מוצגות רק שיחות שנקלטו משרת המענה של האתר.</p>
+          <p className="text-xs text-stone-500" role="status">{syncError ?? syncText}</p>
           <div className="flex gap-2">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => set(EMPTY)}>ניקוי סינון</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={reload}>רענון</button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={syncing || !data?.sync.configured} onClick={() => void syncNow()}>
+              {syncing ? "מסנכרן…" : "סנכרון עכשיו"}
+            </button>
             <a className="btn btn-secondary btn-sm" href={`/api/admin/calls/export?${query}`} download>ייצוא ל-CSV</a>
           </div>
         </div>

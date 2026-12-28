@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { jerusalemDayEnd, jerusalemDayStart } from "@/lib/jerusalem-time";
+import { readSyncState } from "@/lib/calls/yemot/sync";
+import { yemotClientFromEnv } from "@/lib/calls/yemot/client";
 import { CALL_TABS, HANDLING_LABELS, MISSED_OUTCOMES, OUTCOME_LABELS, formatDuration, type CallTab, type Handling, type Outcome } from "@/lib/calls/labels";
 
 export const CALLS_PAGE_SIZE = 50;
@@ -71,7 +73,7 @@ export async function listCalls(db: PrismaClient, f: CallFilters, page: number) 
     db.callLog.count({ where: { AND: [base, TAB_WHERE.pending] } }),
     db.callLog.findMany({ where: { agentName: { not: null } }, distinct: ["agentName"], select: { agentName: true }, orderBy: { agentName: "asc" } }),
   ]);
-  return { calls, total, pageSize: CALLS_PAGE_SIZE, stats: { total: all, answered, self, pending }, agents: agents.map((a) => a.agentName as string) };
+  return { calls, total, pageSize: CALLS_PAGE_SIZE, stats: { total: all, answered, self, pending }, agents: agents.map((a) => a.agentName as string), sync: { configured: yemotClientFromEnv() !== null, state: await readSyncState(db) } };
 }
 
 const csvDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
