@@ -142,6 +142,16 @@ describe("יומן שיחות: מול PostgreSQL מקומי", { skip: !testUrl &
     session = { user: { id: ids.admin, name: "admin" } };
     assert.equal((await routes.one.PATCH(req({ handling: "DONE" }, "cross-site"), ctx)).status, 403);
     assert.deepEqual(await all(session), [200, 200, 200, 200, 200, 200]);
+
+    // סנכרון ידני והקלטה: אותה אכיפה. בבדיקה אין מפתח ימות, ולכן מנהל מקבל 503
+    delete process.env.YEMOT_CALLLOG_API_KEY;
+    const sync = (await import("@/app/api/admin/calls/sync/route")).POST;
+    const recording = (await import("@/app/api/admin/calls/[id]/recording/route")).GET;
+    for (const [who, expected] of [[null, [403, 403]], [{ user: { id: ids.client, name: "client" } }, [403, 403]], [session, [503, 404]]] as const) {
+      session = who;
+      assert.deepEqual([(await sync(req({}))).status, (await recording(req(), ctx)).status], expected);
+    }
+    assert.equal((await sync(req({}, "cross-site"))).status, 403);
   });
 
   test("תיעוד ה-IVR: תקלה במסד לא נזרקת החוצה", async () => {
@@ -199,5 +209,11 @@ describe("יומן שיחות: מול PostgreSQL מקומי", { skip: !testUrl &
     assert.equal(row.handling, "PENDING");
     assert.equal(row.userId, ids.client);
     assert.equal((await readSyncState(prisma))?.ok, true);
+
+    // מקטע שנקלט בעבר כשיחה נפרדת ואוחד: הכפילות נמחקת
+    await lib.ingestCall(prisma, { provider: "yemot", providerCallId: "y2", callerPhone: "0501111111", events: [start()] });
+    client.report = async (path: string) => (path.includes("Routing") ? routing : path.includes("2026-12") ? [visit, { ...visit, CallId: "y2", Folder: "1/2", EnterTime: "12:00:30", ExitTime: "12:00:40" }] : []);
+    await sync();
+    assert.deepEqual((await prisma.callLog.findMany()).map((c) => c.providerCallId), ["y1"]);
   });
 });
