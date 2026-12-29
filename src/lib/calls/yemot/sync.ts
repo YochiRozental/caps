@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@/generated/prisma/client";
-import { ingestCall } from "@/lib/calls/ingest";
+import { detachMovedEvents, ingestCall } from "@/lib/calls/ingest";
 import { cleanData } from "@/lib/calls/summary";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import { YemotError, yemotClientFromEnv, type YemotClient } from "@/lib/calls/yemot/client";
@@ -7,8 +7,10 @@ import { matchVoicemails, parseYemotCalls, type ParsedCall } from "@/lib/calls/y
 
 const STATE_KEY = "callLogSync";
 const VOICEMAIL_FOLDER = "99/inquiries";
+/** להעלות כשמשתנה הפענוח: הסבב הבא קורא שוב את כל ההיסטוריה ומתקן שיחות שכבר נקלטו */
+const PARSER_VERSION = 2;
 
-export type SyncState = { at: string; ok: boolean; error?: string; changed: number; fullDoneAt?: string };
+export type SyncState = { at: string; ok: boolean; error?: string; changed: number; fullDoneAt?: string; version?: number };
 
 export async function readSyncState(db: PrismaClient): Promise<SyncState | null> {
   const row = await db.systemSetting.findUnique({ where: { key: STATE_KEY } });
@@ -43,7 +45,7 @@ async function changedCalls(db: PrismaClient, calls: ParsedCall[]) {
 
 async function run(db: PrismaClient, client: YemotClient, now: Date): Promise<SyncState> {
   const previous = await readSyncState(db);
-  const full = !previous?.fullDoneAt;
+  const full = !previous?.fullDoneAt || previous.version !== PARSER_VERSION;
   let state: SyncState;
   try {
     const visits = [];
@@ -53,17 +55,19 @@ async function run(db: PrismaClient, client: YemotClient, now: Date): Promise<Sy
     matchVoicemails(calls, await client.listFiles(`/${VOICEMAIL_FOLDER}`).catch(() => []), VOICEMAIL_FOLDER);
     // מקטע שאוחד לשיחה אחרת ונקלט בעבר כשיחה נפרדת. רשומה שטופלה ידנית או שיש בה הערה אינה נמחקת
     await db.callLog.deleteMany({ where: { provider: "yemot", providerCallId: { in: calls.flatMap((c) => c.absorbed) }, handlingManual: false, notes: { none: {} } } });
+    const voicemails = calls.flatMap((c) => c.events.filter((e) => e.type === "VOICEMAIL").map((e) => ({ providerCallId: c.providerCallId, dedupeKey: `${e.source}:${e.type}:${e.key}` })));
+    await detachMovedEvents(db, "yemot", voicemails);
     const changed = await changedCalls(db, calls);
     let failed = 0;
     for (const call of changed) {
       // שיחה אחת פגומה לא עוצרת את האחרות; היא תנוסה שוב בסבב הבא
       await ingestCall(db, { provider: "yemot", ...call }).catch(() => failed++);
     }
-    state = { at: now.toISOString(), ok: !failed, error: failed ? `ingest_failed:${failed}` : undefined, changed: changed.length - failed, fullDoneAt: previous?.fullDoneAt ?? (failed ? undefined : now.toISOString()) };
+    state = { at: now.toISOString(), ok: !failed, error: failed ? `ingest_failed:${failed}` : undefined, changed: changed.length - failed, fullDoneAt: previous?.fullDoneAt ?? (failed ? undefined : now.toISOString()), version: failed ? previous?.version : PARSER_VERSION };
   } catch (error) {
     const code = error instanceof YemotError ? error.code : "internal";
     console.error(`[calls] sync failed: ${code}`);
-    state = { at: now.toISOString(), ok: false, error: code, changed: 0, fullDoneAt: previous?.fullDoneAt };
+    state = { at: now.toISOString(), ok: false, error: code, changed: 0, fullDoneAt: previous?.fullDoneAt, version: previous?.version };
   }
   const value = JSON.stringify(state);
   await db.systemSetting.upsert({ where: { key: STATE_KEY }, create: { key: STATE_KEY, value }, update: { value } });

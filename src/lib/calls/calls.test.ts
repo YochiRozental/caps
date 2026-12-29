@@ -164,6 +164,21 @@ describe("יומן שיחות: מול PostgreSQL מקומי", { skip: !testUrl &
     await broken({ type: "start", callId: "x" });
   });
 
+  test("הודעה ששויכה לשיחה הלא נכונה עוברת, וניתוק מאמצע השיחה מוחלף", async () => {
+    const voicemail = { source: "yemot", type: "VOICEMAIL" as const, occurredAt: at(60), key: "L1.wav", data: { recordingRef: "99/inquiries/L1.wav" } };
+    const end = (sec: number) => ({ source: "yemot", type: "HANGUP" as const, occurredAt: at(sec), key: `end:${sec}`, data: { complete: true } });
+    const first = await call("first", "0501111111", [start(), end(10)]);
+    await call("first", "0501111111", [start(), end(30), voicemail]);
+    assert.equal(await prisma.callEvent.count({ where: { callId: first, type: "HANGUP" } }), 1);
+    assert.equal((await prisma.callLog.findUniqueOrThrow({ where: { id: first } })).outcome, "VOICEMAIL");
+
+    const second = await call("second", "0501111111", [start(40), end(70), voicemail]);
+    await lib.detachMovedEvents(prisma, "yemot", [{ providerCallId: "second", dedupeKey: "yemot:VOICEMAIL:L1.wav" }]);
+    const [a, b] = await Promise.all([first, second].map((id) => prisma.callLog.findUniqueOrThrow({ where: { id } })));
+    assert.deepEqual([a.outcome, a.handling, a.recordingRef], ["SELF_SERVICE", "NONE", null]);
+    assert.deepEqual([b.outcome, b.handling, b.recordingRef], ["VOICEMAIL", "PENDING", "99/inquiries/L1.wav"]);
+  });
+
   test("סנכרון ימות: כשל והתאוששות, ייבוא חוזר בלי כפילויות, ומיזוג עם אירועי שרת המענה", async () => {
     const { syncYemotCalls, readSyncState } = await import("@/lib/calls/yemot/sync");
     await prisma.systemSetting.deleteMany({ where: { key: "callLogSync" } });

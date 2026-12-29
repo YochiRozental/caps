@@ -23,7 +23,7 @@ test("שעון ישראל, כולל שניות; קלט לא תקין אינו מ
 test("נציג ענה: המתנה וזמן שיחה מתוך DialTime ו-AnswerTime", () => {
   const { s } = one([visit("a", "1", "10:44:49", "10:50:51")], [route("1", "10:50:51", "ANSWER", { DialTime: "365", AnswerTime: "352" })]);
   assert.equal(s.outcome, "ANSWERED");
-  assert.equal(s.waitSec, 13);
+  assert.equal(s.waitSec, 10);
   assert.equal(s.talkSec, 352);
   assert.equal(s.agentPhone, "0532222222");
   assert.equal(s.handling, "NONE");
@@ -93,6 +93,21 @@ test("הודעה קולית משויכת לשיחה; הקלטת שם אינה ה
   assert.equal(s.outcome, "VOICEMAIL");
   assert.equal(s.handling, "PENDING");
   assert.equal(s.recordingRef, "99/inquiries/R123.wav");
+});
+
+test("בשיחה שעברה בין שלוחות DialTime נמדד מתחילת השיחה: ההמתנה היא זמן הצלצול בלבד", () => {
+  const { s } = one(
+    [visit("a", "2", "11:52:56", "11:54:24"), visit("b", "3", "11:54:24", "11:54:54"), visit("c", "3/1", "11:54:54", "11:55:45")],
+    [route("3", "11:54:54", "NOANSWER"), route("3/1", "11:55:45", "ANSWER", { DialTime: "171", AnswerTime: "43" })],
+  );
+  assert.equal(s.waitSec, 38);
+  assert.equal(s.talkSec, 43);
+});
+
+test("הודעה בשיחה שהתחילה שניות אחרי שיחה אחרת מאותו מספר משויכת לשיחה הנכונה", () => {
+  const calls = parseYemotCalls([visit("a", "2", "11:52:56", "11:55:45"), visit("b", "2", "11:55:58", "11:57:11")], []);
+  matchVoicemails(calls, [{ name: "L1.wav", phone: "0501111111", mtime: "27/12/2026 11:56" }], "99/inquiries");
+  assert.deepEqual(calls.map((c) => summarizeCall(c.events).outcome), ["SELF_SERVICE", "VOICEMAIL"]);
 });
 
 test("הלקוח שולח את המפתח בכותרת בלבד, ושגיאה לא חושפת אותו", async () => {
