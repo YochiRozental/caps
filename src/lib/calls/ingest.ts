@@ -55,6 +55,9 @@ export async function ingestCall(db: PrismaClient, input: CallInput): Promise<st
         update: e.source === "yemot" ? { data } : {},
       });
     }
+    // דוח שנקרא באמצע שיחה מדווח ניתוק בסוף המקטע שכבר הסתיים. הניתוק העדכני מחליף אותו
+    const hangups = input.events.filter((e) => e.source === "yemot" && e.type === "HANGUP").map((e) => `yemot:HANGUP:${e.key ?? e.occurredAt.toISOString()}`);
+    if (hangups.length) await tx.callEvent.deleteMany({ where: { callId: call.id, source: "yemot", type: "HANGUP", dedupeKey: { notIn: hangups } } });
     const events = await tx.callEvent.findMany({ where: { callId: call.id } });
     const { handling, ...summary } = summarizeCall(events);
     const callerPhone = call.callerPhone ?? phone;
@@ -72,6 +75,21 @@ export async function ingestCall(db: PrismaClient, input: CallInput): Promise<st
     });
     return call.id;
   });
+}
+
+/** אירוע שהמקור משייך עכשיו לשיחה אחרת (למשל הודעה קולית) מוסר מהשיחה הקודמת, והסיכום שלה מחושב מחדש */
+export async function detachMovedEvents(db: PrismaClient, provider: string, owners: { providerCallId: string; dedupeKey: string }[]) {
+  for (const { providerCallId, dedupeKey } of owners) {
+    const stale = await db.callEvent.findMany({ where: { dedupeKey, call: { provider, providerCallId: { not: providerCallId } } }, select: { id: true, callId: true } });
+    for (const { id, callId } of stale) {
+      await db.$transaction(async (tx) => {
+        await tx.callEvent.delete({ where: { id } });
+        const call = await tx.callLog.findUniqueOrThrow({ where: { id: callId }, select: { handlingManual: true } });
+        const { handling, ...summary } = summarizeCall(await tx.callEvent.findMany({ where: { callId } }));
+        await tx.callLog.update({ where: { id: callId }, data: { ...summary, ...(call.handlingManual ? {} : { handling }) } });
+      });
+    }
+  }
 }
 
 /** שיחה שנשארה "פעילה" זמן רב בלי אירוע ניתוק: התוצאה לא ידועה */

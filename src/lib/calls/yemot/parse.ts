@@ -91,10 +91,10 @@ export function parseYemotCalls(visitRows: Row[], routingRows: Row[]): ParsedCal
       for (const a of v.attempts) {
         const result = DIAL_STATUS[a.DialStatus ?? ""];
         if (!result) complete = false;
-        const dial = Number(a.DialTime);
+        // AnswerTime = משך השיחה עם הנציג. DialTime נמדד מתחילת השיחה כולה (כולל המענה וניסיונות קודמים), ולכן ההמתנה מחושבת מהשהות בשלוחה
         const talk = Number(a.AnswerTime);
-        const answered = result === "answered" && Number.isInteger(dial) && Number.isInteger(talk);
-        const waited = answered ? Math.max(0, dial - talk) : Math.round((v.end - v.start) / 1000);
+        const answered = result === "answered" && Number.isInteger(talk);
+        const waited = Math.max(0, Math.round((v.end - v.start) / 1000) - (answered ? talk : 0));
         waitSec = (waitSec ?? 0) + waited;
         add("AGENT_ATTEMPT", v.end, `${vKey}:${a.Time}:${a.Routing ?? ""}`, { result, agentPhone: a.Routing || undefined, talkSec: answered ? talk : undefined, extension: v.folder });
       }
@@ -115,11 +115,20 @@ export function matchVoicemails(calls: ParsedCall[], files: { name: string; phon
     const [date, time] = (file.mtime ?? "").split(" ");
     const at = parseYemotTime(date, time)?.getTime();
     if (at === undefined || !file.phone) continue;
-    const call = calls.find((c) => {
-      const times = c.events.map((e) => e.occurredAt.getTime());
-      // mtime בדיוק של דקה
-      return c.callerPhone === file.phone && at >= Math.min(...times) - 60_000 && at <= Math.max(...times) + 120_000;
-    });
+    // mtime בדיוק של דקה, ולכן כמה שיחות סמוכות יכולות להתאים: נבחרת זו שחופפת לדקה הזו יותר מכולן,
+    // ורק אם אף אחת לא חופפת, הקרובה ביותר (עד דקה לפני ושתי דקות אחרי)
+    let call: ParsedCall | undefined;
+    let best = -Infinity;
+    for (const c of calls) {
+      if (c.callerPhone !== file.phone) continue;
+      const times = c.events.filter((e) => e.type !== "VOICEMAIL").map((e) => e.occurredAt.getTime());
+      const start = Math.min(...times);
+      const end = Math.max(...times);
+      if (at < start - 60_000 || at > end + 120_000) continue;
+      // חיובי = משך החפיפה, שלילי = המרחק מהדקה של הקובץ
+      const overlap = Math.min(end, at + 60_000) - Math.max(start, at);
+      if (overlap > best) [call, best] = [c, overlap];
+    }
     call?.events.push({ source: "yemot", type: "VOICEMAIL", occurredAt: new Date(at), key: file.name, data: { recordingRef: `${folder}/${file.name}` } });
   }
 }
