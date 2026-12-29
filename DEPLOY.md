@@ -23,6 +23,20 @@
 - שירותי ה-Cron: `caps-payment-recovery` (Staging) מקושר לענף `staging`; `caps-production-payment-recovery` (Production) מקושר ל-`main`. בשניהם Auto-Deploy כבוי. הסקריפט (`scripts/cron-payment-recovery.mjs`) זהה, וההפרדה בין הסביבות נעשית במשתני הסביבה (כתובת היעד, `CRON_SECRET` ועוד) ולוח הזמנים (`*/15 * * * *`), שאינם תלויים בענף.
 - **מתי נדרשת פריסת Cron:** רק כשהשינוי נוגע בקוד שה-Cron מריץ או בבנייה שלו: `scripts/cron-payment-recovery.mjs`, מה שהוא מייבא, `package.json`/`package-lock.json` (שלב `npm ci`), או הפקודות/לוח הזמנים. שינוי אחר באפליקציה אינו דורש פריסת Cron (הוא קורא לנקודות הקצה של שירות ה-Web). כשנדרש: ב-Staging, אחרי מיזוג ל-`staging`, Manual Deploy → Deploy latest commit ב-`caps-payment-recovery`; ב-Production, רק אחרי אישור ומיזוג ל-`main`, Deploy latest commit ב-`caps-production-payment-recovery`. שינוי ענף ב-Render מפעיל פריסה אוטומטית אחת של אותו שירות. בכל פריסה: לאמת ש-`staging`/`main` המרוחק מכיל רק את המיועד.
 
+### פקודות הבנייה ומיגרציות (עודכן 29.12.2026)
+
+הפקודות מוגדרות ב-Render (Settings → Build Command), לא בקוד. הן גוברות על כל פקודת בנייה אחרת שמופיעה בהמשך המסמך.
+
+| שירות | Build Command |
+|---|---|
+| `caps` (Production) | `npm install && npx prisma generate && DATABASE_URL="$(echo "$DATABASE_URL" \| sed 's/-pooler\././')" npx prisma migrate deploy && npm run build` |
+| `caps-staging` | `npm ci && npx prisma generate && DATABASE_URL="$(echo "$DATABASE_URL" \| sed 's/-pooler\././')" npx prisma migrate deploy && npm run build` |
+
+- רק `prisma migrate deploy` מתחבר ל-Neon ישירות: ה-`sed` מסיר את `-pooler` משם המארח, לאותה פקודה בלבד. אותו endpoint ואותו מסד. האתר עצמו ממשיך לעבוד דרך ה-pooler, ומשתני הסביבה לא השתנו.
+- מנגנון נעילת המיגרציות של Prisma נשאר פעיל (אין להגדיר `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK`).
+- אימות: בלוג הבנייה, בשורת `Datasource`, שם המארח בלי `-pooler` והמסד `neondb`.
+- **`P1002 ... pg_advisory_lock(72707369)`:** הגרסה הקודמת נשארת באוויר. ככל הנראה (הסקה) נעילה מהרצה דרך ה-pooler נשארה תקועה בחיבור שלו; להמתין ולפרוס שוב. כך קרה ב-29.12.2026, גם בפריסה הראשונה עם החיבור הישיר, וכעבור כ-25 דקות הפריסה הצליחה.
+
 מסמך תפעולי. הכול כאן נבדק מול הקוד ומול מצב Neon בקריאה בלבד (ללא שינוי בנתונים). **שום שלב כאן לא בוצע עדיין.**
 
 ## 0. מצב נוכחי שנבדק
