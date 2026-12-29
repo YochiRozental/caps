@@ -19,7 +19,8 @@ import { BookingError } from "@/lib/booking-error";
 import { PaymentFlowError } from "@/lib/payments/shared";
 import { ShiftError } from "@/lib/shifts/errors";
 import { FinanceError } from "@/lib/finance/errors";
-import { closedDayViolation, hoursRejection, type HoursWindow } from "@/lib/opening-hours";
+import { hoursRejection, type HoursWindow } from "@/lib/opening-hours";
+import { shabbatViolation } from "@/lib/shabbat/rules";
 import { EMAIL_NOT_VERIFIED_BODY } from "@/lib/email-verification-policy";
 
 const SRC = path.join(process.cwd(), "src");
@@ -171,7 +172,7 @@ test("דחיית שעות פעילות: ללקוח הודעה כללית בלי 
   assert.doesNotMatch(renderMessage(rejection!), /בנים|בנות/);
   assert.equal(hoursRejection(girlsOnly, start, end, "ADMIN", "BOYS"), null);
 
-  const sat = closedDayViolation(new Date("2030-01-05T08:00:00Z"), new Date("2030-01-05T09:00:00Z"));
+  const sat = shabbatViolation(new Date("2030-01-05T08:00:00Z"), new Date("2030-01-05T09:00:00Z"));
   assert.deepEqual(sat, msg("SHABBAT_CLOSED"));
 });
 

@@ -1,4 +1,5 @@
 import { after, before, beforeEach, describe, mock, test } from "node:test";
+import { dayLimit } from "@/lib/shabbat/rules";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@/generated/prisma/client";
 
@@ -10,7 +11,7 @@ const CODE = "007#*aB";
 
 const monday = (() => {
   const d = new Date(Date.now() + 14 * 24 * HOUR);
-  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  while (d.getUTCDay() !== 1 || dayLimit(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 })();
 

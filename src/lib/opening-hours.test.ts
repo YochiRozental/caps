@@ -8,10 +8,8 @@ import {
   trackForGender,
   DEFAULT_WEEKDAY_ACTIVITY,
   isActivityType,
-  isClosedDate,
   hoursRejection,
   bookingViolation,
-  closedDayViolation,
   jerusalemParts,
   defaultDayWindow,
   dayForTrack,
@@ -19,7 +17,7 @@ import {
   explainUnavailable,
   fitsOpening,
   resolveDay,
-  OPEN_WEEKDAYS,
+  WEEKDAYS,
   validateWindows,
   weeklyDayClosed,
   weeklyDefaultActivity,
@@ -27,6 +25,7 @@ import {
   type ActivityType,
   type HoursWindow,
 } from "@/lib/opening-hours";
+import { shabbatViolation } from "@/lib/shabbat/rules";
 
 const weekly = (
   weekday: number,
@@ -161,89 +160,22 @@ test("ולידציית חלונות: חפיפה נדחית, חלונות צמו�
 // 2030-01-12 = שבת
 const SAT = "2030-01-12";
 
-test("שבת סגורה תמיד: ברירת מחדל, חריג וחלונות שמורים לא פותחים אותה", () => {
-  assert.deepEqual(OPEN_WEEKDAYS, [0, 1, 2, 3, 4, 5]);
-  const all = [...base, weekly(6, 8, 20), onDate(SAT, 10, 12)];
-  const day = resolveDay(all, SAT);
-  assert.equal(day.closed, true);
-  assert.deepEqual(day.windows, []);
-  assert.match(explainUnavailable(day, 600, 660, "BOYS")!, /סגור/);
-  assert.ok(bookingViolation(all, at(SAT, 10), at(SAT, 11), "BOYS"));
+test("יום שבת (מוצאי שבת): בלי הגדרה פתוח במסלול משפחות; חלון או סגירה של מנהל גוברים", () => {
+  assert.deepEqual(resolveDay(base, SAT).windows, [{ startMinutes: 7 * 60, endMinutes: 24 * 60, activity: "FAMILIES" }]);
+  assert.deepEqual(resolveDay([...base, weekly(6, 18, 22)], SAT).windows.map((w) => [w.startMinutes, w.endMinutes]), [[18 * 60, 22 * 60]]);
+  assert.equal(resolveDay([...base, { ...weekly(6, 7, 24), closed: true, dayDefault: true }], SAT).closed, true);
   assert.equal(
-    bookingViolation(all, at("2030-01-11", 10), at("2030-01-11", 11), "BOYS"),
+    bookingViolation(base, at("2030-01-11", 10), at("2030-01-11", 11), "BOYS"),
     null,
   ); // שישי ללא חלונות מפורשים: ברירת מחדל (בנים) פתוחה
 });
 
-// ---- שבת סגורה לכולם, כולל מנהל ----
 // ‏2030-01-12 שבת; רגעי UTC נבחרו כך שיעמדו בבדיקה לפי שעון ירושלים (חורף UTC+2)
 const iso = (s: string) => new Date(s);
 
-test("closedDayViolation: שבת 00:00–24:00 לפי ירושלים, ללא תלות באזור הזמן של השרת", () => {
-  assert.ok(
-    closedDayViolation(
-      iso("2030-01-12T08:00:00+02:00"),
-      iso("2030-01-12T09:00:00+02:00"),
-    ),
-  );
-  assert.ok(
-    closedDayViolation(
-      iso("2030-01-12T00:00:00+02:00"),
-      iso("2030-01-12T01:00:00+02:00"),
-    ),
-  ); // תחילת שבת
-  assert.ok(
-    closedDayViolation(
-      iso("2030-01-12T23:00:00+02:00"),
-      iso("2030-01-13T00:00:00+02:00"),
-    ),
-  ); // סוף שבת
-  assert.ok(
-    closedDayViolation(
-      iso("2030-01-11T23:30:00+02:00"),
-      iso("2030-01-12T00:30:00+02:00"),
-    ),
-  ); // שישי שחוצה לשבת
-  assert.equal(
-    closedDayViolation(
-      iso("2030-01-11T22:00:00+02:00"),
-      iso("2030-01-12T00:00:00+02:00"),
-    ),
-    null,
-  ); // מסתיים בדיוק בחצות
-  assert.equal(
-    closedDayViolation(
-      iso("2030-01-13T00:00:00+02:00"),
-      iso("2030-01-13T01:00:00+02:00"),
-    ),
-    null,
-  ); // ראשון
-  assert.equal(
-    closedDayViolation(
-      iso("2030-01-10T10:00:00+02:00"),
-      iso("2030-01-10T11:00:00+02:00"),
-    ),
-    null,
-  ); // חמישי
-  // 22:30 UTC בליל שישי = 00:30 שבת בירושלים
-  assert.ok(
-    closedDayViolation(
-      iso("2030-01-11T22:30:00Z"),
-      iso("2030-01-11T23:30:00Z"),
-    ),
-  );
-});
-
-test("שבת חסומה ללא תלות בתפקיד, בחלון שבת שמור או בחריג", () => {
-  const sat = (h: number) =>
-    iso(`2030-01-12T${String(h).padStart(2, "0")}:00:00+02:00`);
-  const opened = [...base, weekly(6, 8, 20), onDate(SAT, 8, 20)];
-  // הסגירה אינה תלויה בחלונות בכלל (closedDayViolation לא מקבלת אותם) וגוברת על פטור המנהל
-  assert.ok(closedDayViolation(sat(10), sat(11)));
-  // יום סגור חוסם גם מנהל, גם דרך לוח השעות (resolveDay) וגם דרך הבדיקה הטהורה שלפני הגישה למסד
-  assert.ok(hoursRejection(opened, sat(10), sat(11), "ADMIN", "BOYS"));
-  for (const source of ["WEB", "IVR"])
-    assert.ok(hoursRejection(opened, sat(10), sat(11), source, "BOYS"), source);
+test("שבת חסומה ללא תלות בתפקיד, גם כשהוגדרו לה חלונות", () => {
+  // הבדיקה אינה תלויה בחלונות בכלל (היא לא מקבלת אותם) וגוברת על פטור המנהל
+  assert.ok(shabbatViolation(iso("2030-01-12T10:00:00+02:00"), iso("2030-01-12T11:00:00+02:00")));
 });
 
 test("hoursRejection: הרשאת המנהל לחרוג משעות הפעילות בימי חול נשמרת", () => {
@@ -287,7 +219,7 @@ const mixed = [
 
 test("ברירות מחדל שבועיות: ראשון/שלישי/חמישי בנות; שני/רביעי/שישי בנים", () => {
   assert.deepEqual(
-    OPEN_WEEKDAYS.map((d) => DEFAULT_WEEKDAY_ACTIVITY[d]),
+    WEEKDAYS.filter((d) => d !== 6).map((d) => DEFAULT_WEEKDAY_ACTIVITY[d]),
     ["GIRLS", "BOYS", "GIRLS", "BOYS", "GIRLS", "BOYS"],
   );
 });
@@ -414,15 +346,6 @@ test("חריג לתאריך עם מסלול דורס את מסלולי בריר�
   ); // שבוע הבא כרגיל
 });
 
-test("שבת סגורה גם כשיש חלון מסלול שמור", () => {
-  const all = [...mixed, weekly(6, 8, 20, "GIRLS"), onDate(SAT, 8, 20, "BOYS")];
-  assert.equal(resolveDay(all, SAT).closed, true);
-  assert.equal(
-    fitsOpening(resolveDay(all, SAT), 9 * 60, 10 * 60, "GIRLS"),
-    false,
-  );
-});
-
 test("ולידציה: חפיפה נדחית גם בין מסלולים שונים, ומסלול לא תקין נדחה", () => {
   const w = (s: number, e: number, activity: ActivityType) => ({
     startMinutes: s * 60,
@@ -509,10 +432,8 @@ test("jerusalemParts: תאריך, דקות ויום בשבוע לפי ירושל
   }); // חצות: h23, לא 24:00
 });
 
-test("isClosedDate: שבת וקלט לא תקין סגורים; ימי חול פתוחים", () => {
-  assert.equal(isClosedDate("2030-01-12"), true);
-  assert.equal(isClosedDate("2030-01-11"), false);
-  assert.equal(isClosedDate("2030-13-40"), true);
+test("resolveDay: תאריך לא תקין נחשב סגור", () => {
+  assert.equal(resolveDay([], "2030-13-40").closed, true);
 });
 
 test("calendarRange: חלונות + שעה נוספת, מורחב להזמנות מחוץ לפעילות, או כל היממה", () => {
@@ -535,7 +456,7 @@ test("calendarRange: חלונות + שעה נוספת, מורחב להזמנות
     endMinutes: 24 * 60,
   });
   // יום סגור: רק הזמנות קיימות, ללא הזמנות — טווח ברירת מחדל לתצוגה
-  const closed = resolveDay([], SAT);
+  const closed = resolveDay([{ ...weekly(6, 7, 24), closed: true, dayDefault: true }], SAT);
   assert.deepEqual(
     calendarRange(closed, [
       { startMinutes: 10 * 60 + 30, endMinutes: 11 * 60 + 30 },
@@ -617,7 +538,8 @@ test("בלי שום הגדרה: כל יום חול פתוח לפי שעות בר
       false,
     );
   }
-  assert.equal(resolveDay([], SAT).closed, true); // שבת נשארת סגורה
+  // שבת: אותן שעות במסלול משפחות; השעות שלפני צאת השבת נחסמות במגבלת השבת (shabbat/rules)
+  assert.deepEqual(resolveDay([], SAT).windows, [{ startMinutes: 420, endMinutes: 1440, activity: "FAMILIES" }]);
 });
 
 test("מסלול היום שנשמר (שורת dayDefault) קובע את המסלול גם בלי חלונות מפורשים", () => {

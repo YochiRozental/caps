@@ -11,7 +11,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   FAMILIES: "משפחות",
 };
 
-/** מסלול ברירת המחדל לכל יום בשבוע (0 = ראשון): ראשון, שלישי וחמישי — בנות; שני, רביעי ושישי — בנים */
+/** מסלול ברירת המחדל לכל יום בשבוע (0 = ראשון): ראשון, שלישי וחמישי — בנות; שני, רביעי ושישי — בנים; מוצאי שבת — משפחות */
 export const DEFAULT_WEEKDAY_ACTIVITY: Record<number, ActivityType> = {
   0: "GIRLS",
   1: "BOYS",
@@ -19,6 +19,7 @@ export const DEFAULT_WEEKDAY_ACTIVITY: Record<number, ActivityType> = {
   3: "BOYS",
   4: "GIRLS",
   5: "BOYS",
+  6: "FAMILIES",
 };
 
 /**
@@ -46,8 +47,9 @@ export function activityMatches(
 }
 
 /**
- * שעות היום המלא כשלא הוגדרו חלונות מפורשים, לפי היום בשבוע: ראשון עד חמישי 07:00–24:00, שישי 07:00–12:00 (שבת סגורה תמיד),
- * במסלול ברירת המחדל של היום. הגדרה מפורשת של מנהל גוברת עליהן.
+ * שעות היום המלא כשלא הוגדרו חלונות מפורשים, לפי היום בשבוע: שישי 07:00–12:00, כל שאר הימים 07:00–24:00,
+ * במסלול ברירת המחדל של היום. הגדרה מפורשת של מנהל גוברת עליהן. בשבת השעות חלות על מוצאי שבת בלבד: מגבלת השבת
+ * (shabbat/rules) מקדימה את ההתחלה לשעה העגולה שאחרי צאת השבת, בלי צורך בהגדרה של מנהל.
  */
 export function defaultDayWindow(weekday: number): {
   startMinutes: number;
@@ -85,7 +87,31 @@ export type ResolvedDay = {
   note: string | null;
   /** חלונות ממוינים; חלונות צמודים מאותו סוג מאוחדים */
   windows: DayInterval[];
+  /** מגבלת שבת/חג שהופעלה על היום (השרת מחשב, ראו shabbat/rules) */
+  limit?: DayLimit;
 };
+
+/** מגבלת שבת/חג על יום: סגור כולו, ערב (סיום עד שעה), או מוצאי (התחלה משעה) */
+export type DayLimit = {
+  kind: "CLOSED" | "EREV" | "MOTZAEI";
+  note: string;
+  earliestStartMinutes?: number;
+  latestEndMinutes?: number;
+};
+
+export function limitDay(day: ResolvedDay, limit: DayLimit | null): ResolvedDay {
+  if (!limit) return day;
+  if (limit.kind === "CLOSED")
+    return { ...day, closed: true, note: limit.note, windows: [], limit };
+  const windows = day.windows
+    .map((w) => ({
+      ...w,
+      startMinutes: Math.max(w.startMinutes, limit.earliestStartMinutes ?? 0),
+      endMinutes: Math.min(w.endMinutes, limit.latestEndMinutes ?? 24 * 60),
+    }))
+    .filter((w) => w.endMinutes > w.startMinutes);
+  return { ...day, windows, limit };
+}
 
 export const WEEKDAY_LABELS = [
   "ראשון",
@@ -96,8 +122,9 @@ export const WEEKDAY_LABELS = [
   "שישי",
   "שבת",
 ];
-/** ימי שבוע שבהם הקפסולה פתוחה (0 = ראשון ... 5 = שישי). שבת סגורה תמיד — גם חריג לתאריך לא יכול לפתוח אותה */
-export const OPEN_WEEKDAYS = [0, 1, 2, 3, 4, 5];
+/** יום שבת בלוח הניהול: השעות שמוגדרות בו חלות על מוצאי שבת בלבד (השבת עצמה חסומה לפי זמני הכניסה והיציאה) */
+export const SATURDAY = 6;
+export const WEEKDAYS = [0, 1, 2, 3, 4, 5, SATURDAY];
 export const STEP_MINUTES = 5;
 const MAX_WINDOWS_PER_SCOPE = 12;
 
@@ -212,15 +239,6 @@ export function weeklyDefaultActivity(
   return saved?.activity ?? DEFAULT_WEEKDAY_ACTIVITY[weekday] ?? "BOYS";
 }
 
-export function isClosedWeekday(weekday: number): boolean {
-  return !OPEN_WEEKDAYS.includes(weekday);
-}
-
-/** האם התאריך (YYYY-MM-DD) חל ביום סגור קבוע (שבת)? תאריך לא תקין נחשב סגור */
-export function isClosedDate(dateStr: string): boolean {
-  return isClosedWeekday(parseDateKey(dateStr)?.getDay() ?? -1);
-}
-
 /** שעות ברירת המחדל השבועית של יום בשבוע, בפורמט של יום מפוענח */
 export function weeklyDay(all: HoursWindow[], weekday: number): ResolvedDay {
   if (weeklyDayClosed(all, weekday))
@@ -239,11 +257,10 @@ export function weeklyDay(all: HoursWindow[], weekday: number): ResolvedDay {
   return { source: "weekly", closed: false, note: null, windows };
 }
 
-/** חריג לתאריך (אם קיים) דורס לגמרי את ברירת המחדל השבועית של אותו יום. יום סגור קבוע (שבת) גובר על הכול */
+/** חריג לתאריך (אם קיים) דורס לגמרי את ברירת המחדל השבועית של אותו יום. תאריך לא תקין נחשב סגור */
 export function resolveDay(all: HoursWindow[], dateStr: string): ResolvedDay {
-  if (isClosedDate(dateStr)) {
-    return { source: "weekly", closed: true, note: "יום שבת", windows: [] };
-  }
+  const parsed = parseDateKey(dateStr);
+  if (!parsed) return { source: "weekly", closed: true, note: null, windows: [] };
   const exception = all.filter((w) => w.date === dateStr);
   if (exception.length > 0) {
     const closed = exception.some((w) => w.closed);
@@ -254,7 +271,7 @@ export function resolveDay(all: HoursWindow[], dateStr: string): ResolvedDay {
       windows: closed ? [] : mergeIntervals(exception),
     };
   }
-  return weeklyDay(all, parseDateKey(dateStr)?.getDay() ?? -1);
+  return weeklyDay(all, parsed.getDay());
 }
 
 /**
@@ -347,7 +364,7 @@ export function explainUnavailable(
 
 /**
  * האם הזמנה (תאריך+שעות מקומיים) במסלול נתון מותרת לפי ההגדרות? מחזיר הסבר לדחייה או null. זו נקודת האימות היחידה לשרת.
- * הסיום נבדק לפי הרגע האחרון שהוא כולל בפועל (כמו closedDayViolation), כך שהזמנה המסתיימת בדיוק בחצות (24:00) נחשבת
+ * הסיום נבדק לפי הרגע האחרון שהוא כולל בפועל, כך שהזמנה המסתיימת בדיוק בחצות (24:00) נחשבת
  * בתוך היום שבו התחילה ולא "חוצה חצות" ליום הבא.
  */
 export function bookingViolation(
@@ -365,21 +382,6 @@ export function bookingViolation(
     last.minutes + 1,
     track,
   );
-}
-
-/**
- * יום סגור קבוע (שבת, 00:00–24:00 בשעון ירושלים): נחסם לכל התפקידים, כולל מנהל.
- * בודק את תחילת ההזמנה ואת הרגע האחרון שלה (הסיום עצמו אינו נכלל).
- */
-export function closedDayViolation(start: Date, end: Date): MessageRef | null {
-  const last = new Date(Math.max(start.getTime(), end.getTime() - 1));
-  if (
-    isClosedWeekday(jerusalemParts(start).weekday) ||
-    isClosedWeekday(jerusalemParts(last).weekday)
-  ) {
-    return msg("SHABBAT_CLOSED");
-  }
-  return null;
 }
 
 /** יום שהוגדר כסגור (קבוע בשבוע או חריג לתאריך) חוסם הזמנה לכולם, כולל מנהל */
@@ -400,7 +402,7 @@ function closedDayRejection(
 
 /**
  * יום סגור חוסם את כולם (גם מנהל); שעות הפעילות והמסלול נאכפים על כולם מלבד מנהל (source ADMIN),
- * שרשאי לחרוג מהן בימי פעילות. שבת נבדקת בנפרד ותמיד קודם (closedDayViolation).
+ * שרשאי לחרוג מהן בימי פעילות. שבת וחג נבדקים בנפרד ותמיד קודם (shabbatViolation).
  * ללקוח (לא ADMIN) הודעת הדחייה לפי שעות/מסלול היא כללית בלבד (OUTSIDE_HOURS): אין לחשוף את סוג המסלול (בנים/בנות)
  * או את סיבת הדחייה המדויקת.
  */

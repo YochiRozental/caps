@@ -1,4 +1,6 @@
 import { after, before, describe, test } from "node:test";
+import { dayLimit } from "@/lib/shabbat/rules";
+import { dateKey } from "@/lib/opening-hours";
 import assert from "node:assert/strict";
 import type { RunningApp, Method } from "@/ivr/test-harness";
 
@@ -142,7 +144,7 @@ describe(
       // יום שני ושבת בעוד כחודשיים (לפי שעון מקומי, כמו שה-IVR בונה תאריכים)
       const d = new Date();
       d.setDate(d.getDate() + 60);
-      while (d.getDay() !== 1) d.setDate(d.getDate() + 1);
+      while (d.getDay() !== 1 || dayLimit(dateKey(d))) d.setDate(d.getDate() + 1);
       mondayLocal = d;
       const s = new Date(d);
       s.setDate(s.getDate() + 5);

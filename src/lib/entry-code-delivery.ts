@@ -9,6 +9,7 @@ import { sendEmail } from "@/lib/email";
  * מסירת קוד הכניסה באתר: רק ממסך האישור הראשוני של הזמנה שהושלמה, פעם אחת לכל הזמנה ולכל קהל.
  *  - OWNER: המזמין עצמו. מקבל את הקוד להצגה ואסימון לשליחה למייל.
  *  - ADMIN: מנהל שיצר את ההזמנה עבור לקוח. מקבל אסימון לשליחה למייל הלקוח בלבד, לא את הקוד.
+ * הזמנת חדר שכבר הסתיימה (כולל הזמנה רטרואקטיבית) אינה מקבלת קוד: לא חשיפה, לא אסימון ולא שליחה.
  * ה"ראשוני" נאכף בשרת: שורה ייחודית להזמנה, ורק בתוך CONFIRM_WINDOW_MS מרגע האישור.
  */
 export const CONFIRM_WINDOW_MS = 30 * 60_000;
@@ -43,9 +44,9 @@ async function completedOrder(ref: OrderRef, viewerId: string, audience: Audienc
   if (ref.kind === "BOOKING") {
     const a = await prisma.appointment.findUnique({
       where: { id: ref.appointmentId },
-      select: { id: true, userId: true, status: true, source: true, confirmedAt: true },
+      select: { id: true, userId: true, status: true, source: true, confirmedAt: true, endTime: true },
     });
-    if (!a || a.status !== "CONFIRMED" || a.source === "SHIFT" || !fresh(a.confirmedAt)) return null;
+    if (!a || a.status !== "CONFIRMED" || a.source === "SHIFT" || a.endTime <= now || !fresh(a.confirmedAt)) return null;
     if (audience === "OWNER" ? a.userId !== viewerId : a.source !== "ADMIN") return null;
     return { id: a.id, userId: a.userId, confirmedAt: a.confirmedAt };
   }
@@ -109,7 +110,7 @@ export async function sendEntryCodeEmail(params: { grantId: string; token: strin
   if (!grant || grant.viewerId !== viewerId || !timingSafeEqual(given, Buffer.from(grant.tokenHash)) || grant.expiresAt <= now) return { ok: false, reason: "INVALID" };
   if (grant.audience === "ADMIN" && !isAdmin) return { ok: false, reason: "INVALID" };
 
-  const order = await currentOrder(grant.orderKind, grant.orderId);
+  const order = await currentOrder(grant.orderKind, grant.orderId, now);
   if (!order || (grant.audience === "OWNER" && order.userId !== viewerId)) return { ok: false, reason: "INVALID" };
   if (grant.sendCount >= MAX_SENDS || grant.attemptCount >= MAX_ATTEMPTS) return { ok: false, reason: "LIMIT" };
   if (grant.lastSentAt && now.getTime() - grant.lastSentAt.getTime() < RESEND_COOLDOWN_MS) return { ok: false, reason: "TOO_SOON" };
@@ -142,8 +143,8 @@ export async function sendEntryCodeEmail(params: { grantId: string; token: strin
   return { ok: true };
 }
 
-/** ההזמנה עדיין תקפה בעת השליחה (לא בוטלה בינתיים) */
-async function currentOrder(kind: string, id: string): Promise<{ userId: string } | null> {
-  if (kind === "BOOKING") return prisma.appointment.findFirst({ where: { id, status: "CONFIRMED" }, select: { userId: true } });
+/** ההזמנה עדיין תקפה בעת השליחה (לא בוטלה ולא הסתיימה בינתיים) */
+async function currentOrder(kind: string, id: string, now: Date): Promise<{ userId: string } | null> {
+  if (kind === "BOOKING") return prisma.appointment.findFirst({ where: { id, status: "CONFIRMED", endTime: { gt: now } }, select: { userId: true } });
   return prisma.shift.findFirst({ where: { id, status: "ACTIVE" }, select: { userId: true } });
 }

@@ -1,4 +1,5 @@
 import { after, before, beforeEach, describe, test } from "node:test";
+import { dayLimit } from "@/lib/shabbat/rules";
 import assert from "node:assert/strict";
 import type { PrismaClient, RoomKey } from "@/generated/prisma/client";
 
@@ -102,7 +103,7 @@ describe("מדיניות הזמנות וכרטיסיות: מול PostgreSQL מק
   function slot(daysAhead = 10) {
     const k = slotN++;
     const d = new Date(Date.UTC(2041, 0, 1 + daysAhead + Math.floor(k / 8)));
-    while (d.getUTCDay() === 6 || d.getUTCDay() === 5) d.setUTCDate(d.getUTCDate() + 1);
+    while (d.getUTCDay() === 6 || dayLimit(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() + 1);
     const startTime = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 7 + (k % 8)));
     return { startTime, endTime: new Date(startTime.getTime() + HOUR) };
   }
