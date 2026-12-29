@@ -20,11 +20,20 @@ type Detail = CallRow & {
   direction: "INBOUND" | "OUTBOUND";
   handledByName: string | null;
   handledAt: string | null;
-  events: { id: string; type: string; source: string; occurredAt: string; data: { extension?: string; topic?: string; agentName?: string; agentPhone?: string; result?: string } | null }[];
+  events: { id: string; type: string; source: string; occurredAt: string; data: { extension?: string; topic?: string; agentName?: string; agentPhone?: string; result?: string; recordingRef?: string; nameRecordingRef?: string; callbackPhone?: string } | null }[];
   notes: { id: string; authorName: string; text: string | null; fromStatus: Handling | null; toStatus: Handling | null; createdAt: string }[];
 };
 
 const timeFmt = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+function Player({ label, src }: { label: string; src: string }) {
+  return (
+    <div>
+      <p className="text-xs font-semibold text-bronze-700">{label}</p>
+      <audio controls preload="none" aria-label={label} className="w-full" src={src} />
+    </div>
+  );
+}
 
 export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -61,10 +70,14 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
     return true;
   }
 
+  const messages = call?.events.filter((e) => e.type === "VOICEMAIL" && e.data?.recordingRef) ?? [];
+  const callback = messages.at(-1)?.data?.callbackPhone;
+
   const fields: [string, React.ReactNode][] = call
     ? [
         ["מתקשר", callerName(call)],
-        ["מספר טלפון", call.callerPhone ? <bdi dir="ltr">{call.callerPhone}</bdi> : "מספר חסוי"],
+        ["מספר מתקשר", call.callerPhone ? <bdi dir="ltr">{call.callerPhone}</bdi> : "מספר חסוי"],
+        ...(callback ? [["מספר לחזרה", <bdi key="callback" dir="ltr">{callback}</bdi>] as [string, React.ReactNode]] : []),
         ["המספר שחויג", call.dialedNumber ? <bdi dir="ltr">{call.dialedNumber}</bdi> : "—"],
         ["כיוון", call.direction === "INBOUND" ? "נכנסת" : "יוצאת"],
         ["התחלה", callDateFmt.format(new Date(call.startedAt))],
@@ -127,8 +140,15 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
             </section>
 
             <section className="space-y-1">
-              <h3 className="font-display font-bold text-stone-900">הקלטה</h3>
-              {call.recordingRef ? (
+              <h3 className="font-display font-bold text-stone-900">{messages.length ? "הודעה קולית" : "הקלטה"}</h3>
+              {messages.length ? (
+                messages.map((m) => (
+                  <div key={m.id} className="space-y-2">
+                    {m.data!.nameRecordingRef && <Player label="הקלטת השם" src={`/api/admin/calls/${id}/recording?event=${m.id}&part=name`} />}
+                    <Player label="הקלטת ההודעה" src={`/api/admin/calls/${id}/recording?event=${m.id}`} />
+                  </div>
+                ))
+              ) : call.recordingRef ? (
                 <audio controls preload="none" className="w-full" src={`/api/admin/calls/${id}/recording`} />
               ) : (
                 <p className="text-sm text-stone-500">אין הקלטה זמינה לשיחה זו.</p>

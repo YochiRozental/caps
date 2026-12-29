@@ -13,13 +13,16 @@ export type EventData = {
   waitSec?: number;
   talkSec?: number;
   recordingRef?: string;
+  /** בהודעה שהושארה: המספר שאושר לחזרה והקלטת השם */
+  callbackPhone?: string;
+  nameRecordingRef?: string;
   /** המקור מכסה את כל מסלול השיחה (כולל תור ונציגים). רק אז אפשר להסיק מהיעדר בקשת נציג או מענה */
   complete?: boolean;
 };
 
 export type CallEventInput = { source: string; type: EventType; occurredAt: Date; data?: EventData; key?: string };
 
-const STRING_FIELDS = ["extension", "topic", "agentName", "agentPhone", "recordingRef"] as const;
+const STRING_FIELDS = ["extension", "topic", "agentName", "agentPhone", "recordingRef", "callbackPhone", "nameRecordingRef"] as const;
 const RESULTS = ["answered", "no_answer", "busy", "rejected", "canceled"];
 
 export function cleanData(data: Record<string, unknown> | undefined): EventData {

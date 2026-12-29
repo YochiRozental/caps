@@ -294,7 +294,6 @@
 | `005.wav` | `service.sendRecording` | לשליחה 1, להקלטה מחדש 2, לביטול 3 |
 | `006.wav` | `service.retryRecording` | להקלטה מחדש 2, לביטול 3 |
 | `007.wav` | `service.messagePrompt` | הקליטו את ההודעה אחרי הצפצוף |
-| `008.wav` | `service.guestMessagePrompt` | אמרו את שמכם ואז הקליטו את ההודעה אחרי הצפצוף |
 | `009.wav` | `service.finishHash` | וסיימו בסולמית |
 | `010.wav` | `service.messageSent` | ההודעה נשלחה, נחזור אליכם בהקדם |
 | `011.wav` | `service.cancelKind` | להזמנת חדר 1, לכרטיסיית שעות 2, למסלול משמרות 3, לאחר 4 |
@@ -302,3 +301,7 @@
 | `013.wav` | `service.confirmCallback` | לאישור 1, למספר אחר 2 |
 | `014.wav` | `service.cancelReceived` | בקשת הביטול נמסרה |
 | `015.wav` | `service.noAnswer` | לא הצלחנו לענות כרגע |
+| `016.wav` | `service.callbackIs` | המספר לחזרה הוא |
+| `017.wav` | `service.namePrompt` | אמרו את שמכם המלא אחרי הצפצוף |
+| `018.wav` | `service.confirmName` | לאישור 1, להקלטה מחדש 2 |
+| `019.wav` | `service.confirmMessage` | לאישור ושליחה 1, להאזנה 2, להקלטה מחדש 3 |

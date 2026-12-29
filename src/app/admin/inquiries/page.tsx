@@ -16,6 +16,7 @@ type Inquiry = {
   detail: string | null;
   recordingPath: string | null;
   secondRecordingPath: string | null;
+  nameRecordingPath: string | null;
   phoneMatchUserId: string | null;
   idMatchUserId: string | null;
   createdAt: string;
@@ -106,6 +107,7 @@ export default function AdminInquiriesPage() {
               </p>
               {row.detail && <p className="text-sm text-stone-700">{row.detail}</p>}
               {row.kind === "EXISTING_ID" && data && <DuplicateDetails row={row} matched={data.matched} recordingsAvailable={data.recordingsAvailable} />}
+              {row.nameRecordingPath && data?.recordingsAvailable && <RecordingPlayer inquiryId={row.id} part="name" label="הקלטת השם" />}
               {row.kind !== "EXISTING_ID" && row.recordingPath && data?.recordingsAvailable && <RecordingPlayer inquiryId={row.id} label="הקלטת הפנייה" />}
               {row.kind !== "EXISTING_ID" && row.recordingPath && !data?.recordingsAvailable && (
                 <p className="text-sm text-stone-500">

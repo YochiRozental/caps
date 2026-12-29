@@ -1131,6 +1131,10 @@ model LineInquiry {
   recordingPath String?
   /// EXISTING_ID בלבד: recordingPath הוא השם הפרטי וזה שם המשפחה
   secondRecordingPath String?
+  /// MESSAGE בלבד: הקלטת השם המלא של המשאיר
+  nameRecordingPath   String?
+  /// מזהה השיחה בימות שבה הושארה הפנייה, לשיוך ביומן השיחות
+  callId              String?
   /// EXISTING_ID בלבד: החשבונות שמנעו את ההרשמה, לפי טלפון ולפי זהות. בלי קשר במסד: החשבון עשוי להימחק
   phoneMatchUserId String?
   idMatchUserId    String?

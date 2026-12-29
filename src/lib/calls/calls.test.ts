@@ -225,6 +225,19 @@ describe("יומן שיחות: מול PostgreSQL מקומי", { skip: !testUrl &
     assert.equal(row.userId, ids.client);
     assert.equal((await readSyncState(prisma))?.ok, true);
 
+    // הודעה: רק מפנייה שאושרה, עם המספר לחזרה והקלטת השם. המספר בחשבון הלקוח לא משתנה
+    await prisma.lineInquiry.deleteMany({});
+    await prisma.lineInquiry.create({
+      data: { reference: "L1", kind: "MESSAGE", callerPhone: "0501111111", callbackPhone: "0524444444", recordingPath: "/99/inquiries/L1.wav", nameRecordingPath: "/99/inquiries/nameL2.wav", callId: "y1" },
+    });
+    await sync();
+    row = await prisma.callLog.findFirstOrThrow();
+    assert.deepEqual([row.outcome, row.handling, row.recordingRef, row.userId], ["VOICEMAIL", "PENDING", "99/inquiries/L1.wav", ids.client]);
+    const event = await prisma.callEvent.findFirstOrThrow({ where: { callId: row.id, type: "VOICEMAIL" } });
+    assert.deepEqual(event.data, { recordingRef: "99/inquiries/L1.wav", nameRecordingRef: "99/inquiries/nameL2.wav", callbackPhone: "0524444444" });
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: ids.client } })).phone, "050-1111111");
+    assert.equal((await sync()).changed, 0);
+
     // מקטע שנקלט בעבר כשיחה נפרדת ואוחד: הכפילות נמחקת
     await lib.ingestCall(prisma, { provider: "yemot", providerCallId: "y2", callerPhone: "0501111111", events: [start()] });
     client.report = async (path: string) => (path.includes("Routing") ? routing : path.includes("2026-12") ? [visit, { ...visit, CallId: "y2", Folder: "1/2", EnterTime: "12:00:30", ExitTime: "12:00:40" }] : []);

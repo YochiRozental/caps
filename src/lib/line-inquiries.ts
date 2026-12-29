@@ -37,6 +37,8 @@ export async function createInquiry(input: {
   detail?: string;
   recordingPath?: string;
   secondRecordingPath?: string;
+  nameRecordingPath?: string;
+  callId?: string;
   phoneMatchUserId?: string;
   idMatchUserId?: string;
 }) {

@@ -27,8 +27,8 @@ try {
   });
   const body = (await res.json()) as { files?: RemoteFile[]; message?: string };
   if (!body.files) throw new Error(`ימות: ${body.message ?? res.status}`);
-  const rows = await prisma.lineInquiry.findMany({ where: { recordingPath: { not: null } }, select: { recordingPath: true } });
-  const referenced = new Set(rows.map((r) => r.recordingPath!));
+  const rows = await prisma.lineInquiry.findMany({ select: { recordingPath: true, secondRecordingPath: true, nameRecordingPath: true } });
+  const referenced = new Set(rows.flatMap((r) => [r.recordingPath, r.secondRecordingPath, r.nameRecordingPath]).filter((path): path is string => !!path));
   const orphans = orphanRecordings(body.files, referenced, FOLDER, new Date(), hours * 3_600_000);
   console.log(`${orphans.length} הקלטות שם בלי משתמש או פנייה, ישנות מ-${hours} שעות:`);
   for (const file of orphans) console.log(`${file.name}\t${file.mtime}`);

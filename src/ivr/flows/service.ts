@@ -61,6 +61,7 @@ export async function recordInquiry(
         callbackPhone: input.callbackPhone,
         detail: input.detail,
         recordingPath: recordingPath!,
+        callId: d.call.callId,
       });
     } catch {
       d.say(`ההודעה לא נשלחה, אפשר לנסות שוב, או לפנות ב${CONTACT}`);
@@ -79,14 +80,88 @@ export async function callbackNumber(line: Line): Promise<string> {
   return d.number("הקישו מספר לחזרה וסולמית", 12, (raw) => normalizeCallerPhone(raw));
 }
 
+/** בהודעה: המספר לחזרה מושמע במלואו, ומספר חלופי מאושר גם הוא לפני שממשיכים */
+async function confirmedCallback(line: Line): Promise<string> {
+  const { d } = line;
+  let number = line.phone;
+  for (;;) {
+    if (number) {
+      const key = await d.menu(`המספר לחזרה הוא, ${say.spell(number)}, לאישור 1, למספר אחר 2`, ["1", "2"]);
+      if (key === "1") return number;
+    }
+    number = await d.number("הקישו מספר לחזרה וסולמית", 12, (raw) => normalizeCallerPhone(raw));
+  }
+}
+
+/**
+ * הקלטה שחוזרים עליה עד לאישור. replay: אפשר להאזין לפני האישור. מחזיר את נתיב ההקלטה שאושרה, או null בביטול
+ * אחרי הקלטה שלא נקלטה. הקלטות שנדחו נשארות בימות בלי פנייה, ולכן אינן נחשבות הודעה
+ */
+async function approvedRecording(
+  line: Line,
+  input: { prompt: string; fileName: () => string; replay: boolean; seconds: { min: number; max: number } },
+): Promise<string | null> {
+  const { d } = line;
+  for (;;) {
+    const path = await d.record(`${input.prompt}, וסיימו בסולמית`, RECORDINGS_PATH, input.fileName(), input.seconds);
+    if (!path) {
+      d.say("לא נקלטה הקלטה");
+      if ((await d.menu("להקלטה מחדש 2, לביטול 3", ["2", "3"])) === "2") continue;
+      d.say("הפעולה בוטלה, לא בוצע שינוי");
+      return null;
+    }
+    for (;;) {
+      if (!input.replay) {
+        if ((await d.menu("לאישור 1, להקלטה מחדש 2", ["1", "2"])) === "1") return path;
+        break;
+      }
+      const key = await d.menu("לאישור ושליחה 1, להאזנה 2, להקלטה מחדש 3", ["1", "2", "3"]);
+      if (key === "1") return path;
+      if (key === "3") break;
+      d.playback(path);
+    }
+  }
+}
+
+/** השארת הודעה, גם ביוזמת המתקשר וגם אחרי שהנציגים לא ענו. הפנייה נשמרת רק אחרי האישור הסופי */
 async function message(line: Line) {
-  const callbackPhone = await callbackNumber(line);
-  const inquiry = await recordInquiry(line, {
-    kind: "MESSAGE",
-    callbackPhone,
-    prompt: userIdOf(line) ? "הקליטו את ההודעה אחרי הצפצוף" : "אמרו את שמכם ואז הקליטו את ההודעה אחרי הצפצוף",
+  const { d } = line;
+  if (await inquiryLimitReached(line.phone)) {
+    d.say("הגעתם למגבלת הפניות, נסו מאוחר יותר");
+    return;
+  }
+  const callbackPhone = await confirmedCallback(line);
+  const nameRecordingPath = await approvedRecording(line, {
+    prompt: "אמרו את שמכם המלא אחרי הצפצוף",
+    fileName: () => `name${newReference()}`,
+    replay: false,
+    seconds: { min: 1, max: 15 },
   });
-  if (inquiry) line.d.say("ההודעה נשלחה, נחזור אליכם בהקדם");
+  if (!nameRecordingPath) return;
+  let reference = "";
+  const recordingPath = await approvedRecording(line, {
+    prompt: "הקליטו את ההודעה אחרי הצפצוף",
+    fileName: () => (reference = newReference()),
+    replay: true,
+    seconds: { min: 2, max: 120 },
+  });
+  if (!recordingPath) return;
+  try {
+    await createInquiry({
+      kind: "MESSAGE",
+      reference,
+      userId: userIdOf(line),
+      callerPhone: line.phone,
+      callbackPhone,
+      nameRecordingPath,
+      recordingPath,
+      callId: d.call.callId,
+    });
+  } catch {
+    d.say(`ההודעה לא נשלחה, אפשר לנסות שוב, או לפנות ב${CONTACT}`);
+    return;
+  }
+  d.say("ההודעה נשלחה, נחזור אליכם בהקדם");
 }
 
 async function cancelTransaction(line: Line) {

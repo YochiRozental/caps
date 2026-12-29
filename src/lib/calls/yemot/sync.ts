@@ -6,9 +6,10 @@ import { YemotError, yemotClientFromEnv, type YemotClient } from "@/lib/calls/ye
 import { matchVoicemails, parseYemotCalls, type ParsedCall } from "@/lib/calls/yemot/parse";
 
 const STATE_KEY = "callLogSync";
-const VOICEMAIL_FOLDER = "99/inquiries";
+/** סוגי הפניות שההקלטה שלהן היא הודעה (לא הקלטות שם של הרשמה) */
+const MESSAGE_KINDS = ["MESSAGE", "CANCEL_TRANSACTION", "PASSWORD_RESET"];
 /** להעלות כשמשתנה הפענוח: הסבב הבא קורא שוב את כל ההיסטוריה ומתקן שיחות שכבר נקלטו */
-const PARSER_VERSION = 2;
+const PARSER_VERSION = 3;
 
 export type SyncState = { at: string; ok: boolean; error?: string; changed: number; fullDoneAt?: string; version?: number };
 
@@ -51,8 +52,10 @@ async function run(db: PrismaClient, client: YemotClient, now: Date): Promise<Sy
     const visits = [];
     for (const month of await months(client, full, now)) visits.push(...(await client.report(`/Log/LogFolderEnterExit-${month}.ymgr`)));
     const calls = parseYemotCalls(visits, await client.report("/Log/LogRouting.ymgr"));
-    // תיקיית ההודעות עשויה לא להתקיים; זה לא כשל של הסנכרון
-    matchVoicemails(calls, await client.listFiles(`/${VOICEMAIL_FOLDER}`).catch(() => []), VOICEMAIL_FOLDER);
+    matchVoicemails(calls, await db.lineInquiry.findMany({
+      where: { kind: { in: MESSAGE_KINDS }, recordingPath: { not: null } },
+      select: { recordingPath: true, nameRecordingPath: true, callbackPhone: true, callerPhone: true, callId: true, createdAt: true },
+    }));
     // מקטע שאוחד לשיחה אחרת ונקלט בעבר כשיחה נפרדת. רשומה שטופלה ידנית או שיש בה הערה אינה נמחקת
     await db.callLog.deleteMany({ where: { provider: "yemot", providerCallId: { in: calls.flatMap((c) => c.absorbed) }, handlingManual: false, notes: { none: {} } } });
     const voicemails = calls.flatMap((c) => c.events.filter((e) => e.type === "VOICEMAIL").map((e) => ({ providerCallId: c.providerCallId, dedupeKey: `${e.source}:${e.type}:${e.key}` })));

@@ -310,7 +310,6 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [5, "sendRecording", "לשליחה 1, להקלטה מחדש 2, לביטול 3"],
       [6, "retryRecording", "להקלטה מחדש 2, לביטול 3"],
       [7, "messagePrompt", "הקליטו את ההודעה אחרי הצפצוף"],
-      [8, "guestMessagePrompt", "אמרו את שמכם ואז הקליטו את ההודעה אחרי הצפצוף"],
       [9, "finishHash", "וסיימו בסולמית"],
       [10, "messageSent", "ההודעה נשלחה, נחזור אליכם בהקדם"],
       [11, "cancelKind", "להזמנת חדר 1, לכרטיסיית שעות 2, למסלול משמרות 3, לאחר 4"],
@@ -318,6 +317,10 @@ export const FOLDERS: { folder: number; key: string; title: string; entries: Ent
       [13, "confirmCallback", "לאישור 1, למספר אחר 2"],
       [14, "cancelReceived", "בקשת הביטול נמסרה"],
       [15, "noAnswer", "לא הצלחנו לענות כרגע"],
+      [16, "callbackIs", "המספר לחזרה הוא"],
+      [17, "namePrompt", "אמרו את שמכם המלא אחרי הצפצוף"],
+      [18, "confirmName", "לאישור 1, להקלטה מחדש 2"],
+      [19, "confirmMessage", "לאישור ושליחה 1, להאזנה 2, להקלטה מחדש 3"],
     ],
   },
 ];
