@@ -745,6 +745,15 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     await prisma.lineInquiry.deleteMany({});
   });
 
+  test("שלוחה 9: הודעה בלי התחברות ממספר של לקוח רשום משויכת ללקוח", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const call = await dial();
+    await call.press("*", "9", "2", "1", "/99/inquiries/name5.wav", "1", "/99/inquiries/m4.wav", "1");
+    assert.match(call.reply, /ההודעה נשלחה/, call.reply);
+    assert.equal((await prisma.lineInquiry.findFirstOrThrow()).userId, userId);
+    await prisma.lineInquiry.deleteMany({});
+  });
+
   test("שלוחה 9: הקלטה שלא נקלטה: אפשר לנסות שוב או לבטל", async () => {
     await prisma.lineInquiry.deleteMany({});
     const call = await dial(STRANGER);

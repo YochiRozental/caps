@@ -19,6 +19,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       notes: { orderBy: { createdAt: "asc" }, select: { id: true, authorName: true, text: true, fromStatus: true, toStatus: true, createdAt: true } },
     },
   });
+  // ימות מדווחת זמנים בשנייה שלמה: באותה שנייה הניתוק מוצג אחרון
+  call?.events.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || Number(a.type === "HANGUP") - Number(b.type === "HANGUP"));
   return call ? NextResponse.json(call, { headers: { "Cache-Control": "no-store" } }) : missing();
 }
 
