@@ -154,12 +154,12 @@ export default function AdminHoursPage() {
                 </div>
                 {d === SATURDAY && (
                   <p className="text-sm text-stone-500 mb-3">
-                    ההזמנות נפתחות בשעה העגולה שאחרי צאת השבת (רבנו תם), גם אם החלון מתחיל קודם. בלי חלון מוגדר, מוצאי שבת סגור.
+                    ההזמנות נפתחות בשעה העגולה שאחרי צאת השבת (רבנו תם), ואין צורך להגדיר חלון: בלי הגדרה, פתוח מאז ועד 24:00.
                   </p>
                 )}
                 <HoursEditor
                   idPrefix={`weekday-${d}`}
-                  defaultWindow={d === SATURDAY ? null : defaultDayWindow(d)}
+                  defaultWindow={defaultDayWindow(d)}
                   value={draft}
                   disabled={busy}
                   onChange={(next) => setDrafts((prev) => ({ ...prev, [d]: next }))}
