@@ -6,7 +6,17 @@
  */
 import { msg, type MessageRef } from "@/lib/booking-messages";
 import { jerusalemTodayIso, jerusalemWallInstant } from "@/lib/jerusalem-time";
-import { jerusalemParts, limitDay, resolveDay, type DayLimit, type HoursWindow, type ResolvedDay } from "@/lib/opening-hours";
+import {
+  activityMatches,
+  hoursRejection,
+  jerusalemParts,
+  limitDay,
+  resolveDay,
+  type BookingTrack,
+  type DayLimit,
+  type HoursWindow,
+  type ResolvedDay,
+} from "@/lib/opening-hours";
 import { addDays, weekdayOf } from "@/lib/shifts/calendar";
 import { closureOfDate, isHolyDate, type Closure } from "@/lib/shabbat/times";
 
@@ -77,4 +87,23 @@ export function dayLimit(date: string): DayLimit | null {
 /** שעות היום כפי שניתן להזמין בפועל: שעות הפעילות (הגדרות הניהול) אחרי מגבלות שבת וחג */
 export function resolveBookingDay(windows: HoursWindow[], date: string): ResolvedDay {
   return limitDay(resolveDay(windows, date), dayLimit(date));
+}
+
+/**
+ * סיבת הדחייה שמוצגת להזמנה, או null. מה שנדחה נקבע רק ב-shabbatViolation וב-hoursRejection; כאן נבחרת ההודעה,
+ * באותו סדר כמו במסך ההזמנה (startTimeReason): יום סגור ← אין למשתמש אף שעה בתאריך ← ערב/מוצאי שבת וחג ← מחוץ לשעות.
+ * מנהל פטור משעות ומסלול ולכן מקבל את הסיבה המקורית.
+ */
+export function bookingRejection(
+  all: HoursWindow[],
+  start: Date,
+  end: Date,
+  source: string,
+  track?: BookingTrack,
+): MessageRef | null {
+  const rejection = shabbatViolation(start, end) ?? hoursRejection(all, start, end, source, track);
+  if (!rejection || source === "ADMIN" || !track) return rejection;
+  const day = resolveBookingDay(all, jerusalemTodayIso(start));
+  if (day.closed || day.windows.some((w) => activityMatches(w.activity, track))) return rejection;
+  return msg(track === "FAMILIES" ? "ACCOUNT_SETUP_PENDING" : "NO_ACTIVITY_DAY");
 }

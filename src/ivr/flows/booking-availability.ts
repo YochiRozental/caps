@@ -2,8 +2,7 @@ import type { RoomKey } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { blockingAppointmentWhere, ownHoldWhere, validateTimeRange } from "@/lib/booking";
 import { loadWindows, trackForUser } from "@/lib/opening-hours-db";
-import { hoursRejection } from "@/lib/opening-hours";
-import { shabbatViolation } from "@/lib/shabbat/rules";
+import { bookingRejection, shabbatViolation } from "@/lib/shabbat/rules";
 import { jerusalemWallInstant } from "@/lib/jerusalem-time";
 import { BookingError } from "@/lib/booking-error";
 import { msg } from "@/lib/booking-messages";
@@ -37,7 +36,7 @@ export interface SlotState {
 
 /**
  * תמונת מצב של טווח ימים, בטעינה אחת: חיפוש חלופות בודק מאות שעות ולכן לא פונה למסד לכל שעה.
- * הכללים הם אותן פונקציות של האתר (validateTimeRange, יום סגור, hoursRejection, הזמנות חוסמות); ההכרעה הסופית
+ * הכללים הם אותן פונקציות של האתר (validateTimeRange, bookingRejection, הזמנות חוסמות); ההכרעה הסופית
  * נעשית שוב ביצירת ההחזקה (assertBookable ונעילה).
  */
 export async function loadAvailability(s: Session, fromIso: string, days: number) {
@@ -64,7 +63,7 @@ export async function loadAvailability(s: Session, fromIso: string, days: number
       if (err instanceof BookingError) return { blocked: err, free: [], bookable: [] };
       throw err;
     }
-    const reason = shabbatViolation(start, end) ?? (track ? hoursRejection(windows, start, end, "IVR", track) : msg("ACCOUNT_SETUP_PENDING"));
+    const reason = track ? bookingRejection(windows, start, end, "IVR", track) : (shabbatViolation(start, end) ?? msg("ACCOUNT_SETUP_PENDING"));
     if (reason) return { blocked: new BookingError(reason), free: [], bookable: [] };
     const busy = new Set(taken.filter((a) => a.startTime < end && a.endTime > start).map((a) => a.room.key));
     const free = ROOM_KEYS_BY_DIGIT.map(([, key]) => key).filter((key) => active.has(key) && !CONFLICTING_ROOM_KEYS[key].some((other) => busy.has(other)));

@@ -4,7 +4,7 @@ import { blockingAppointmentWhere } from "@/lib/booking";
 import { jerusalemTodayIso } from "@/lib/jerusalem-time";
 import { msg, renderMessage } from "@/lib/booking-messages";
 import { hoursRejection, resolveDay } from "@/lib/opening-hours";
-import { shabbatViolation } from "@/lib/shabbat/rules";
+import { bookingRejection, shabbatViolation } from "@/lib/shabbat/rules";
 import { isHolyDate } from "@/lib/shabbat/times";
 import { loadWindows, trackForUser } from "@/lib/opening-hours-db";
 import { CONFLICTING_ROOM_KEYS, ROOM_KEYS } from "@/lib/rooms";
@@ -133,7 +133,7 @@ export async function planOccurrences(
       // חג, או ערב חג אחרי 12:00: המפגש נדחה ואינו נספר (כמו סגירה של ההנהלה). משמרת קבועה של שישי אחרי 12:00 אינה אפשרית
       const chag = isHolyDate(date) || (weekday !== 5 && isHolyDate(addDays(date, 1)));
       if (chag) occ.skipReason = isHolyDate(date) ? "חג" : "ערב חג";
-      else conflicts.push({ date, reason: renderMessage(holy) });
+      else conflicts.push({ date, reason: renderMessage(bookingRejection(windows, startTime, endTime, "SHIFT", track) ?? holy) });
       return occ;
     }
     if (day.closed) {
