@@ -51,7 +51,11 @@ export function startTimeReason(context: DayContext, startMinutes: number): stri
   const endMinutes = startMinutes + durationOf(context);
   if (!explainUnavailable(day, startMinutes, endMinutes, track)) return null;
   // ההסבר הפנימי (כולל המסלול) אינו מוצג: מציגים רק את ההודעה המרכזית המתאימה
-  return dayClosedReason(day) ?? limitReason(day.limit, startMinutes, endMinutes) ?? renderMessage(day.windows.length === 0 ? "NO_ACTIVITY_DAY" : "OUTSIDE_HOURS");
+  const closed = dayClosedReason(day);
+  if (closed) return closed;
+  // בלי אף שעה שמותרת למשתמש בתאריך, לא מציעים לבחור שעה אחרת (גם לא בערב או במוצאי שבת וחג)
+  if (!day.windows.some((w) => activityMatches(w.activity, track))) return renderMessage("NO_ACTIVITY_DAY");
+  return limitReason(day.limit, startMinutes, endMinutes) ?? renderMessage("OUTSIDE_HOURS");
 }
 
 function dayClosedReason(day: ResolvedDay): string | null {
