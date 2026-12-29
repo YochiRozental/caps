@@ -12,6 +12,8 @@ export interface Line {
   config: LineConfig;
   /** המספר המתקשר המנורמל; null = חסוי או לא תקין */
   phone: string | null;
+  /** לקוח שזוהה לפי המספר המתקשר, גם בלי התחברות. לשיוך פניות בלבד, לא להרשאות */
+  identifiedUserId?: string;
 }
 
 /** מתקשר מחובר (אחרי סיסמה) */

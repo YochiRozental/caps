@@ -31,16 +31,15 @@ export function lineHandler(config: LineConfig, recordings?: Recordings, now: ()
       d.end("השיחה נקטעה בגלל תקלה במערכת, ייתכן שהפעולה האחרונה לא הושלמה, אנא חייגו שוב");
     }
 
-    const line: Line = { d, config, phone };
     const identity = await identifyCaller(call.phone, (last9) =>
       prisma.user.findMany({ where: { phone: { endsWith: last9 } }, select: { id: true, name: true, status: true }, take: 2 }),
     );
     console.log(`[ivr] caller identity=${identity.kind} callId=${call.callId}`);
+    const line: Line = { d, config, phone, identifiedUserId: "user" in identity ? identity.user.id : undefined };
 
     // חזרה מניתוב שלא נענה: בלי ברכה ובלי סיסמה, ישר להשארת הודעה
     if (call.extension?.replace(/^\//, "") === NO_ANSWER_EXTENSION) {
-      const userId = "user" in identity ? identity.user.id : undefined;
-      return noAnswer({ ...line, userId } as Line);
+      return noAnswer(line);
     }
 
     const account =

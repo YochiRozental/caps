@@ -150,7 +150,8 @@ async function message(line: Line) {
     await createInquiry({
       kind: "MESSAGE",
       reference,
-      userId: userIdOf(line),
+      // גם בלי התחברות: שיוך לפי הזיהוי של המספר המתקשר, כמו ביומן השיחות
+      userId: userIdOf(line) ?? line.identifiedUserId,
       callerPhone: line.phone,
       callbackPhone,
       nameRecordingPath,
