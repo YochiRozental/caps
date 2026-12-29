@@ -13,10 +13,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const admin = await requireAdminUser();
   if ("response" in admin) return admin.response;
   const { id } = await params;
-  const inquiry = await prisma.lineInquiry.findUnique({ where: { id }, select: { recordingPath: true, secondRecordingPath: true } });
-  // part=2: ההקלטה השנייה של אותה פנייה. מהבקשה נבחר רק איזה שדה, לא נתיב
-  const second = new URL(request.url).searchParams.get("part") === "2";
-  const path = recordingDownloadPath(second ? inquiry?.secondRecordingPath : inquiry?.recordingPath);
+  const inquiry = await prisma.lineInquiry.findUnique({ where: { id }, select: { recordingPath: true, secondRecordingPath: true, nameRecordingPath: true } });
+  // part=2: ההקלטה השנייה של אותה פנייה. part=name: הקלטת השם. מהבקשה נבחר רק איזה שדה, לא נתיב
+  const part = new URL(request.url).searchParams.get("part");
+  const stored = part === "2" ? inquiry?.secondRecordingPath : part === "name" ? inquiry?.nameRecordingPath : inquiry?.recordingPath;
+  const path = recordingDownloadPath(stored);
   const token = recordingsKey();
   if (!path || !token) return NextResponse.json(messageBody("NOT_FOUND"), { status: 404 });
 

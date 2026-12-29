@@ -108,27 +108,38 @@ export function parseYemotCalls(visitRows: Row[], routingRows: Row[]): ParsedCal
   });
 }
 
-/** הודעות קוליות שהושארו דרך המענה: קבצים בתיקיית הפניות. הקלטות שם (name...) אינן הודעה */
-export function matchVoicemails(calls: ParsedCall[], files: { name: string; phone?: string; mtime?: string }[], folder: string): void {
-  for (const file of files) {
-    if (!file.name.endsWith(".wav") || file.name.startsWith("name")) continue;
-    const [date, time] = (file.mtime ?? "").split(" ");
-    const at = parseYemotTime(date, time)?.getTime();
-    if (at === undefined || !file.phone) continue;
-    // mtime בדיוק של דקה, ולכן כמה שיחות סמוכות יכולות להתאים: נבחרת זו שחופפת לדקה הזו יותר מכולן,
-    // ורק אם אף אחת לא חופפת, הקרובה ביותר (עד דקה לפני ושתי דקות אחרי)
-    let call: ParsedCall | undefined;
-    let best = -Infinity;
-    for (const c of calls) {
-      if (c.callerPhone !== file.phone) continue;
-      const times = c.events.filter((e) => e.type !== "VOICEMAIL").map((e) => e.occurredAt.getTime());
-      const start = Math.min(...times);
-      const end = Math.max(...times);
-      if (at < start - 60_000 || at > end + 120_000) continue;
-      // חיובי = משך החפיפה, שלילי = המרחק מהדקה של הקובץ
-      const overlap = Math.min(end, at + 60_000) - Math.max(start, at);
-      if (overlap > best) [call, best] = [c, overlap];
-    }
-    call?.events.push({ source: "yemot", type: "VOICEMAIL", occurredAt: new Date(at), key: file.name, data: { recordingRef: `${folder}/${file.name}` } });
+/** פנייה מוקלטת שאושרה במענה (LineInquiry) */
+export type LineMessage = {
+  recordingPath: string | null;
+  nameRecordingPath: string | null;
+  callbackPhone: string | null;
+  callerPhone: string | null;
+  callId: string | null;
+  createdAt: Date;
+};
+
+/**
+ * שיוך ההודעות לשיחות. מקור ההודעה הוא הפנייה שאושרה ולא תיקיית ההקלטות, שבה נשארות גם הקלטות שנדחו או ננטשו.
+ * לפי מזהה השיחה (גם של מקטע שאוחד), ובפניות ישנות בלי מזהה לפי המספר המתקשר ומועד השמירה.
+ */
+export function matchVoicemails(calls: ParsedCall[], messages: LineMessage[]): void {
+  for (const m of messages) {
+    if (!m.recordingPath) continue;
+    const at = m.createdAt.getTime();
+    const call = m.callId
+      ? calls.find((c) => c.providerCallId === m.callId || c.absorbed.includes(m.callId!))
+      : calls.find((c) => {
+          const times = c.events.filter((e) => e.type !== "VOICEMAIL").map((e) => e.occurredAt.getTime());
+          // שעוני ימות והמסד אינם זהים לשנייה
+          return c.callerPhone === m.callerPhone && at >= Math.min(...times) - 5_000 && at <= Math.max(...times) + 5_000;
+        });
+    const ref = (path: string) => path.replace(/^\//, "");
+    call?.events.push({
+      source: "yemot",
+      type: "VOICEMAIL",
+      occurredAt: m.createdAt,
+      key: m.recordingPath.split("/").at(-1)!,
+      data: { recordingRef: ref(m.recordingPath), nameRecordingRef: m.nameRecordingPath ? ref(m.nameRecordingPath) : undefined, callbackPhone: m.callbackPhone ?? undefined },
+    });
   }
 }

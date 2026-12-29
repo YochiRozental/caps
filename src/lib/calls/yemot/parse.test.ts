@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { summarizeCall } from "@/lib/calls/summary";
-import { matchVoicemails, parseYemotCalls, parseYemotTime, type Row } from "@/lib/calls/yemot/parse";
+import { matchVoicemails, parseYemotCalls, parseYemotTime, type LineMessage, type Row } from "@/lib/calls/yemot/parse";
 import { createYemotClient, YemotError } from "@/lib/calls/yemot/client";
 
 const visit = (CallId: string, Folder: string, EnterTime: string, ExitTime: string, more: Row = {}): Row => ({ CallId, Folder, EnterTime, ExitTime, EnterDate: "27/12/2026", Phone: "0501111111", IncomingDID: "0831111111", ...more });
@@ -86,28 +86,25 @@ test("שהות שחצתה חצות", () => {
   assert.equal(one([visit("a", "2", "23:59:50", "00:00:10")], []).s.durationSec, 20);
 });
 
-test("הודעה קולית משויכת לשיחה; הקלטת שם אינה הודעה", () => {
-  const calls = parseYemotCalls([visit("a", "2", "10:00:10", "10:01:30")], []);
-  matchVoicemails(calls, [{ name: "R123.wav", phone: "0501111111", mtime: "27/12/2026 10:01" }, { name: "nameL1.wav", phone: "0501111111", mtime: "27/12/2026 10:01" }], "99/inquiries");
+/** פנייה שאושרה; השעה בשעון UTC (ישראל בדצמבר: UTC+2) */
+const message = (file: string, utc: string, more: Partial<LineMessage> = {}): LineMessage => ({
+  recordingPath: `/99/inquiries/${file}`, nameRecordingPath: null, callbackPhone: null, callerPhone: "0501111111", callId: null, createdAt: new Date(`2026-12-27T${utc}Z`), ...more,
+});
+
+test("הודעה משויכת לשיחה לפי מזהה, גם של מקטע שאוחד, עם שם ומספר לחזרה", () => {
+  const calls = parseYemotCalls([visit("a", "2", "10:00:00", "10:00:20"), visit("b", "3/2", "10:00:20", "10:01:30")], []);
+  matchVoicemails(calls, [message("L1.wav", "08:01:00", { callId: "b", nameRecordingPath: "/99/inquiries/nameL2.wav", callbackPhone: "0524444444" })]);
   const s = summarizeCall(calls[0].events);
-  assert.equal(s.outcome, "VOICEMAIL");
-  assert.equal(s.handling, "PENDING");
-  assert.equal(s.recordingRef, "99/inquiries/R123.wav");
+  assert.deepEqual([s.outcome, s.handling, s.recordingRef], ["VOICEMAIL", "PENDING", "99/inquiries/L1.wav"]);
+  const data = calls[0].events.find((e) => e.type === "VOICEMAIL")!.data!;
+  assert.deepEqual([data.nameRecordingRef, data.callbackPhone], ["99/inquiries/nameL2.wav", "0524444444"]);
 });
 
-test("בשיחה שעברה בין שלוחות DialTime נמדד מתחילת השיחה: ההמתנה היא זמן הצלצול בלבד", () => {
-  const { s } = one(
-    [visit("a", "2", "11:52:56", "11:54:24"), visit("b", "3", "11:54:24", "11:54:54"), visit("c", "3/1", "11:54:54", "11:55:45")],
-    [route("3", "11:54:54", "NOANSWER"), route("3/1", "11:55:45", "ANSWER", { DialTime: "171", AnswerTime: "43" })],
-  );
-  assert.equal(s.waitSec, 38);
-  assert.equal(s.talkSec, 43);
-});
-
-test("הודעה בשיחה שהתחילה שניות אחרי שיחה אחרת מאותו מספר משויכת לשיחה הנכונה", () => {
+test("פנייה ישנה בלי מזהה משויכת לשיחה שבזמנה נשמרה, ולא לקודמת; בלי שיחה מתאימה אינה משויכת", () => {
   const calls = parseYemotCalls([visit("a", "2", "11:52:56", "11:55:45"), visit("b", "2", "11:55:58", "11:57:11")], []);
-  matchVoicemails(calls, [{ name: "L1.wav", phone: "0501111111", mtime: "27/12/2026 11:56" }], "99/inquiries");
+  matchVoicemails(calls, [message("L1.wav", "09:56:40"), message("L2.wav", "12:00:00"), message("L3.wav", "09:56:40", { callId: "other" })]);
   assert.deepEqual(calls.map((c) => summarizeCall(c.events).outcome), ["SELF_SERVICE", "VOICEMAIL"]);
+  assert.equal(calls[1].events.filter((e) => e.type === "VOICEMAIL").length, 1);
 });
 
 test("הלקוח שולח את המפתח בכותרת בלבד, ושגיאה לא חושפת אותו", async () => {

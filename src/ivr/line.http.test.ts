@@ -206,22 +206,23 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     assert.equal(call.reply, "go_to_folder=/3");
   });
 
-  test("חזרה מניתוב שלא נענה: בלי ברכה וסיסמה, השארת הודעה שנשמרת כפנייה", async () => {
+  test("חזרה מניתוב שלא נענה: בלי ברכה וסיסמה, אותו תהליך של השארת הודעה", async () => {
     await prisma.lineInquiry.deleteMany({});
     const call = await dial(PHONE, "3/2");
     assert.match(call.reply, /^read=t-לא הצלחנו לענות כרגע/, call.reply);
+    assert.match(call.reply, /המספר לחזרה הוא.*לאישור 1, למספר אחר 2/, call.reply);
     assert.ok(!call.reply.includes("סיסמה"), call.reply);
-    await call.press("*");
-    assert.match(call.reply, /לאישור 1, למספר אחר 2/, call.reply);
     await call.press("1");
-    await call.press(REC);
-    await call.press("1");
+    assert.match(call.reply, /אמרו את שמכם המלא/, call.reply);
+    await call.press(REC, "1", REC, "1");
     assert.match(call.reply, /ההודעה נשלחה/);
     assert.ok(call.reply.endsWith("&go_to_folder=hangup"), call.reply);
     const inquiry = await prisma.lineInquiry.findFirstOrThrow();
     assert.equal(inquiry.kind, "MESSAGE");
     assert.equal(inquiry.userId, userId);
-    assert.match(inquiry.recordingPath ?? "", /^\/99\/inquiries\//);
+    assert.match(inquiry.recordingPath ?? "", /^\/99\/inquiries\/L[0-9A-F]+\.wav$/);
+    assert.match(inquiry.nameRecordingPath ?? "", /^\/99\/inquiries\/nameL[0-9A-F]+\.wav$/);
+    assert.ok(inquiry.callId);
     await prisma.lineInquiry.deleteMany({});
   });
 
@@ -688,21 +689,70 @@ describe("הקו מול מסד אמיתי", { skip: !testUrl && "IVR_TEST_DATABA
     }
   });
 
-  test("שלוחה 9: הודעה נשמרת כפנייה רק אחרי אישור שליחה", async () => {
+  test("שלוחה 9: ניתוק בכל שלב לפני האישור הסופי לא שומר פנייה", async () => {
     await prisma.lineInquiry.deleteMany({});
-    const dropped = await dial(STRANGER);
-    await dropped.press("9", "2", "1", "/99/inquiries/a.wav");
-    await dropped.hangup();
+    const steps = ["1", "/99/inquiries/name1.wav", "1", "/99/inquiries/b.wav", "2"];
+    for (let count = 0; count <= steps.length; count++) {
+      const call = await dial(STRANGER);
+      await call.press("9", "2", ...steps.slice(0, count));
+      await call.hangup();
+    }
+    assert.equal(await prisma.lineInquiry.count(), 0);
+  });
+
+  test("שלוחה 9: מספר חלופי מושמע ומאושר, השם וההודעה מוקלטים מחדש, והאזנה לפני אישור", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const call = await dial(STRANGER);
+    await call.press("9", "2");
+    assert.ok(call.reply.includes([...STRANGER].join(" ")), "המספר המתקשר מושמע במלואו");
+    await call.press("2", "0524444444");
+    assert.ok(call.reply.includes("0 5 2 4 4 4 4 4 4 4"), call.reply);
+    await call.press("2", "0525555555");
+    assert.ok(call.reply.includes("0 5 2 5 5 5 5 5 5 5"), call.reply);
+    await call.press("1", "/99/inquiries/name1.wav");
+    assert.match(call.reply, /לאישור 1, להקלטה מחדש 2/, call.reply);
+    await call.press("2", "/99/inquiries/name2.wav", "1", "/99/inquiries/m1.wav");
+    assert.match(call.reply, /לאישור ושליחה 1, להאזנה 2, להקלטה מחדש 3/, call.reply);
+    await call.press("2");
+    assert.match(call.reply, /f-\/99\/inquiries\/m1\b/, call.reply);
+    await call.press("3", "/99/inquiries/m2.wav");
+    assert.equal(await prisma.lineInquiry.count(), 0, "לפני האישור הסופי אין פנייה");
+    await call.press("1");
+    assert.match(call.reply, /ההודעה נשלחה/);
+    const [inquiry, ...rest] = await prisma.lineInquiry.findMany();
+    assert.equal(rest.length, 0);
+    assert.deepEqual(
+      [inquiry.callerPhone, inquiry.callbackPhone, inquiry.nameRecordingPath, inquiry.recordingPath, inquiry.userId],
+      [STRANGER, "0525555555", "/99/inquiries/name2.wav", "/99/inquiries/m2.wav", null],
+    );
+  });
+
+  test("שלוחה 9: לקוח מחובר שמזין מספר לחזרה נשאר משויך, והמספר בחשבון לא משתנה; כוכבית מבטלת", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const phoneBefore = (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).phone;
+    const cancelled = await dial();
+    await cancelled.press(PASSWORD, "9", "2", "1", "/99/inquiries/name3.wav", "*");
+    assert.match(cancelled.reply, /להשארת הודעה 2/, cancelled.reply);
+    await cancelled.hangup();
     assert.equal(await prisma.lineInquiry.count(), 0);
 
-    const call = await dial(STRANGER);
-    await call.press("9", "2", "1", "/99/inquiries/b.wav", "1");
+    const call = await dial();
+    await call.press(PASSWORD, "9", "2", "2", "0524444444", "1", "/99/inquiries/name4.wav", "1", "/99/inquiries/m3.wav", "1");
     assert.match(call.reply, /ההודעה נשלחה/);
-    const [inquiry] = await prisma.lineInquiry.findMany();
-    assert.equal(inquiry.kind, "MESSAGE");
-    assert.equal(inquiry.callbackPhone, STRANGER);
-    assert.equal(inquiry.recordingPath, "/99/inquiries/b.wav");
-    assert.equal(inquiry.userId, null);
+    const inquiry = await prisma.lineInquiry.findFirstOrThrow();
+    assert.deepEqual([inquiry.userId, inquiry.callbackPhone], [userId, "0524444444"]);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).phone, phoneBefore);
+    await prisma.lineInquiry.deleteMany({});
+  });
+
+  test("שלוחה 9: הקלטה שלא נקלטה: אפשר לנסות שוב או לבטל", async () => {
+    await prisma.lineInquiry.deleteMany({});
+    const call = await dial(STRANGER);
+    await call.press("9", "2", "1", "NONE");
+    assert.match(call.reply, /לא נקלטה הקלטה.*להקלטה מחדש 2, לביטול 3/, call.reply);
+    await call.press("3");
+    assert.match(call.reply, /הפעולה בוטלה/, call.reply);
+    assert.equal(await prisma.lineInquiry.count(), 0);
   });
 
   test("שלוחה 9: בקשת ביטול עסקה אינה משנה דבר ומוסרת מספר פנייה", async () => {
