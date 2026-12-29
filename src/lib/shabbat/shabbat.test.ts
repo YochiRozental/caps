@@ -116,12 +116,13 @@ test("מוצאי שבת וחג: מהשעה העגולה הראשונה שאחר�
 const weekly = (weekday: number, s: number, e: number): HoursWindow => ({ weekday, date: null, startMinutes: s * 60, endMinutes: e * 60, closed: false, activity: "BOYS" });
 const windows = (date: string, list: HoursWindow[] = []) => resolveBookingDay(list, date).windows.map((w) => [w.startMinutes / 60, w.endMinutes / 60]);
 
-test("שעות היום: ערב חג נחתך ב-12:00, חג סגור, ומוצאי שבת נפתח רק כשהוגדרו לו שעות", () => {
+test("שעות היום: ערב חג נחתך ב-12:00, חג סגור, ומוצאי שבת נפתח אוטומטית מהשעה העגולה שאחרי היציאה", () => {
   assert.deepEqual(windows("2027-04-21"), [[7, 12]]);
   assert.equal(resolveBookingDay([], "2027-04-22").windows[0]?.startMinutes, 21 * 60);
   assert.equal(resolveBookingDay([], "2027-06-11").closed, true);
-  // מוצאי שבת: בלי הגדרה סגור; עם 18:00–24:00 נפתח מהשעה העגולה שאחרי היציאה
-  assert.equal(resolveBookingDay([], "2027-01-02").closed, true);
+  // מוצאי שבת: בלי שום הגדרה, חורף וקיץ; חלון של מנהל מצמצם
+  assert.deepEqual(windows("2027-01-02"), [[19, 24]]);
+  assert.deepEqual(windows("2027-07-10"), [[22, 24]]);
   assert.deepEqual(windows("2027-01-02", [weekly(6, 18, 24)]), [[19, 24]]);
   assert.deepEqual(windows("2027-07-10", [weekly(6, 18, 24)]), [[22, 24]]);
   assert.deepEqual(windows("2027-07-10", [weekly(6, 18, 22)]), []);
@@ -140,7 +141,8 @@ test("מסך ההזמנה מסביר למה שעה חסומה", () => {
   assert.equal(reason("2027-04-22", 21, [weekly(4, 7, 24)]), null);
   assert.equal(reason("2027-04-22", 20, [weekly(4, 7, 24)]), renderMessage("MOTZAEI_NOT_YET", "client", { from: "21:00" }));
   assert.equal(reason("2027-06-11", 10), renderMessage("CHAG_CLOSED"));
-  assert.equal(reason("2027-01-02", 10), renderMessage("SHABBAT_CLOSED"));
+  assert.equal(reason("2027-01-02", 10), renderMessage("MOTZAEI_NOT_YET", "client", { from: "19:00" }));
+  assert.equal(reason("2027-01-02", 19), null);
   assert.equal(resolveDay([], "2027-01-01").windows[0].endMinutes, 12 * 60);
 });
 

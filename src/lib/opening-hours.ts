@@ -11,7 +11,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   FAMILIES: "משפחות",
 };
 
-/** מסלול ברירת המחדל לכל יום בשבוע (0 = ראשון): ראשון, שלישי וחמישי — בנות; שני, רביעי ושישי — בנים */
+/** מסלול ברירת המחדל לכל יום בשבוע (0 = ראשון): ראשון, שלישי וחמישי — בנות; שני, רביעי ושישי — בנים; מוצאי שבת — משפחות */
 export const DEFAULT_WEEKDAY_ACTIVITY: Record<number, ActivityType> = {
   0: "GIRLS",
   1: "BOYS",
@@ -19,6 +19,7 @@ export const DEFAULT_WEEKDAY_ACTIVITY: Record<number, ActivityType> = {
   3: "BOYS",
   4: "GIRLS",
   5: "BOYS",
+  6: "FAMILIES",
 };
 
 /**
@@ -46,9 +47,9 @@ export function activityMatches(
 }
 
 /**
- * שעות היום המלא כשלא הוגדרו חלונות מפורשים, לפי היום בשבוע: ראשון עד חמישי 07:00–24:00, שישי 07:00–12:00,
- * במסלול ברירת המחדל של היום. הגדרה מפורשת של מנהל גוברת עליהן. יום שבת (מוצאי שבת) אין לו ברירת מחדל: סגור עד שמנהל
- * מגדיר בו חלונות.
+ * שעות היום המלא כשלא הוגדרו חלונות מפורשים, לפי היום בשבוע: שישי 07:00–12:00, כל שאר הימים 07:00–24:00,
+ * במסלול ברירת המחדל של היום. הגדרה מפורשת של מנהל גוברת עליהן. בשבת השעות חלות על מוצאי שבת בלבד: מגבלת השבת
+ * (shabbat/rules) מקדימה את ההתחלה לשעה העגולה שאחרי צאת השבת, בלי צורך בהגדרה של מנהל.
  */
 export function defaultDayWindow(weekday: number): {
   startMinutes: number;
@@ -243,8 +244,6 @@ export function weeklyDay(all: HoursWindow[], weekday: number): ResolvedDay {
   if (weeklyDayClosed(all, weekday))
     return { source: "weekly", closed: true, note: null, windows: [] };
   const explicit = weeklyWindows(all, weekday);
-  if (weekday === SATURDAY && explicit.length === 0)
-    return { source: "weekly", closed: true, note: "יום שבת", windows: [] };
   // חלונות מפורשים גוברים על ברירת המחדל (אין פעילות כפולה); בלעדיהם — היום המלא במסלול היום
   const windows =
     explicit.length > 0

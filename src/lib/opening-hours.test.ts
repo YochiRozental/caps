@@ -160,11 +160,10 @@ test("ולידציית חלונות: חפיפה נדחית, חלונות צמו�
 // 2030-01-12 = שבת
 const SAT = "2030-01-12";
 
-test("יום שבת: בלי חלונות מוגדרים סגור; עם חלונות, נפתח לפי ההגדרה (מוצאי שבת)", () => {
-  assert.equal(resolveDay(base, SAT).closed, true);
-  assert.match(explainUnavailable(resolveDay(base, SAT), 600, 660, "BOYS")!, /סגור/);
-  const opened = [...base, weekly(6, 18, 24)];
-  assert.equal(resolveDay(opened, SAT).closed, false);
+test("יום שבת (מוצאי שבת): בלי הגדרה פתוח במסלול משפחות; חלון או סגירה של מנהל גוברים", () => {
+  assert.deepEqual(resolveDay(base, SAT).windows, [{ startMinutes: 7 * 60, endMinutes: 24 * 60, activity: "FAMILIES" }]);
+  assert.deepEqual(resolveDay([...base, weekly(6, 18, 22)], SAT).windows.map((w) => [w.startMinutes, w.endMinutes]), [[18 * 60, 22 * 60]]);
+  assert.equal(resolveDay([...base, { ...weekly(6, 7, 24), closed: true, dayDefault: true }], SAT).closed, true);
   assert.equal(
     bookingViolation(base, at("2030-01-11", 10), at("2030-01-11", 11), "BOYS"),
     null,
@@ -457,7 +456,7 @@ test("calendarRange: חלונות + שעה נוספת, מורחב להזמנות
     endMinutes: 24 * 60,
   });
   // יום סגור: רק הזמנות קיימות, ללא הזמנות — טווח ברירת מחדל לתצוגה
-  const closed = resolveDay([], SAT);
+  const closed = resolveDay([{ ...weekly(6, 7, 24), closed: true, dayDefault: true }], SAT);
   assert.deepEqual(
     calendarRange(closed, [
       { startMinutes: 10 * 60 + 30, endMinutes: 11 * 60 + 30 },
@@ -539,7 +538,8 @@ test("בלי שום הגדרה: כל יום חול פתוח לפי שעות בר
       false,
     );
   }
-  assert.equal(resolveDay([], SAT).closed, true); // שבת נשארת סגורה
+  // שבת: אותן שעות במסלול משפחות; השעות שלפני צאת השבת נחסמות במגבלת השבת (shabbat/rules)
+  assert.deepEqual(resolveDay([], SAT).windows, [{ startMinutes: 420, endMinutes: 1440, activity: "FAMILIES" }]);
 });
 
 test("מסלול היום שנשמר (שורת dayDefault) קובע את המסלול גם בלי חלונות מפורשים", () => {
