@@ -109,6 +109,7 @@ model User {
   /// הטבת 25% להזמנה ראשונה בכסף: מועד הניצול בפועל (הזמנה אושרה עם ההנחה). null = עדיין זכאי. לעולם לא מתאפס לאחור
   trialDiscountUsedAt DateTime?
   promotionRedemptions PromotionRedemption[]
+  calls          CallLog[]
   /// שמורה בלבד: מזהה ההזמנה (PENDING_PAYMENT) שעבורה ה"מקום" בהטבה שמור כרגע, כדי למנוע ניצול כפול ע"י הזמנות מקבילות.
   /// מתאפסת כשההזמנה המחזיקה אותה מתבטלת/נכשלת, ומתקבעת ל-trialDiscountUsedAt כשהיא מאושרת בפועל
   trialDiscountReservedAppointmentId String?
@@ -1180,4 +1181,112 @@ model EntryCodeGrant {
   createdAt    DateTime  @default(now())
 
   @@unique([orderKind, orderId, audience])
+}
+
+// ───────────────────────── יומן שיחות ─────────────────────────
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum CallOutcome {
+  ACTIVE
+  SELF_SERVICE
+  ANSWERED
+  NO_ANSWER
+  BUSY
+  REJECTED
+  ABANDONED
+  VOICEMAIL
+  ERROR
+  UNKNOWN
+}
+
+enum CallHandling {
+  NONE
+  PENDING
+  IN_PROGRESS
+  DONE
+}
+
+enum CallUserMatch {
+  MATCHED
+  UNREGISTERED
+  /// יותר ממשתמש אחד עם אותו מספר: לא משייכים
+  AMBIGUOUS
+  /// מספר חסוי או חסר
+  NO_NUMBER
+}
+
+/// שיחה אחת = שורה אחת. השדות המסכמים נגזרים מחדש מכל אירועי השיחה בכל קליטה (lib/calls)
+model CallLog {
+  id             String        @id @default(cuid())
+  provider       String
+  providerCallId String
+  direction      CallDirection @default(INBOUND)
+  callerPhone    String?
+  callerLast9    String?
+  dialedNumber   String?
+  startedAt      DateTime
+  endedAt        DateTime?
+  durationSec    Int?
+  outcome        CallOutcome   @default(ACTIVE)
+  agentRequested Boolean       @default(false)
+  waitSec        Int?
+  talkSec        Int?
+  agentName      String?
+  agentPhone     String?
+  topics         String[]      @default([])
+  recordingRef   String?
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userMatch      CallUserMatch @default(NO_NUMBER)
+  handling       CallHandling  @default(NONE)
+  /// מנהל קבע את הסטטוס ידנית: סנכרון לא דורס אותו
+  handlingManual Boolean       @default(false)
+  handledById    String?
+  handledByName  String?
+  handledAt      DateTime?
+  events         CallEvent[]
+  notes          CallNote[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([provider, providerCallId])
+  @@index([startedAt])
+  @@index([userId, startedAt])
+  @@index([callerLast9])
+  @@index([handling, startedAt])
+  @@index([outcome, startedAt])
+}
+
+model CallEvent {
+  id         String   @id @default(cuid())
+  callId     String
+  call       CallLog  @relation(fields: [callId], references: [id], onDelete: Cascade)
+  source     String
+  type       String
+  occurredAt DateTime
+  /// שדות מותרים בלבד (ראו lib/calls/events). לעולם לא הקשות של המתקשר
+  data       Json?
+  dedupeKey  String
+  createdAt  DateTime @default(now())
+
+  @@unique([callId, dedupeKey])
+}
+
+/// היסטוריית טיפול והערות. נוספות בלבד: אין עדכון או מחיקה
+model CallNote {
+  id         String        @id @default(cuid())
+  callId     String
+  call       CallLog       @relation(fields: [callId], references: [id], onDelete: Cascade)
+  authorId   String
+  authorName String
+  text       String?
+  fromStatus CallHandling?
+  toStatus   CallHandling?
+  createdAt  DateTime      @default(now())
+
+  @@index([callId, createdAt])
 }

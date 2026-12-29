@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/require-admin";
 import { PageHeader } from "@/components/ui";
+import { UserCardTabs } from "@/components/admin/calls/user-card-tabs";
 import { UserCard } from "@/components/user-card";
 import { UserActions } from "./user-actions";
 import { CustomerSections } from "@/components/admin/customer-sections";
@@ -53,6 +54,7 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
           actions={<UserActions id={user.id} name={user.name} status={user.status} gender={user.gender} isSelf={user.id === session.user.id} />}
         />
       </div>
+      <UserCardTabs userId={user.id}>
       <ShiftWindowsProvider windows={windows}>
         {/* Suspense: רשימת המשמרות קוראת פרמטרים מהכתובת */}
         <Suspense>
@@ -64,6 +66,7 @@ export default async function AdminUserCardPage({ params }: { params: Promise<{ 
           />
         </Suspense>
       </ShiftWindowsProvider>
+      </UserCardTabs>
     </div>
   );
 }

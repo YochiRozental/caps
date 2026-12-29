@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { createIvrApp } from "@/ivr/app";
 import { handleCheckCall, handleMembersCall, handleNotRegisteredCall } from "@/ivr/booking-flow";
+import { createIvrCallRecorder } from "@/lib/calls/ivr-recorder";
+import { prisma } from "@/lib/prisma";
 
 const secret = process.env.IVR_SHARED_SECRET;
 if (!secret) {
@@ -12,6 +14,7 @@ if (!secret) {
 const app = createIvrApp({
   secret,
   handlers: { check: handleCheckCall, members: handleMembersCall, notRegistered: handleNotRegisteredCall },
+  onCallEvent: createIvrCallRecorder(prisma),
 });
 
 const port =
