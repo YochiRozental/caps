@@ -10,7 +10,7 @@ import { renderMessage } from "@/lib/booking-messages";
 import { jerusalemWallInstant } from "@/lib/jerusalem-time";
 import { jerusalemParts, resolveDay, dayForTrack, type HoursWindow } from "@/lib/opening-hours";
 import { closureGate, TEST_CLOSURE_COOKIE } from "@/lib/shabbat/gate";
-import { dayLimit, resolveBookingDay, shabbatViolation } from "@/lib/shabbat/rules";
+import { bookingRejection, dayLimit, resolveBookingDay, shabbatViolation } from "@/lib/shabbat/rules";
 import { greetingFor } from "@/lib/shabbat/screen";
 import { closureAt, closureOfDate, currentClosure, isHolyDate, nextClosure } from "@/lib/shabbat/times";
 
@@ -113,7 +113,7 @@ test("מוצאי שבת וחג: מהשעה העגולה הראשונה שאחר�
   assert.equal(violation("2027-04-22", "21:00", "22:00"), null);
 });
 
-const weekly = (weekday: number, s: number, e: number): HoursWindow => ({ weekday, date: null, startMinutes: s * 60, endMinutes: e * 60, closed: false, activity: "BOYS" });
+const weekly = (weekday: number, s: number, e: number, activity: "BOYS" | "GIRLS" = "BOYS"): HoursWindow => ({ weekday, date: null, startMinutes: s * 60, endMinutes: e * 60, closed: false, activity });
 const windows = (date: string, list: HoursWindow[] = []) => resolveBookingDay(list, date).windows.map((w) => [w.startMinutes / 60, w.endMinutes / 60]);
 
 test("שעות היום: ערב חג נחתך ב-12:00, חג סגור, ומוצאי שבת נפתח אוטומטית מהשעה העגולה שאחרי היציאה", () => {
@@ -296,4 +296,30 @@ test("בלי שעות שמותרות למשתמש בתאריך, ההודעה ע�
   assert.equal(reason("2027-01-04", 20, [window(1, 9, 17, "GIRLS")]), renderMessage("OUTSIDE_HOURS"));
   // שבת וחג עצמם: הודעת הסגירה קודמת
   assert.equal(reason("2027-06-11", 10), renderMessage("CHAG_CLOSED"));
+});
+
+test("בשרת אותו סדר הודעות כמו במסך, בלי לשנות מה נדחה", () => {
+  const boysOnly = [0, 1, 2, 3, 4, 5, 6].map((d) => weekly(d, 7, 24, "BOYS"));
+  const code = (date: string, from: string, to: string, source = "WEB", track: "BOYS" | "GIRLS" | "FAMILIES" = "GIRLS", windows = boysOnly) =>
+    bookingRejection(windows, at(date, from), at(date, to), source, track)?.code ?? null;
+
+  // המקרה שדווח: לקוחה, שישי 1.1.2027, 19:00–20:00
+  assert.equal(code("2027-01-01", "19:00", "20:00"), "NO_ACTIVITY_DAY");
+  // ערב שבת וחג, מוצאי שבת וחג ויום רגיל — בלי שעות למשתמשת
+  for (const date of ["2027-01-01", "2027-04-21", "2027-01-02", "2027-04-22", "2027-01-04"]) {
+    assert.equal(code(date, "13:00", "14:00"), "NO_ACTIVITY_DAY", date);
+    assert.equal(code(date, "13:00", "14:00", "IVR"), "NO_ACTIVITY_DAY", date);
+  }
+  // יש שעות בתאריך: ההודעות הקיימות נשארות
+  assert.equal(code("2027-01-01", "13:00", "14:00", "WEB", "BOYS"), "EREV_EARLY_END");
+  assert.equal(code("2027-01-01", "19:00", "20:00", "WEB", "BOYS"), "SHABBAT_CLOSED");
+  assert.equal(code("2027-01-02", "18:30", "19:30", "WEB", "BOYS"), "MOTZAEI_NOT_YET");
+  assert.equal(code("2027-01-04", "13:00", "14:00", "WEB", "BOYS"), null);
+  // שבת עצמה ויום סגור קודמים; מנהל וחשבון בלי מגדר ללא שינוי בסיבה
+  // יום שסגור כולו (שבועות שאחריו שבת)
+  assert.equal(code("2027-06-11", "10:00", "11:00"), shabbatViolation(at("2027-06-11", "10:00"), at("2027-06-11", "11:00"))!.code);
+  assert.equal(code("2027-01-01", "13:00", "14:00", "ADMIN"), "EREV_EARLY_END");
+  assert.equal(code("2027-01-01", "13:00", "14:00", "WEB", "FAMILIES"), "ACCOUNT_SETUP_PENDING");
+  // שעות שנחתכו כולן על ידי ערב שבת נחשבות כאין שעות
+  assert.equal(code("2027-01-01", "13:00", "14:00", "WEB", "GIRLS", [weekly(5, 13, 18, "GIRLS")]), "NO_ACTIVITY_DAY");
 });

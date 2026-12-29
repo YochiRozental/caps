@@ -1,9 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { BookingError } from "@/lib/booking-error";
-import { msg } from "@/lib/booking-messages";
+import { msg, type MessageRef } from "@/lib/booking-messages";
 import {
   defaultDayWindow,
-  hoursRejection,
   trackForGender,
   fitsOpening,
   isActivityType,
@@ -16,7 +15,7 @@ import {
   type HoursWindow,
   type ResolvedDay,
 } from "@/lib/opening-hours";
-import { resolveBookingDay, shabbatViolation } from "@/lib/shabbat/rules";
+import { bookingRejection, resolveBookingDay, shabbatViolation } from "@/lib/shabbat/rules";
 
 /** מקור הנתונים היחיד לשעות הפעילות (לוח אחד לכל החדרים): הדף הציבורי, הניהול וההזמנות (אתר, IVR, API) קוראים מכאן */
 
@@ -58,8 +57,8 @@ export async function trackForUser(
 }
 
 /**
- * אימות צד שרת לכל יצירת הזמנה (אתר, API, IVR, מנהל). קודם שבת וחג (כולל ערב ומוצאי) — לכולם, ללא גישה למסד;
- * אחר כך יום סגור (לכולם), ושעות הפעילות והמסלול של המשתמש (לפי המגדר שלו) שמנהל פטור מהם.
+ * אימות צד שרת לכל יצירת הזמנה (אתר, API, IVR, מנהל). שבת וחג (כולל ערב ומוצאי) חלים על כולם; אחר כך יום סגור
+ * (לכולם), ושעות הפעילות והמסלול של המשתמש (לפי המגדר שלו) שמנהל פטור מהם. איזו הודעה מוצגת: bookingRejection.
  */
 export async function assertBookable(
   startTime: Date,
@@ -67,19 +66,20 @@ export async function assertBookable(
   source: string,
   userId: string,
 ) {
-  const closed = shabbatViolation(startTime, endTime);
-  if (closed) throw new BookingError(closed);
-  // מנהל פטור מהמסלול ומשעות הפעילות, אך לא מיום סגור — לכן הלוח נטען גם עבורו
-  const track = source === "ADMIN" ? undefined : await trackForUser(userId);
-  if (source !== "ADMIN" && !track)
-    throw new BookingError(msg("ACCOUNT_SETUP_PENDING"));
-  const reason = hoursRejection(
-    await loadWindows(),
-    startTime,
-    endTime,
-    source,
-    track,
-  );
+  const holy = shabbatViolation(startTime, endTime);
+  // למנהל אין מה לבדוק מעבר לשבת: הדחייה ללא גישה למסד
+  if (holy && source === "ADMIN") throw new BookingError(holy);
+  let reason: MessageRef | null;
+  try {
+    // מנהל פטור מהמסלול ומשעות הפעילות, אך לא מיום סגור — לכן הלוח נטען גם עבורו
+    const track = source === "ADMIN" ? undefined : await trackForUser(userId);
+    if (source !== "ADMIN" && !track) reason = holy ?? msg("ACCOUNT_SETUP_PENDING");
+    else reason = bookingRejection(await loadWindows(), startTime, endTime, source, track);
+  } catch (error) {
+    // כשל בטעינה אינו מבטל דחיית שבת/חג
+    if (!holy) throw error;
+    reason = holy;
+  }
   if (reason) throw new BookingError(reason);
 }
 
