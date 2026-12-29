@@ -113,7 +113,7 @@ export function HoursEditor({
   onChange: (value: DayEdit) => void;
   disabled?: boolean;
   idPrefix: string;
-  /** שעות ברירת המחדל של היום כשאין חלונות מפורשים (ראו defaultDayWindow); null = בלי חלונות היום סגור */
+  /** שעות ברירת המחדל של היום כשאין חלונות מפורשים (ראו defaultDayWindow); null = חריג לתאריך, שבו חייבים חלון */
   defaultWindow: { startMinutes: number; endMinutes: number } | null;
 }) {
   const { rows } = value;
