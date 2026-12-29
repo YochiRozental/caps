@@ -8,8 +8,8 @@ import {
   dateKey,
   defaultDayWindow,
   DEFAULT_WEEKDAY_ACTIVITY,
-  isClosedDate,
-  OPEN_WEEKDAYS,
+  SATURDAY,
+  WEEKDAYS,
   parseDateKey,
   resolveDay,
   weeklyDayClosed,
@@ -46,7 +46,7 @@ export default function AdminHoursPage() {
   // הטיוטות נבנות מחדש מהשרת אחרי כל טעינה/שמירה — השרת הוא מקור האמת היחיד
   const apply = useCallback((list: HoursWindow[]) => {
     setWindows(list);
-    setDrafts(Object.fromEntries(OPEN_WEEKDAYS.map((d) => [d, weeklyEdit(list, d)])));
+    setDrafts(Object.fromEntries(WEEKDAYS.map((d) => [d, weeklyEdit(list, d)])));
   }, []);
 
   useEffect(() => {
@@ -89,10 +89,6 @@ export default function AdminHoursPage() {
       setMessage({ tone: "error", text: "לא ניתן להגדיר חריג לתאריך שעבר" });
       return;
     }
-    if (isClosedDate(date)) {
-      setMessage({ tone: "error", text: "יום שבת סגור ולא ניתן לפתוח אותו בחריג" });
-      return;
-    }
     // נקודת התחלה: מה שחל כרגע בתאריך (ברירת המחדל השבועית או חריג קיים), כדי לערוך רק את ההבדל
     const day = resolveDay(windows, date);
     setMessage(null);
@@ -108,7 +104,7 @@ export default function AdminHoursPage() {
   if (windows === null) return <Loading />;
 
   const today = dateKey(new Date());
-  const exceptionDates = [...new Set(windows.filter((w) => w.date && w.date >= today && !isClosedDate(w.date)).map((w) => w.date as string))].sort();
+  const exceptionDates = [...new Set(windows.filter((w) => w.date && w.date >= today).map((w) => w.date as string))].sort();
 
   return (
     <div>
@@ -127,14 +123,14 @@ export default function AdminHoursPage() {
       <section className="mb-10">
         <h2 className="font-display text-xl font-bold text-stone-900 mb-4">ברירת מחדל שבועית</h2>
         <div className="grid xl:grid-cols-2 gap-4">
-          {OPEN_WEEKDAYS.map((d) => {
+          {WEEKDAYS.map((d) => {
             const label = WEEKDAY_LABELS[d];
             const draft = drafts[d] ?? weeklyEdit(windows, d);
             const dirty = snapshot(draft) !== snapshot(weeklyEdit(windows, d));
             return (
               <div key={label} className="card p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-bold text-stone-900">יום {label}</h3>
+                  <h3 className="font-bold text-stone-900">{d === SATURDAY ? "מוצאי שבת" : `יום ${label}`}</h3>
                   <button
                     type="button"
                     disabled={busy || !dirty}
@@ -156,6 +152,11 @@ export default function AdminHoursPage() {
                     שמירה
                   </button>
                 </div>
+                {d === SATURDAY && (
+                  <p className="text-sm text-stone-500 mb-3">
+                    ההזמנות נפתחות בשעה העגולה שאחרי צאת השבת (רבנו תם), ואין צורך להגדיר חלון: בלי הגדרה, פתוח מאז ועד 24:00.
+                  </p>
+                )}
                 <HoursEditor
                   idPrefix={`weekday-${d}`}
                   defaultWindow={defaultDayWindow(d)}

@@ -7,6 +7,7 @@ import { Providers } from "@/components/providers";
 import { Sidebar } from "@/components/sidebar";
 import { ContactBanner } from "@/components/contact-banner";
 import { AnnouncementBar } from "@/components/announcement-bar";
+import { ClosureWatcher } from "@/components/closure-watcher";
 import { SkipLink } from "@/components/a11y/skip-link";
 import { AccessibilityMenu } from "@/components/a11y/accessibility-menu";
 import { A11Y_BOOT_SCRIPT } from "@/lib/a11y/boot-script";
@@ -95,6 +96,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </Sidebar>
         </Providers>
         <AccessibilityMenu />
+        <ClosureWatcher />
       </body>
     </html>
   );
