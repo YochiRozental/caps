@@ -247,7 +247,7 @@ export default function AdminUsersPage() {
           {createdInfo.email && (
             <p className="text-sm text-stone-600">
               אימייל:{" "}
-              <span dir="ltr" className="font-mono">
+              <span dir="ltr">
                 {createdInfo.email}
               </span>
             </p>
@@ -256,7 +256,7 @@ export default function AdminUsersPage() {
             סיסמה זמנית:
             <span
               dir="ltr"
-              className="font-mono text-base font-bold text-stone-900 select-all"
+              className="text-base font-semibold text-stone-900 select-all"
             >
               {createdInfo.password}
             </span>
@@ -438,7 +438,7 @@ export default function AdminUsersPage() {
                       title="פתיחת כרטיס משתמש"
                       className="flex items-center gap-2.5 font-semibold text-stone-800 whitespace-nowrap hover:text-brand-700 hover:underline"
                     >
-                      <span className="w-9 h-9 rounded-full bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200 text-xs font-bold flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-full bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200 text-xs font-semibold flex items-center justify-center shrink-0">
                         {u.name.trim().charAt(0)}
                       </span>
                       {u.name}

@@ -32,11 +32,14 @@ export function closedPageHtml(closure: Closure | null): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${g.title} | הקפסולה</title>
 <style>
+  /* המסך עצמאי ולכן טוען את Assistant בעצמו, מ-/brand (פתוח בזמן הסגירה) */
+  @font-face{font-family:Assistant;font-weight:200 800;font-display:swap;src:url(/brand/assistant-hebrew.woff2) format("woff2");unicode-range:U+307-308,U+590-5FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+  @font-face{font-family:Assistant;font-weight:200 800;font-display:swap;src:url(/brand/assistant-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+131,U+152-153,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+304,U+308,U+329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
   *{box-sizing:border-box;margin:0;padding:0}
   body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f9f5ef;color:#3d3026;font-family:Assistant,"Segoe UI",Arial,sans-serif;text-align:center}
   main{width:100%;max-width:520px;background:#fff;border:1px solid #efe2d2;border-radius:28px;padding:48px 32px;box-shadow:0 18px 50px rgba(61,48,38,.10)}
   img{width:200px;max-width:70%;height:auto;margin-bottom:28px}
-  h1{font-family:"Frank Ruhl Libre","David",Georgia,serif;font-size:2.4rem;line-height:1.2;margin-bottom:18px}
+  h1{font-weight:700;font-size:2.4rem;line-height:1.2;margin-bottom:18px}
   .line{width:64px;height:3px;background:#d4b89d;border-radius:2px;margin:0 auto 20px}
   p{font-size:1.125rem;line-height:1.9;color:#695442}
 </style>

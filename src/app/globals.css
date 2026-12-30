@@ -31,7 +31,6 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-assistant);
-  --font-display: var(--font-frank), var(--font-assistant), serif;
 }
 
 /*
@@ -141,7 +140,7 @@ body {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--color-bronze-600);
   &::before {
@@ -407,5 +406,13 @@ body {
 @media (min-width: 1024px) {
   .hero-photo {
     mask-image: linear-gradient(to right, #000 82%, transparent 100%);
+  }
+}
+
+/* <strong> בתוך טקסט מודגש היה מקבל 900 (bolder); ההיררכיה נעצרת ב-700 */
+@layer base {
+  b,
+  strong {
+    font-weight: 700;
   }
 }

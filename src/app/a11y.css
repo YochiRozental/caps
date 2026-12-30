@@ -26,7 +26,7 @@
   border-radius: 9999px;
   background: var(--color-brand-800);
   color: #fff;
-  font-weight: 700;
+  font-weight: 600;
   font-size: var(--text-sm);
   box-shadow: var(--shadow-deep);
   transform: translateY(-300%);

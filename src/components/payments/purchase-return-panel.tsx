@@ -136,7 +136,7 @@ export function PurchaseReturnPanel({
       {state === "verifying" && (
         <>
           <span className="mx-auto w-12 h-12 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-900">אנחנו מאמתים את התשלום שלך</h2>
+          <h2 className="text-xl sm:text-2xl font-semibold text-stone-900">אנחנו מאמתים את התשלום שלך</h2>
           <p className="text-sm sm:text-base text-stone-600">כרטיסיית השעות תתעדכן מיד עם קבלת אישור התשלום.</p>
           {unavailable && (
             <p className="text-sm text-bronze-700 bg-bronze-50 border border-bronze-200 rounded-xl px-4 py-3">
@@ -151,7 +151,7 @@ export function PurchaseReturnPanel({
           <span className="mx-auto w-12 h-12 rounded-full bg-bronze-50 text-bronze-600 ring-1 ring-bronze-200 flex items-center justify-center">
             <Icon name="hourglass" className="w-6 h-6" />
           </span>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-900">אישור התשלום מתעכב</h2>
+          <h2 className="text-xl sm:text-2xl font-semibold text-stone-900">אישור התשלום מתעכב</h2>
           <p className="text-sm sm:text-base text-stone-600">
             העסקה עדיין בבדיקה מול חברת הסליקה. <strong>אין לבצע תשלום נוסף</strong> כל עוד העסקה הקודמת בבדיקה. אם התשלום הושלם,
             כרטיסיית השעות תתווסף לחשבונך אוטומטית ברגע שהאישור יתקבל.
@@ -167,7 +167,7 @@ export function PurchaseReturnPanel({
           <span className="mx-auto w-14 h-14 rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100 flex items-center justify-center">
             <Icon name="check" className="w-7 h-7" />
           </span>
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-stone-900">הרכישה בוצעה בהצלחה!</h2>
+          <h2 className="text-2xl sm:text-3xl font-semibold text-stone-900">הרכישה בוצעה בהצלחה!</h2>
           <p className="text-sm sm:text-base text-stone-700">
             {hours ? `כרטיסיית ${hours} השעות נוספה לחשבונך.` : "כרטיסיית השעות נוספה לחשבונך."}
             <br />
@@ -193,7 +193,7 @@ export function PurchaseReturnPanel({
           <span className="mx-auto w-12 h-12 rounded-full bg-red-50 text-red-600 ring-1 ring-red-100 flex items-center justify-center">
             <Icon name="ban" className="w-6 h-6" />
           </span>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-900">
+          <h2 className="text-xl sm:text-2xl font-semibold text-stone-900">
             {state === "failed" ? "התשלום לא אושר" : "התשלום בוטל"}
           </h2>
           <p className="text-sm sm:text-base text-stone-600">לא בוצע חיוב ולא נוספו שעות לחשבונך. אפשר לחזור לעמוד הרכישה ולנסות שוב.</p>
@@ -208,7 +208,7 @@ export function PurchaseReturnPanel({
           <span className="mx-auto w-12 h-12 rounded-full bg-bronze-50 text-bronze-600 ring-1 ring-bronze-200 flex items-center justify-center">
             <Icon name="info" className="w-6 h-6" />
           </span>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-900">התשלום הועבר לבדיקה</h2>
+          <h2 className="text-xl sm:text-2xl font-semibold text-stone-900">התשלום הועבר לבדיקה</h2>
           <p className="text-sm sm:text-base text-stone-600">
             {state === "mismatch"
               ? "סכום התשלום אינו תואם לכרטיסייה ולכן היא לא הופעלה אוטומטית. ההנהלה קיבלה הודעה ותיצור קשר."
@@ -220,7 +220,7 @@ export function PurchaseReturnPanel({
 
       {state === "not-found" && (
         <>
-          <h2 className="font-display text-xl font-bold text-stone-900">לא נמצאה רכישה להצגה</h2>
+          <h2 className="text-xl font-semibold text-stone-900">לא נמצאה רכישה להצגה</h2>
           <p className="text-sm text-stone-600">ייתכן שהקישור אינו תקין או שהרכישה שייכת לחשבון אחר.</p>
           <button type="button" className="btn btn-secondary" onClick={onBackToPurchase}>
             לעמוד הרכישה

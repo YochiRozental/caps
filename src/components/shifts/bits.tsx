@@ -21,7 +21,7 @@ export function Dialog({ title, labelId, onClose, children }: { title: string; l
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 p-4" role="presentation" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-labelledby={labelId} className="card w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-        <h2 id={labelId} className="font-display text-xl font-bold text-stone-900">
+        <h2 id={labelId} className="text-xl font-semibold text-stone-900">
           {title}
         </h2>
         {children}

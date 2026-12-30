@@ -117,7 +117,7 @@ export function Lightbox({
 
       {(image.title || image.description) && (
         <div className="mt-4 text-center text-white max-w-2xl px-4" onClick={(e) => e.stopPropagation()}>
-          {image.title && <p className="font-display text-lg font-bold">{image.title}</p>}
+          {image.title && <p className="text-lg font-semibold">{image.title}</p>}
           {image.description && <p className="text-sm text-white/70 mt-1">{image.description}</p>}
         </div>
       )}

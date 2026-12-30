@@ -54,7 +54,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <Icon name="lock" className="w-5 h-5" />
           </span>
           <span className="flex-1">
-            <span className="block font-display font-bold text-stone-900">קוד טלפוני</span>
+            <span className="block font-semibold text-stone-900">קוד טלפוני</span>
             <span className="block text-sm text-stone-500">הגדרה או שינוי של קוד הזיהוי לשיחות טלפון</span>
           </span>
           <Icon name="chevronLeft" className="w-5 h-5 text-stone-400" />
@@ -67,7 +67,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <Icon name="clock" className="w-5 h-5" />
           </span>
           <span className="flex-1">
-            <span className="block font-display font-bold text-stone-900">חבילות שעות ויתרה</span>
+            <span className="block font-semibold text-stone-900">חבילות שעות ויתרה</span>
             <span className="block text-sm text-stone-500">יתרת הדקות שלכם, רכישת חבילות והיסטוריית תשלומים</span>
           </span>
           <Icon name="chevronLeft" className="w-5 h-5 text-stone-400" />
@@ -80,7 +80,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <Icon name="calendar" className="w-5 h-5" />
           </span>
           <span className="flex-1">
-            <span className="block font-display font-bold text-stone-900">המשמרות שלי</span>
+            <span className="block font-semibold text-stone-900">המשמרות שלי</span>
             <span className="block text-sm text-stone-500">משמרות קבועות, רכישה אונליין (12 מפגשים, בעסקה אחת) ובקשות שינוי וביטול</span>
           </span>
           <Icon name="chevronLeft" className="w-5 h-5 text-stone-400" />

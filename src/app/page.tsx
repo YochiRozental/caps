@@ -70,10 +70,10 @@ export default async function Home() {
       <section className="relative -mx-4 sm:-mx-6 lg:-mx-8 -mt-6 sm:-mt-10 bg-hero-wall">
         <div className="grid lg:grid-cols-[5fr_7fr] lg:min-h-[40rem] xl:min-h-[44rem]">
           <div className="relative z-10 order-2 lg:order-1 px-6 sm:px-10 lg:ps-10 lg:pe-6 pt-4 pb-14 lg:py-20 flex flex-col justify-center">
-            <h1 className="font-display text-6xl sm:text-7xl font-bold leading-none text-brand-800 mb-5">
+            <h1 className="text-6xl sm:text-7xl font-bold leading-none text-brand-800 mb-5">
               הקפסולה
             </h1>
-            <p className="font-display text-2xl sm:text-3xl font-bold leading-snug text-bronze-700 max-w-md">
+            <p className="text-2xl sm:text-3xl font-semibold leading-snug text-bronze-700 max-w-md">
               קליניקות מעוצבות להשכרה לפי שעה במודיעין עילית
             </p>
             <div aria-hidden="true" className="my-6 h-0.5 w-20 rounded-full bg-bronze-400" />
@@ -138,7 +138,7 @@ export default async function Home() {
             <span className="w-12 h-12 rounded-2xl bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-600 ring-1 ring-bronze-200 shadow-sm flex items-center justify-center mb-5">
               <Icon name={f.icon} className="w-6 h-6" />
             </span>
-            <h2 className="font-display text-lg font-bold text-stone-900 mb-1.5 transition-colors group-hover:text-brand-700">
+            <h2 className="text-lg font-semibold text-stone-900 mb-1.5 transition-colors group-hover:text-brand-700">
               {f.title}
             </h2>
             <p className="text-sm text-stone-500 leading-relaxed">{f.text}</p>

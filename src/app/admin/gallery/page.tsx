@@ -227,7 +227,7 @@ export default function AdminGalleryPage() {
 
       <section className="card p-5 mb-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <h2 className="font-display text-lg font-bold text-stone-900">הוספת תמונות</h2>
+          <h2 className="text-lg font-semibold text-stone-900">הוספת תמונות</h2>
           <div className="flex items-center gap-2">
             <input
               ref={fileInputRef}
@@ -310,7 +310,7 @@ export default function AdminGalleryPage() {
 
       <section>
         <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 className="font-display text-lg font-bold text-stone-900">התמונות בגלריה</h2>
+          <h2 className="text-lg font-semibold text-stone-900">התמונות בגלריה</h2>
           {reordering && <span className="text-xs text-stone-400">שומר סדר...</span>}
         </div>
 

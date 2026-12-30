@@ -472,7 +472,7 @@ function PurchaseStep({ kind, userId, name, onDone, onChanged }: { kind: "PACKAG
           )}
           <p className="flex items-baseline justify-between gap-3">
             <span className="font-semibold text-stone-700">{kind === "SHIFT" ? "מחיר סופי ל-12 מפגשים" : "מחיר סופי"}</span>
-            <span className="font-display text-2xl font-bold text-brand-800" data-testid="order-final-price">{shekel(final)}</span>
+            <span className="text-2xl font-bold text-brand-800" data-testid="order-final-price">{shekel(final)}</span>
           </p>
           {kind === "PACKAGE" && !custom && <AdminPricingPanel listAgorot={quote.listAgorot} state={pricing} onChange={setPricing} disabled={busy} />}
           {gift ? (

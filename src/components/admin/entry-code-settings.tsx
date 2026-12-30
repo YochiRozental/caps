@@ -40,7 +40,7 @@ export function EntryCodeSettings() {
         <form onSubmit={save} className="space-y-4">
           <div>
             <label className="field-label" htmlFor="entry-code">קוד הכניסה לקפסולה</label>
-            <input id="entry-code" className="field font-mono" dir="ltr" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={ENTRY_CODE_MAX_LENGTH} value={code} onChange={(e) => setCode(e.target.value)} aria-describedby="entry-code-hint" />
+            <input id="entry-code" className="field" dir="ltr" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={ENTRY_CODE_MAX_LENGTH} value={code} onChange={(e) => setCode(e.target.value)} aria-describedby="entry-code-hint" />
             <p id="entry-code-hint" className="text-sm text-stone-500 mt-1">{ENTRY_CODE_HINT} בלבד, עד {ENTRY_CODE_MAX_LENGTH} תווים. יש הבדל בין אות גדולה לקטנה, ואפסים בתחילת הקוד נשמרים. שדה ריק מוחק את הקוד.</p>
           </div>
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "שומר..." : "שמירה"}</button>

@@ -6,7 +6,7 @@ export function ShiftPriceTable({ windows }: { windows: ShiftWindowDef[] }) {
   if (active.length === 0) return null;
   return (
     <div className="card overflow-hidden" data-testid="shift-price-table">
-      <h3 className="font-display text-lg font-bold text-stone-900 px-5 pt-5">מחירון כולל מע&quot;מ עבור חדר קבוע בשעות קבועות</h3>
+      <h3 className="text-lg font-semibold text-stone-900 px-5 pt-5">מחירון כולל מע&quot;מ עבור חדר קבוע בשעות קבועות</h3>
       <div className="overflow-x-auto">
         <table className="table-base">
           <thead>

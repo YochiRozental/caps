@@ -40,7 +40,7 @@ export default async function AccountStatusPage() {
       >
         {isBlocked ? "חסום" : "ממתין לאישור"}
       </span>
-      <h1 className="font-display text-3xl font-bold text-stone-900 mb-3">
+      <h1 className="text-3xl font-bold text-stone-900 mb-3">
         {isBlocked ? "החשבון שלך חסום" : "ההרשמה שלך התקבלה"}
       </h1>
       {isBlocked ? (

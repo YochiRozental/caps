@@ -71,11 +71,11 @@ export function OwnHoldCard({ hold, onChange }: { hold: OwnHold; onChange: () =>
   return (
     <section className="card p-5 sm:p-6 mb-6 ring-2 ring-brand-600/20" data-testid="own-hold">
       <div className="flex items-center justify-between gap-4" role="timer" aria-live="off">
-        <span className="flex items-center gap-2 font-display font-bold text-brand-800">
+        <span className="flex items-center gap-2 font-semibold text-brand-800">
           <Icon name="hourglass" className="w-5 h-5" />
           {renderMessage("HOLD_RESERVED")}
         </span>
-        <span className="font-display text-2xl font-bold tabular-nums" dir="ltr">
+        <span className="text-2xl font-bold tabular-nums" dir="ltr">
           {remainingMs === null ? "--:--" : formatCountdown(remainingMs)}
         </span>
       </div>

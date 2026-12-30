@@ -84,7 +84,7 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-stone-900/40" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="call-dialog-title" className="card w-full max-w-2xl p-5 sm:p-6 space-y-6 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="call-dialog-title" className="font-display text-xl font-bold text-stone-900">פרטי שיחה</h2>
+          <h2 id="call-dialog-title" className="text-xl font-semibold text-stone-900">פרטי שיחה</h2>
           <button type="button" className="btn btn-ghost p-2!" aria-label="סגירה" onClick={onClose}>
             <Icon name="x" className="w-5 h-5" />
           </button>
@@ -109,7 +109,7 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
             )}
 
             <section className="space-y-2">
-              <h3 className="font-display font-bold text-stone-900">מסלול השיחה</h3>
+              <h3 className="font-semibold text-stone-900">מסלול השיחה</h3>
               <ol className="space-y-1.5 text-sm">
                 {call.events.map((e) => (
                   <li key={e.id} className="flex gap-3">
@@ -127,7 +127,7 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
             </section>
 
             <section className="space-y-1">
-              <h3 className="font-display font-bold text-stone-900">הקלטה</h3>
+              <h3 className="font-semibold text-stone-900">הקלטה</h3>
               {call.recordingRef ? (
                 <audio controls preload="none" className="w-full" src={`/api/admin/calls/${id}/recording`} />
               ) : (
@@ -144,7 +144,7 @@ export function CallDialog({ id, onClose, onChanged }: { id: string; onClose: ()
                   ))}
                 </select>
               </label>
-              <h3 className="font-display font-bold text-stone-900">היסטוריית טיפול והערות</h3>
+              <h3 className="font-semibold text-stone-900">היסטוריית טיפול והערות</h3>
               {call.notes.length === 0 ? (
                 <p className="text-sm text-stone-500">עדיין אין הערות.</p>
               ) : (

@@ -113,7 +113,7 @@ export function PageHeader({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-stone-900 leading-tight">{title}</h1>
+          <h1 className="text-3xl sm:text-4xl font-bold text-stone-900 leading-tight">{title}</h1>
           {subtitle && <p className="text-sm sm:text-base text-stone-500 mt-2">{subtitle}</p>}
         </div>
         {actions}
@@ -151,8 +151,8 @@ export function BrandHeader({
             <LogoMark className="w-16 h-16" />
           </span>
           <div>
-            {eyebrow && <p className="text-xs font-bold tracking-[0.12em] text-bronze-300 mb-2">{eyebrow}</p>}
-            <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight">{title}</h1>
+            {eyebrow && <p className="text-xs font-semibold tracking-[0.12em] text-bronze-300 mb-2">{eyebrow}</p>}
+            <h1 className="text-3xl sm:text-4xl font-bold leading-tight">{title}</h1>
             {subtitle && <p className="text-white/70 mt-2 text-sm sm:text-base">{subtitle}</p>}
           </div>
         </div>
@@ -177,12 +177,12 @@ export function SectionTitle({
     <div className="flex items-start justify-between gap-3 mb-4">
       <div className="flex items-center gap-3">
         {index && (
-          <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-xs font-bold tabular-nums text-bronze-700 bg-linear-to-b from-bronze-50 to-bronze-100 ring-1 ring-bronze-200 shadow-sm">
+          <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-xs font-semibold tabular-nums text-bronze-700 bg-linear-to-b from-bronze-50 to-bronze-100 ring-1 ring-bronze-200 shadow-sm">
             {index}
           </span>
         )}
         <div>
-          <h2 className="font-display text-lg font-bold text-stone-900 leading-tight">{children}</h2>
+          <h2 className="text-lg font-semibold text-stone-900 leading-tight">{children}</h2>
           {hint && <p className="text-xs text-stone-400 mt-0.5">{hint}</p>}
         </div>
       </div>
@@ -213,7 +213,7 @@ export function StatCard({
     <div className="card card-hover relative overflow-hidden p-5 sm:p-6 flex items-center justify-between gap-3">
       <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />
       <div>
-        <p className="font-display text-3xl sm:text-4xl font-bold text-stone-900 tabular-nums">{value}</p>
+        <p className="text-3xl sm:text-4xl font-bold text-stone-900 tabular-nums">{value}</p>
         <p className="text-sm text-stone-500 mt-1.5">{label}</p>
       </div>
       <span className={`w-12 h-12 rounded-2xl ring-1 flex items-center justify-center shrink-0 ${STAT_TONES[tone]}`}>
@@ -411,8 +411,8 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
           <LogoMark className="w-20 h-20" />
         </span>
         <div>
-          <p className="text-xs font-bold tracking-[0.14em] text-bronze-300 mb-3">ברוכים הבאים</p>
-          <p className="font-display text-4xl font-bold leading-tight">הקפסולה</p>
+          <p className="text-xs font-semibold tracking-[0.14em] text-bronze-300 mb-3">ברוכים הבאים</p>
+          <p className="text-4xl font-bold leading-tight">הקפסולה</p>
           <p className="text-white/75 mt-3 leading-relaxed max-w-xs">
             הבית שלך לפגישות עסקיות — חדרי קליניקה מוקפדים, זמינים בכמה לחיצות.
           </p>
@@ -423,7 +423,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         <div className="md:hidden mb-8">
           <Logo />
         </div>
-        <h1 className="font-display text-3xl font-bold text-stone-900">{title}</h1>
+        <h1 className="text-3xl font-bold text-stone-900">{title}</h1>
         <p className="text-sm text-stone-500 mt-2 mb-8">{subtitle}</p>
         {children}
       </div>

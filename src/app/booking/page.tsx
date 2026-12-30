@@ -516,7 +516,7 @@ export default function BookingPage() {
             <Icon name="calendar" className="w-5 h-5" />
           </span>
           <span className="flex-1">
-            <span className="block font-display font-bold text-stone-900">
+            <span className="block font-semibold text-stone-900">
               משמרת: 12 מפגשים קבועים
             </span>
             <span className="block text-sm text-stone-500">
@@ -622,7 +622,7 @@ export default function BookingPage() {
                   </span>
                   <span className="flex items-center justify-between gap-2 px-4 py-3.5">
                     <span
-                      className={`font-display text-base font-bold ${active ? "text-brand-800" : "text-stone-800"}`}
+                      className={`text-base font-semibold ${active ? "text-brand-800" : "text-stone-800"}`}
                     >
                       {ROOM_LABELS[key]}
                     </span>
@@ -759,7 +759,7 @@ export default function BookingPage() {
                     </span>
                     <span
                       dir="ltr"
-                      className={`block font-display text-2xl font-bold tabular-nums ${activeField === field ? "text-brand-700" : "text-stone-700"}`}
+                      className={`block text-2xl font-bold tabular-nums ${activeField === field ? "text-brand-700" : "text-stone-700"}`}
                     >
                       {value}
                     </span>
@@ -809,7 +809,7 @@ export default function BookingPage() {
         {success && (
           <Alert tone="success">
             ההזמנה ל{durationText(durationMinutes)}, בין {startTime} ל-{endTime}, נקבעה בהצלחה!{" "}
-            <Link href="/booking/my" className="font-bold underline">להזמנות שלי</Link>
+            <Link href="/booking/my" className="font-semibold underline">להזמנות שלי</Link>
           </Alert>
         )}
         {confirmedOrder && <EntryCodePanel order={confirmedOrder} onEmpty={leaveAfterSuccess} />}
@@ -826,7 +826,7 @@ export default function BookingPage() {
                   month: "numeric",
                 })}
               </p>
-              <p className="font-display text-2xl font-bold tabular-nums">
+              <p className="text-2xl font-bold tabular-nums">
                 <span dir="ltr">
                   {startTime} – {endTime}
                 </span>
@@ -850,7 +850,7 @@ export default function BookingPage() {
                     {signedOut && (
                       <>
                         {" "}
-                        <Link href="/login?callbackUrl=%2Fbooking" className="font-bold no-underline hover:no-underline">
+                        <Link href="/login?callbackUrl=%2Fbooking" className="font-semibold no-underline hover:no-underline">
                           להתחברות
                         </Link>
                       </>
