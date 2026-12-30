@@ -73,7 +73,7 @@ export function IvrPinForm() {
           <Icon name="lock" className="w-5 h-5" />
         </span>
         <div>
-          <p className="font-display text-lg font-bold text-stone-900">
+          <p className="text-lg font-semibold text-stone-900">
             {status === null ? "קוד טלפוני" : status.hasPin ? "הקוד הטלפוני מוגדר" : "הקוד הטלפוני טרם הוגדר"}
           </p>
           <p className="text-sm text-stone-500 mt-1">

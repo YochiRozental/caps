@@ -106,7 +106,7 @@ export function TableFilterBar({
           <Icon name="filter" className="w-4 h-4" />
           סינון מתקדם
           {active.length > 0 && (
-            <span className="rounded-full bg-brand-50 text-brand-700 text-xs font-bold tabular-nums min-w-5 h-5 px-1.5 inline-flex items-center justify-center">
+            <span className="rounded-full bg-brand-50 text-brand-700 text-xs font-semibold tabular-nums min-w-5 h-5 px-1.5 inline-flex items-center justify-center">
               {active.length}
             </span>
           )}

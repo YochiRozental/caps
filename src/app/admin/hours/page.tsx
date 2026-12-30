@@ -121,7 +121,7 @@ export default function AdminHoursPage() {
       )}
 
       <section className="mb-10">
-        <h2 className="font-display text-xl font-bold text-stone-900 mb-4">ברירת מחדל שבועית</h2>
+        <h2 className="text-xl font-semibold text-stone-900 mb-4">ברירת מחדל שבועית</h2>
         <div className="grid xl:grid-cols-2 gap-4">
           {WEEKDAYS.map((d) => {
             const label = WEEKDAY_LABELS[d];
@@ -130,7 +130,7 @@ export default function AdminHoursPage() {
             return (
               <div key={label} className="card p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-bold text-stone-900">{d === SATURDAY ? "מוצאי שבת" : `יום ${label}`}</h3>
+                  <h3 className="font-semibold text-stone-900">{d === SATURDAY ? "מוצאי שבת" : `יום ${label}`}</h3>
                   <button
                     type="button"
                     disabled={busy || !dirty}
@@ -171,7 +171,7 @@ export default function AdminHoursPage() {
       </section>
 
       <section>
-        <h2 className="font-display text-xl font-bold text-stone-900 mb-1">חריגים לתאריכים</h2>
+        <h2 className="text-xl font-semibold text-stone-900 mb-1">חריגים לתאריכים</h2>
         <p className="text-sm text-stone-500 mb-4">חריג דורס את כל שעות היום בתאריך שנבחר, ואינו משנה את שאר השבוע.</p>
 
         <div className="card p-5 mb-4 flex flex-wrap items-end gap-3">
@@ -187,7 +187,7 @@ export default function AdminHoursPage() {
 
         {exception && (
           <div className="card p-5 mb-4 ring-2 ring-brand-600/20">
-            <h3 className="font-bold text-stone-900 mb-3">
+            <h3 className="font-semibold text-stone-900 mb-3">
               חריג ל-
               {new Date(`${exception.date}T00:00:00`).toLocaleDateString("he-IL", {
                 weekday: "long",
@@ -257,7 +257,7 @@ export default function AdminHoursPage() {
           <div className="grid sm:grid-cols-2 gap-4">
             {exceptionDates.map((d) => (
               <div key={d} className="card p-5">
-                <h3 className="font-bold text-stone-900 mb-3">
+                <h3 className="font-semibold text-stone-900 mb-3">
                   {new Date(`${d}T00:00:00`).toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long" })}
                 </h3>
                 <DayHours day={resolveDay(windows, d)} />

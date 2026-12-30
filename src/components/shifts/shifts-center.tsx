@@ -130,7 +130,7 @@ function ShiftCard({ shift, windows, onChanged, onNotice, onlineAvailable }: { s
     <li className="card p-5 sm:p-6 space-y-4" data-testid="shift-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-display text-lg font-bold text-stone-900">
+          <p className="text-lg font-semibold text-stone-900">
             {shift.room.name} · יום {WEEKDAY_NAMES[shift.weekday]} · {windowLabel(shift.windowId)}
           </p>
           <p className="text-sm text-stone-500 mt-1">

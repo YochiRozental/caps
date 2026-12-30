@@ -92,11 +92,11 @@ export function UserCard({
       <div className="card p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <span className="w-16 h-16 rounded-full bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200 text-2xl font-bold flex items-center justify-center shrink-0">
+            <span className="w-16 h-16 rounded-full bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200 text-2xl font-semibold flex items-center justify-center shrink-0">
               {user.name.trim().charAt(0)}
             </span>
             <div>
-              <h2 className="font-display text-2xl font-bold text-stone-900">
+              <h2 className="text-2xl font-semibold text-stone-900">
                 {user.name}
               </h2>
               <div className="flex flex-wrap gap-2 mt-2">

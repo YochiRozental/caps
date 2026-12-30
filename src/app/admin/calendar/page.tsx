@@ -121,7 +121,7 @@ export default function AdminCalendarPage() {
       <div className="grid xl:grid-cols-[1fr_290px] gap-6 items-start">
         <div className="card overflow-hidden order-2 xl:order-1">
           <div className="px-5 py-4 border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
-            <p className="font-display text-lg font-bold text-stone-900">
+            <p className="text-lg font-semibold text-stone-900">
               {new Date(`${date}T00:00:00`).toLocaleDateString("he-IL", {
                 weekday: "long",
                 day: "numeric",
@@ -185,7 +185,7 @@ export default function AdminCalendarPage() {
                   key={roomKey}
                   className="flex-1 min-w-[140px] border-l border-cream-100 last:border-l-0"
                 >
-                  <div className="h-12 border-b border-cream-200 flex items-center justify-center gap-2 text-sm font-bold text-stone-700">
+                  <div className="h-12 border-b border-cream-200 flex items-center justify-center gap-2 text-sm font-semibold text-stone-700">
                     <span
                       className={`w-2 h-2 rounded-full ${ROOM_ACCENTS[roomKey].dot}`}
                     />
@@ -245,7 +245,7 @@ export default function AdminCalendarPage() {
                               className={`absolute right-1.5 left-1.5 rounded-lg border text-right px-2 py-1 overflow-hidden shadow-sm transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-800 disabled:opacity-50 cursor-pointer ${ROOM_ACCENTS[roomKey].block} ${outside ? "border-dashed border-amber-500 ring-2 ring-amber-300" : ""}`}
                               style={{ top, height }}
                             >
-                              <p className="text-xs font-bold truncate">
+                              <p className="text-xs font-semibold truncate">
                                 {a.user.name}
                               </p>
                               <p className="text-[11px] opacity-75 tabular-nums truncate">
@@ -286,7 +286,7 @@ export default function AdminCalendarPage() {
             </p>
           </div>
           <div className="card p-4">
-            <p className="font-display text-base font-bold text-stone-900 mb-3">
+            <p className="text-base font-semibold text-stone-900 mb-3">
               מקרא שעות
             </p>
             <ul className="space-y-2 text-sm text-stone-600">
@@ -312,7 +312,7 @@ export default function AdminCalendarPage() {
             </ul>
           </div>
           <div className="card p-4">
-            <p className="font-display text-base font-bold text-stone-900 mb-3">
+            <p className="text-base font-semibold text-stone-900 mb-3">
               חדרים
             </p>
             <ul className="space-y-2">

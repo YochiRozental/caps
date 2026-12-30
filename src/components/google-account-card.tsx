@@ -63,7 +63,7 @@ export function GoogleAccountCard({ linked, hasPassword, googleEnabled }: { link
 
   return (
     <section className="card p-5 mb-6" aria-labelledby="google-account-title">
-      <h2 id="google-account-title" className="font-display font-bold text-stone-900">חשבון Google</h2>
+      <h2 id="google-account-title" className="font-semibold text-stone-900">חשבון Google</h2>
       {message && <div className="mt-3"><Alert tone="success">{message}</Alert></div>}
       {error && <div className="mt-3"><Alert tone="error">{error}</Alert></div>}
       {linked ? (

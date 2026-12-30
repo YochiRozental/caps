@@ -227,7 +227,7 @@ function BalanceTab({ onBuy }: { onBuy: () => void }) {
               <ul className="grid gap-4 sm:grid-cols-2">
                 {view.credits.map((c) => (
                   <li key={c.id} className="card p-5" data-testid="credit">
-                    <p className="font-display text-lg font-bold text-stone-900">זיכוי {durationText(c.minutesRemaining)}{c.workshop ? " · חדר סדנאות" : ""}</p>
+                    <p className="text-lg font-semibold text-stone-900">זיכוי {durationText(c.minutesRemaining)}{c.workshop ? " · חדר סדנאות" : ""}</p>
                     <p className="text-sm text-stone-500 mt-1">
                       התקבל ב-{dateText(c.createdAt)} · בתוקף עד <strong>{dateText(c.expiresAt)}</strong>
                     </p>
@@ -295,10 +295,10 @@ function PackageCard({ pkg, onCancel }: { pkg: PackageView; onCancel: () => void
     <li className="card p-5 space-y-3" data-testid="package">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-display text-lg font-bold text-stone-900">חבילת {pkg.hours} שעות{pkg.workshop ? " · חדר סדנאות" : ""}</p>
+          <p className="text-lg font-semibold text-stone-900">חבילת {pkg.hours} שעות{pkg.workshop ? " · חדר סדנאות" : ""}</p>
           <p className="text-xs text-stone-400 mt-0.5">שולם {shekel(pkg.pricePaidAgorot)}</p>
         </div>
-        <p className="font-display text-2xl font-bold text-brand-700 tabular-nums text-left">{durationText(pkg.minutesRemaining)}</p>
+        <p className="text-2xl font-bold text-brand-700 tabular-nums text-left">{durationText(pkg.minutesRemaining)}</p>
       </div>
       <div className="h-2 rounded-full bg-cream-200 overflow-hidden" aria-hidden="true">
         <div className="h-full rounded-full bg-linear-to-l from-brand-500 to-bronze-400" style={{ width: `${pct}%` }} />
@@ -338,7 +338,7 @@ function CancelRequestDialog({ pkg, onClose, onSent }: { pkg: PackageView; onClo
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 p-4" role="presentation">
       <div role="dialog" aria-modal="true" aria-labelledby="cancel-dialog-title" className="card w-full max-w-md p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-        <h2 id="cancel-dialog-title" className="font-display text-xl font-bold text-stone-900">
+        <h2 id="cancel-dialog-title" className="text-xl font-semibold text-stone-900">
           בקשת ביטול חבילת {pkg.hours} שעות
         </h2>
         <p className="text-sm text-stone-600">
@@ -803,7 +803,7 @@ function BuyTab({
               </span>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-bronze-700">רכישה פתוחה</p>
-                <h2 className="font-display text-xl font-bold text-stone-900">כרטיסיית {purchase.hours} שעות</h2>
+                <h2 className="text-xl font-semibold text-stone-900">כרטיסיית {purchase.hours} שעות</h2>
               </div>
             </div>
             <PaymentStatusBadge status="PENDING" />
@@ -811,7 +811,7 @@ function BuyTab({
           <dl className="grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-3">
               <dt className="text-stone-500">סכום לתשלום</dt>
-              <dd className="font-display text-xl font-bold text-brand-700 tabular-nums">{shekel(purchase.amountAgorot)}</dd>
+              <dd className="text-xl font-bold text-brand-700 tabular-nums">{shekel(purchase.amountAgorot)}</dd>
             </div>
             <div className="rounded-xl bg-cream-50 ring-1 ring-cream-200 px-4 py-3">
               <dt className="text-stone-500">סטטוס</dt>
@@ -864,7 +864,7 @@ function BuyTab({
       {restartOpen && purchase && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 p-4" role="presentation">
           <div role="dialog" aria-modal="true" aria-labelledby="restart-title" className="card w-full max-w-md p-6 space-y-4">
-            <h2 id="restart-title" className="font-display text-xl font-bold text-stone-900">
+            <h2 id="restart-title" className="text-xl font-semibold text-stone-900">
               התחלה מחדש או החלפת כרטיסייה
             </h2>
             {switchOptions.length > 1 && (
@@ -893,7 +893,7 @@ function BuyTab({
                         <span className="font-semibold text-stone-800">כרטיסיית {p.hours} שעות</span>
                         {p.hours === purchase.hours && <span className="text-xs text-stone-500">(הנוכחית)</span>}
                       </span>
-                      <span className="tabular-nums font-semibold text-brand-700">{shekel(price)}</span>
+                      <span className="tabular-nums font-bold text-brand-700">{shekel(price)}</span>
                     </label>
                   );
                 })}
@@ -940,17 +940,17 @@ function BuyTab({
               .filter((p) => p.workshop === workshop)
               .map((p) => (
                 <li key={p.hours} className="card card-hover p-5 flex flex-col gap-3" data-testid={workshop ? "workshop-package-offer" : "package-offer"}>
-                  <p className="font-display text-3xl font-bold text-stone-900">{p.name}</p>
+                  <p className="text-3xl font-semibold text-stone-900">{p.name}</p>
                   {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
                   {p.discountAgorot ? (
                     <div data-testid="trial-card-price">
                       <p className="text-sm text-stone-500">
                         מחיר: <span className="line-through tabular-nums">{shekel(p.priceAgorot)}</span> · {p.discountLabel}: <span className="tabular-nums">−{shekel(p.discountAgorot)}</span>
                       </p>
-                      <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot - p.discountAgorot)}</p>
+                      <p className="text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot - p.discountAgorot)}</p>
                     </div>
                   ) : (
-                    <p className="font-display text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot)}</p>
+                    <p className="text-2xl font-bold text-brand-700 tabular-nums">{shekel(p.priceAgorot)}</p>
                   )}
                   <ul className="text-sm text-stone-500 space-y-1">
                     <li>{shekel(Math.round(p.priceAgorot / p.hours))} לשעה</li>

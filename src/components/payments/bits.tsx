@@ -43,7 +43,7 @@ export function TrialDiscountRow({
         <Icon name="sparkle" className="w-3.5 h-3.5" />
         {label}
       </span>
-      <span className="font-semibold text-brand-700 tabular-nums text-left">-{shekel(discountAgorot)}</span>
+      <span className="font-bold text-brand-700 tabular-nums text-left">-{shekel(discountAgorot)}</span>
     </div>
   );
 }

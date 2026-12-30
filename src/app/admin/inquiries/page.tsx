@@ -71,7 +71,7 @@ export default function AdminInquiriesPage() {
       {error && <p role="alert" className="text-sm text-red-600 mb-4">אירעה תקלה. יש לרענן את העמוד.</p>}
       {data && data.incomplete.length > 0 && (
         <section className="card p-5 mb-6">
-          <h2 className="font-bold text-stone-900 mb-2">הרשמות שלא הושלמו</h2>
+          <h2 className="font-semibold text-stone-900 mb-2">הרשמות שלא הושלמו</h2>
           <ul className="flex flex-col gap-1 text-sm">
             {data.incomplete.map((user) => (
               <li key={user.id}>
@@ -93,7 +93,7 @@ export default function AdminInquiriesPage() {
           {rows.map((row) => (
             <li key={row.id} className="card p-5 flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-bold text-stone-900">
+                <p className="font-semibold text-stone-900">
                   {KINDS[row.kind] ?? row.kind} <span className="text-sm text-stone-500">({row.reference})</span>
                 </p>
                 <span className={`badge ${row.status === "OPEN" ? "bg-gold-100 text-gold-600" : "bg-brand-50 text-brand-700"}`}>

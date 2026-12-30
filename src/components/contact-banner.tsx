@@ -95,10 +95,10 @@ export function ContactBanner() {
     <section id="contact" className="panel-brand mt-8">
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 grid gap-10 md:grid-cols-[1fr_1.3fr]">
         <div>
-          <p className="text-xs font-bold tracking-[0.14em] text-bronze-300 mb-2">
+          <p className="text-xs font-semibold tracking-[0.14em] text-bronze-300 mb-2">
             צור קשר
           </p>
-          <h2 className="font-display text-2xl sm:text-3xl font-bold">
+          <h2 className="text-2xl sm:text-3xl font-semibold">
             נשמח לשמוע מכם
           </h2>
           <p className="text-white/70 text-sm mt-2">
@@ -209,7 +209,7 @@ export function ContactBanner() {
             ref={submitRef}
             type="submit"
             disabled={status === "sending"}
-            className="rounded-xl bg-bronze-400 hover:bg-bronze-300 text-stone-900 font-bold text-sm px-6 py-2.5 transition disabled:opacity-60"
+            className="rounded-xl bg-bronze-400 hover:bg-bronze-300 text-stone-900 font-semibold text-sm px-6 py-2.5 transition disabled:opacity-60"
           >
             {status === "sending" ? "שולח..." : "שליחת הודעה"}
           </button>

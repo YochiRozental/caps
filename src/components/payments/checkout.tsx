@@ -300,7 +300,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
           <div className="flex items-center gap-4 mb-3">
             <RoomTile roomKey={details.room.key as RoomKey} />
             <div>
-              <p className="font-display text-lg font-bold text-stone-900">
+              <p className="text-lg font-semibold text-stone-900">
                 {details.room.name}
               </p>
               <p className="text-sm text-stone-500">{when}</p>
@@ -419,7 +419,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
           {renderMessage("HOLD_RESERVED")}
         </span>
         <span
-          className="font-display text-2xl font-bold tabular-nums"
+          className="text-2xl font-bold tabular-nums"
           dir="ltr"
         >
           {remainingMs === null ? "--:--" : formatCountdown(remainingMs)}
@@ -451,7 +451,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
         <div className="flex items-center gap-4 mb-3">
           <RoomTile roomKey={details.room.key as RoomKey} />
           <div>
-            <p className="font-display text-lg font-bold text-stone-900">
+            <p className="text-lg font-semibold text-stone-900">
               {details.room.name}
             </p>
             <p className="text-sm text-stone-500">{when}</p>

@@ -189,7 +189,7 @@ export function AccessibilityMenu() {
           className="a11y-panel card p-4 shadow-deep!"
         >
           <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 id={titleId} className="font-display text-lg font-bold text-stone-900">
+            <h2 id={titleId} className="text-lg font-semibold text-stone-900">
               הגדרות נגישות
             </h2>
             <button type="button" onClick={close} aria-label="סגירת תפריט הנגישות" className="btn btn-ghost btn-sm px-2!">
@@ -211,7 +211,7 @@ export function AccessibilityMenu() {
               >
                 א−
               </button>
-              <span className="flex-1 text-center text-sm font-bold tabular-nums text-stone-800" aria-live="polite" data-testid="a11y-text-value">
+              <span className="flex-1 text-center text-sm font-semibold tabular-nums text-stone-800" aria-live="polite" data-testid="a11y-text-value">
                 {state.text}%
               </span>
               <button

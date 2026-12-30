@@ -162,7 +162,7 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
             <span className="w-9 h-9 rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100 flex items-center justify-center shrink-0">
               <Icon name="lock" className="w-4 h-4" />
             </span>
-            <h2 id="secure-checkout-title" ref={titleRef} tabIndex={-1} className="font-display text-xl font-bold text-stone-900 outline-none">
+            <h2 id="secure-checkout-title" ref={titleRef} tabIndex={-1} className="text-xl font-semibold text-stone-900 outline-none">
               תשלום מאובטח
             </h2>
           </div>
@@ -185,7 +185,7 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
           </div>
           <div className="text-left shrink-0">
             <p className="text-xs text-stone-500">סכום לתשלום</p>
-            <p className="font-display text-xl font-bold text-brand-700 tabular-nums">{shekel(amountAgorot)}</p>
+            <p className="text-xl font-bold text-brand-700 tabular-nums">{shekel(amountAgorot)}</p>
           </div>
         </div>
 
@@ -262,7 +262,7 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
           {phase === "redirecting" && (
             <div className="text-center space-y-3 py-6" role="status" aria-live="polite" data-testid="checkout-redirecting">
               <span className="mx-auto w-11 h-11 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
-              <p className="font-display text-lg font-bold text-stone-900">מעבירים אותך לעמוד התשלום המאובטח...</p>
+              <p className="text-lg font-semibold text-stone-900">מעבירים אותך לעמוד התשלום המאובטח...</p>
               <p className="text-sm text-stone-600">
                 התשלום מתבצע בעמוד המאובטח של Grow. בסיום התשלום תוחזר/י אוטומטית לאתר הקפסולה, והשעות ייטענו לאחר קבלת אישור תשלום מאומת.
               </p>
@@ -280,7 +280,7 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
               <span className="mx-auto w-11 h-11 rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100 flex items-center justify-center">
                 <Icon name="lock" className="w-5 h-5" />
               </span>
-              <p className="font-display text-lg font-bold text-stone-900">דף התשלום המאובטח מוכן</p>
+              <p className="text-lg font-semibold text-stone-900">דף התשלום המאובטח מוכן</p>
               <p className="text-sm text-stone-600">
                 דף התשלום של Grow ייפתח בחלון נפרד. אחרי התשלום חזרו לחלון הזה: השעות ייטענו אוטומטית לאחר קבלת אישור תשלום מאומת.
               </p>
@@ -294,13 +294,13 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
                   <span className="mx-auto w-11 h-11 rounded-full bg-bronze-50 text-bronze-600 ring-1 ring-bronze-200 flex items-center justify-center">
                     <Icon name="ban" className="w-5 h-5" />
                   </span>
-                  <p className="font-display text-lg font-bold text-stone-900">התשלום לא הושלם</p>
+                  <p className="text-lg font-semibold text-stone-900">התשלום לא הושלם</p>
                   <p className="text-sm text-stone-600">לא נוספה יתרה. אפשר לחזור לדף התשלום או לסגור את החלונית.</p>
                 </>
               ) : (
                 <>
                   <span className="mx-auto w-11 h-11 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
-                  <p className="font-display text-lg font-bold text-stone-900">
+                  <p className="text-lg font-semibold text-stone-900">
                     {phase === "external" ? "ממתינים להשלמת התשלום בחלון החיצוני" : "מאמתים את התשלום..."}
                   </p>
                   <p className="text-sm text-stone-600">

@@ -105,7 +105,7 @@ export function UserDetails(props: Props) {
     <div className="flex flex-col gap-5">
       {props.signupPending && props.firstNameRecording && <p className="text-sm text-stone-500">נרשם בטלפון. את השם יש להקליד לפי ההקלטות ולשמור לפני האישור.</p>}
       {message && (
-        <p role="status" className="text-sm font-bold text-brand-700">
+        <p role="status" className="text-sm font-semibold text-brand-700">
           {message}
         </p>
       )}

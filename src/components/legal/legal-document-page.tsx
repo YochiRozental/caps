@@ -27,7 +27,7 @@ export function LegalDocumentPage({ docKey }: { docKey: LegalDocKey }) {
 
         {doc.sections.length > 3 && (
           <nav aria-label="תוכן העניינים" className="mb-8 rounded-2xl bg-cream-50 ring-1 ring-cream-200 p-4 sm:p-5">
-            <p className="text-xs font-bold tracking-wide text-bronze-600 mb-2">תוכן העניינים</p>
+            <p className="text-xs font-semibold tracking-wide text-bronze-600 mb-2">תוכן העניינים</p>
             <ol className="grid gap-x-6 gap-y-1 sm:grid-cols-2 text-sm list-none ps-0">
               {doc.sections.map((s) => (
                 <li key={s.id}>

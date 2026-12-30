@@ -152,7 +152,7 @@ export default function MyAppointmentsPage() {
                       className="w-24 h-20 sm:w-28 sm:h-20 rounded-2xl shrink-0 ring-1 ring-cream-200"
                     />
                     <div className="flex-1 min-w-40">
-                      <p className="font-display text-lg font-bold text-stone-900">
+                      <p className="text-lg font-semibold text-stone-900">
                         {ROOM_LABELS[a.room.key]}
                       </p>
                       <p className="text-sm text-stone-500 tabular-nums mt-0.5">

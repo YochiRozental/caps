@@ -27,7 +27,7 @@ export function DuplicateDetails({ row, matched, recordingsAvailable }: { row: R
   return (
     <div className="flex flex-col gap-2 text-sm text-stone-700">
       <p>
-        <span className="font-bold">סיבת הכשל:</span> {reason}
+        <span className="font-semibold">סיבת הכשל:</span> {reason}
       </p>
       {links.map(([label, id]) => {
         const user = matched.find((u) => u.id === id);

@@ -44,9 +44,9 @@ export function Sessions12Panel({ sessions, admin, shiftId, onChanged, tell, sho
   return (
     <div className="space-y-3 text-sm" data-testid="sessions12-panel">
       <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="card p-2"><p className="text-xs text-stone-500">סך מפגשים</p><p className="font-display text-xl font-bold">{sessions.total}</p></div>
-        <div className="card p-2"><p className="text-xs text-stone-500">נוצלו</p><p className="font-display text-xl font-bold">{sessions.used}</p></div>
-        <div className="card p-2"><p className="text-xs text-stone-500">נותרו</p><p className="font-display text-xl font-bold">{sessions.remaining}</p></div>
+        <div className="card p-2"><p className="text-xs text-stone-500">סך מפגשים</p><p className="text-xl font-semibold">{sessions.total}</p></div>
+        <div className="card p-2"><p className="text-xs text-stone-500">נוצלו</p><p className="text-xl font-semibold">{sessions.used}</p></div>
+        <div className="card p-2"><p className="text-xs text-stone-500">נותרו</p><p className="text-xl font-semibold">{sessions.remaining}</p></div>
       </div>
       <p>מועד סיום: <strong>{dateLabel(sessions.endDate)}</strong>{sessions.replacementsOwed ? ` · ${sessions.replacementsOwed} מפגשים חלופיים לתיאום` : ""}</p>
       {/* קבוצות תשלום קיימות רק במשמרות מהסדר התשלומים הקודם */}

@@ -39,7 +39,7 @@ export function PaymentReturn({ paymentId, variant = "package" }: { paymentId: s
     <div className="max-w-md mx-auto">
       <div className="card p-6 sm:p-8 text-center space-y-3" role="status" aria-live="polite">
         <span className="mx-auto w-10 h-10 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
-        <h1 className="font-display text-xl font-bold text-stone-900">חוזרים לאתר הקפסולה...</h1>
+        <h1 className="text-xl font-bold text-stone-900">חוזרים לאתר הקפסולה...</h1>
         <p className="text-sm text-stone-600">
           אנחנו מאמתים את התשלום שלך. {variant !== "package" ? "המשמרת תופעל מיד עם קבלת אישור התשלום." : "כרטיסיית השעות תתעדכן מיד עם קבלת אישור התשלום."} אין צורך לשלם שוב.
         </p>
