@@ -350,7 +350,7 @@ export function AdminCheckout({
           <div className="flex items-center gap-4 mb-3">
             <RoomTile roomKey={details.room.key as RoomKey} />
             <div>
-              <p className="font-display text-lg font-bold text-stone-900">
+              <p className="text-lg font-semibold text-stone-900">
                 {details.room.name}
               </p>
               <p className="text-sm text-stone-500">{when}</p>
@@ -455,7 +455,7 @@ export function AdminCheckout({
           החדר שמור
         </span>
         <span
-          className="font-display text-2xl font-bold tabular-nums"
+          className="text-2xl font-bold tabular-nums"
           dir="ltr"
         >
           {remainingMs === null ? "--:--" : formatCountdown(remainingMs)}
@@ -483,7 +483,7 @@ export function AdminCheckout({
         <div className="flex items-center gap-4 mb-3">
           <RoomTile roomKey={details.room.key as RoomKey} />
           <div>
-            <p className="font-display text-lg font-bold text-stone-900">
+            <p className="text-lg font-semibold text-stone-900">
               {details.room.name}
             </p>
             <p className="text-sm text-stone-500">{when}</p>
@@ -591,7 +591,7 @@ export function AdminCheckout({
               </SectionTitle>
               <p className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="font-semibold text-stone-700">מחיר סופי</span>
-                <span className="font-display text-2xl font-bold text-brand-800" data-testid="admin-final-price-shown">{shekel(active === "balance" && plan ? plan.cashAgorot : cardFinal)}</span>
+                <span className="text-2xl font-bold text-brand-800" data-testid="admin-final-price-shown">{shekel(active === "balance" && plan ? plan.cashAgorot : cardFinal)}</span>
               </p>
               <AdminPricingPanel listAgorot={details.fullPriceAgorot} state={pricing} onChange={setPricing} disabled={action.busy || active === "balance"} />
               <div role="radiogroup" aria-label="אמצעי תשלום" className="grid grid-cols-1 sm:grid-cols-2 gap-3">

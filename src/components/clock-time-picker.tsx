@@ -299,7 +299,7 @@ function ClockDialog({
             const invalid = raw !== null && raw.length > 0 && !typedValid(key, raw);
             return (
               <span key={key} className="flex items-center gap-1">
-                {i === 1 && <span className="font-display text-4xl font-bold text-stone-400">:</span>}
+                {i === 1 && <span className="text-4xl font-bold text-stone-400">:</span>}
                 <input
                   ref={fieldRefs[key]}
                   id={key === "hours" ? inputId : undefined}
@@ -324,7 +324,7 @@ function ClockDialog({
                       e.currentTarget.blur();
                     }
                   }}
-                  className={`w-20 text-center font-display text-4xl font-bold tabular-nums rounded-2xl px-1 py-1 cursor-text transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                  className={`w-20 text-center text-4xl font-bold tabular-nums rounded-2xl px-1 py-1 cursor-text transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                     invalid
                       ? "text-red-600 ring-1 ring-red-300"
                       : mode === key
@@ -337,9 +337,9 @@ function ClockDialog({
           })}
           {hoursOnly && (
             <span className="flex items-center gap-1">
-              <span className="font-display text-4xl font-bold text-stone-400">:</span>
+              <span className="text-4xl font-bold text-stone-400">:</span>
               {/* הדקות קבועות ל-00 ואינן ניתנות לעריכה; מוצג כטקסט קבוע כדי להשלים את התצוגה ל-HH:00 */}
-              <span className="w-20 text-center font-display text-4xl font-bold tabular-nums rounded-2xl px-1 py-1 text-stone-400 select-none">
+              <span className="w-20 text-center text-4xl font-bold tabular-nums rounded-2xl px-1 py-1 text-stone-400 select-none">
                 00
               </span>
             </span>
@@ -412,7 +412,7 @@ function ClockDialog({
                       dominantBaseline="central"
                       className="tabular-nums pointer-events-none"
                       fontSize={num === 0 || num > 12 ? 12 : 14}
-                      fontWeight={selected ? 700 : 600}
+                      fontWeight={600}
                       fill={selected ? "#fff" : disabled ? "var(--color-stone-300)" : "var(--color-stone-700)"}
                     >
                       {hourText(num)}
@@ -434,7 +434,7 @@ function ClockDialog({
                       dominantBaseline="central"
                       className="tabular-nums pointer-events-none"
                       fontSize={14}
-                      fontWeight={selected ? 700 : 600}
+                      fontWeight={600}
                       fill={selected ? "#fff" : disabled ? "var(--color-stone-300)" : "var(--color-stone-700)"}
                     >
                       {pad(mm)}
@@ -464,7 +464,7 @@ function ClockDialog({
         className="card w-full max-w-sm max-h-full overflow-y-auto p-5 sm:p-6 shadow-deep!"
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 id={titleId} className="font-display text-lg font-bold text-stone-900">
+          <h3 id={titleId} className="text-lg font-semibold text-stone-900">
             {label}
           </h3>
           <button type="button" onClick={onCancel} aria-label="סגירה" className="btn btn-ghost btn-sm px-2!">

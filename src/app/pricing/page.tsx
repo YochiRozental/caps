@@ -69,7 +69,7 @@ export default async function PricingPage() {
             {offers.map((o) => (
               <div key={o.id} className="card p-6 sm:p-7 w-full max-w-md ring-1 ring-bronze-200 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute top-0 inset-x-6 hairline-bronze" />
-                {offers.length > 1 && <h3 className="font-display text-lg font-bold text-stone-900 mb-2">{o.title}</h3>}
+                {offers.length > 1 && <h3 className="text-lg font-semibold text-stone-900 mb-2">{o.title}</h3>}
                 {o.badge && (
                   <span className="badge bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 ring-1 ring-bronze-200">
                     <Icon name="sparkle" className="w-3.5 h-3.5" />
@@ -79,7 +79,7 @@ export default async function PricingPage() {
                 {o.base !== undefined && o.price !== undefined && (
                   <div className="mt-4 flex items-baseline gap-3">
                     <span className="text-stone-400 line-through text-lg tabular-nums">{formatAgorot(o.base)} ₪</span>
-                    <span className="font-display text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(o.price)} ₪</span>
+                    <span className="text-4xl font-bold text-brand-700 tabular-nums">{formatAgorot(o.price)} ₪</span>
                   </div>
                 )}
                 {o.description && <p className="text-sm text-stone-500 mt-2 whitespace-pre-line">{o.description}</p>}
@@ -133,21 +133,21 @@ export default async function PricingPage() {
         <div className="grid sm:grid-cols-3 gap-4">
           {packages.map((p) => (
             <div key={p.id} className="card card-hover p-6 text-center">
-              <p className="font-display text-lg font-bold text-stone-900">{p.name}</p>
+              <p className="text-lg font-semibold text-stone-900">{p.name}</p>
               {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
-              <p className="font-display text-3xl font-bold text-brand-700 mt-2 tabular-nums">{perHour(p)} ₪</p>
+              <p className="text-3xl font-bold text-brand-700 mt-2 tabular-nums">{perHour(p)} ₪</p>
               <p className="text-sm text-stone-500 mt-1">לשעה</p>
             </div>
           ))}
         </div>
-        <h3 className="font-display text-lg font-bold text-stone-900 mt-6 mb-3">כרטיסיות לחדר סדנאות</h3>
+        <h3 className="text-lg font-semibold text-stone-900 mt-6 mb-3">כרטיסיות לחדר סדנאות</h3>
         <p className="text-sm text-stone-500 mb-3">כרטיסיית חדר סדנאות מנוצלת רק להזמנות בחדר סדנאות, וכרטיסייה רגילה אינה מנוצלת בו.</p>
         <div className="grid sm:grid-cols-3 gap-4" data-testid="workshop-packages">
           {workshopPackages.map((p) => (
             <div key={p.id} className="card card-hover p-6 text-center">
-              <p className="font-display text-lg font-bold text-stone-900">{p.name}</p>
+              <p className="text-lg font-semibold text-stone-900">{p.name}</p>
               {p.name !== `${p.hours} שעות` && <p className="text-sm text-stone-500">{p.hours} שעות</p>}
-              <p className="font-display text-3xl font-bold text-brand-700 mt-2 tabular-nums">{perHour(p)} ₪</p>
+              <p className="text-3xl font-bold text-brand-700 mt-2 tabular-nums">{perHour(p)} ₪</p>
               <p className="text-sm text-stone-500 mt-1">לשעה</p>
             </div>
           ))}
@@ -161,21 +161,21 @@ export default async function PricingPage() {
         </SectionTitle>
         <div className="grid sm:grid-cols-3 gap-4">
           <div className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center">
-            <p className="font-display text-lg font-bold text-stone-900">שעה אחת בקפסולה</p>
-            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{singleHourAgorot / 100} ₪</p>
+            <p className="text-lg font-semibold text-stone-900">שעה אחת בקפסולה</p>
+            <p className="text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{singleHourAgorot / 100} ₪</p>
           </div>
           <div className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center" data-testid="combo-hour">
-            <p className="font-display text-lg font-bold text-stone-900">שעה אחת בקפסולה 1+2</p>
-            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{comboSingleHourAgorot / 100} ₪</p>
+            <p className="text-lg font-semibold text-stone-900">שעה אחת בקפסולה 1+2</p>
+            <p className="text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{comboSingleHourAgorot / 100} ₪</p>
           </div>
           <div className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center" data-testid="workshop-hour">
-            <p className="font-display text-lg font-bold text-stone-900">שעה אחת בחדר סדנאות</p>
-            <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{workshopSingleHourAgorot / 100} ₪</p>
+            <p className="text-lg font-semibold text-stone-900">שעה אחת בחדר סדנאות</p>
+            <p className="text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{workshopSingleHourAgorot / 100} ₪</p>
           </div>
           {ownPriceRooms.map((key) => (
             <div key={key} className="card p-6 flex items-center justify-between gap-4 sm:flex-col sm:text-center" data-testid="room-hour">
-              <p className="font-display text-lg font-bold text-stone-900">שעה אחת ב{ROOM_LABELS[key]}</p>
-              <p className="font-display text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{hourlyAgorotFor(pricing, key) / 100} ₪</p>
+              <p className="text-lg font-semibold text-stone-900">שעה אחת ב{ROOM_LABELS[key]}</p>
+              <p className="text-2xl font-bold text-brand-700 tabular-nums whitespace-nowrap">{hourlyAgorotFor(pricing, key) / 100} ₪</p>
             </div>
           ))}
         </div>

@@ -143,7 +143,7 @@ export function MonthCalendar({ value, onChange, minDate, markedDates, onMonthCh
         >
           <Icon name="chevronRight" className="w-4 h-4" />
         </button>
-        <p id={headingId} aria-live="polite" className="font-display font-bold text-stone-900 text-base">
+        <p id={headingId} aria-live="polite" className="font-semibold text-stone-900 text-base">
           {MONTH_LABELS[viewMonth]} {viewYear}
         </p>
         <button
@@ -156,7 +156,7 @@ export function MonthCalendar({ value, onChange, minDate, markedDates, onMonthCh
         </button>
       </div>
 
-      <div aria-hidden="true" className="grid grid-cols-7 gap-1 text-center text-xs font-bold text-bronze-500 mb-2 pb-2 border-b border-cream-200">
+      <div aria-hidden="true" className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-bronze-500 mb-2 pb-2 border-b border-cream-200">
         {WEEKDAY_LABELS.map((d) => (
           <div key={d}>{d}</div>
         ))}
@@ -184,11 +184,11 @@ export function MonthCalendar({ value, onChange, minDate, markedDates, onMonthCh
               onClick={() => onChange(iso)}
               className={`relative mx-auto w-9 h-9 sm:w-10 sm:h-10 rounded-full text-sm tabular-nums transition-all duration-150 ${
                 isSelected
-                  ? "bg-linear-to-b from-brand-500 to-brand-700 text-white font-bold shadow-brand ring-4 ring-brand-600/10"
+                  ? "bg-linear-to-b from-brand-500 to-brand-700 text-white font-semibold shadow-brand ring-4 ring-brand-600/10"
                   : isDisabled
                     ? "text-stone-300 cursor-not-allowed"
                     : isToday
-                      ? "ring-1 ring-bronze-300 text-bronze-700 font-bold hover:bg-bronze-50"
+                      ? "ring-1 ring-bronze-300 text-bronze-700 font-semibold hover:bg-bronze-50"
                       : "text-stone-700 hover:bg-white hover:shadow-sm hover:ring-1 hover:ring-cream-300"
               }`}
             >

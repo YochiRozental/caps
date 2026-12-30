@@ -16,7 +16,7 @@ export default async function StagingLoginPage({
 
   return (
     <div className="max-w-md mx-auto card p-8 mt-10">
-      <h1 className="font-display text-2xl font-bold text-stone-900 mb-2">סביבת בדיקות</h1>
+      <h1 className="text-2xl font-bold text-stone-900 mb-2">סביבת בדיקות</h1>
       <p className="text-sm text-stone-500 mb-6">סביבה זו סגורה לציבור. יש להזין את סיסמת הגישה כדי להמשיך.</p>
 
       <form method="POST" action={LOGIN_API_PATH} className="space-y-5">

@@ -75,7 +75,7 @@ export function LegalSectionView({ section, headingLevel = 2 }: { section: Legal
     <section id={section.id} aria-labelledby={`${section.id}-title`} className="scroll-mt-24">
       <Heading
         id={`${section.id}-title`}
-        className={headingLevel === 2 ? "font-display text-xl sm:text-2xl font-bold text-stone-900 mb-3" : "font-semibold text-stone-800 mb-1.5"}
+        className={headingLevel === 2 ? "text-xl sm:text-2xl font-semibold text-stone-900 mb-3" : "font-semibold text-stone-800 mb-1.5"}
       >
         {section.heading}
       </Heading>

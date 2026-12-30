@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LEGAL_DOCUMENTS, LEGAL_FOOTER_ORDER } from "@/content/legal";
-import { Assistant, Frank_Ruhl_Libre } from "next/font/google";
+import { Assistant } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { Sidebar } from "@/components/sidebar";
@@ -18,12 +18,6 @@ import { getFinanceProvider } from "@/lib/finance/gate";
 const assistant = Assistant({
   variable: "--font-assistant",
   subsets: ["hebrew", "latin"],
-});
-
-const frankRuhl = Frank_Ruhl_Libre({
-  variable: "--font-frank",
-  subsets: ["hebrew", "latin"],
-  weight: ["500", "700"],
 });
 
 export const metadata: Metadata = {
@@ -52,13 +46,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="he-IL"
       dir="rtl"
       suppressHydrationWarning
-      className={`${assistant.variable} ${frankRuhl.variable} h-full antialiased`}
+      className={`${assistant.variable} h-full antialiased`}
     >
       <head>
         {/* מחיל העדפות נגישות לפני הציור הראשון (מונע הבהוב). ראו src/lib/a11y */}
         <script dangerouslySetInnerHTML={{ __html: A11Y_BOOT_SCRIPT }} />
       </head>
-      <body className="min-h-full text-stone-800 font-sans">
+      <body className="min-h-full text-stone-800">
         <SkipLink />
         <Providers>
           <AnnouncementBar />
@@ -71,7 +65,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </section>
             <footer className="border-t border-cream-200/80 bg-white/40">
               <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-stone-400">
-                <span className="font-display text-sm text-stone-600">
+                <span className="text-sm text-stone-600">
                   הקפסולה
                 </span>
                 <span>הבית שלך לפגישות עסקיות · מערכת ניהול קליניקות</span>

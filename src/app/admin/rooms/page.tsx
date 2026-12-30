@@ -51,7 +51,7 @@ export default function AdminRoomsPage() {
                 <RoomTile roomKey={room.key} className="w-12 h-12 -mt-11 ring-4! ring-white! shadow-lift" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-display text-lg font-bold text-stone-900">{room.name}</p>
+                    <p className="text-lg font-semibold text-stone-900">{room.name}</p>
                     <span
                       className={`badge ${room.active ? "bg-brand-50 text-brand-700" : "bg-red-50 text-red-600"}`}
                     >

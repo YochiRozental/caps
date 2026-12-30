@@ -62,7 +62,7 @@ export function CustomerFinance({ id }: { id: string }) {
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <div className="card p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm">
-          <p className="font-display text-lg font-bold">{card.user.name}</p>
+          <p className="text-lg font-semibold">{card.user.name}</p>
           <p className="text-stone-500">{card.user.email ?? card.user.phone}</p>
           <p className="mt-1">
             <ToneBadge tone={card.blocked ? "bad" : card.user.status === "APPROVED" ? "ok" : "pending"}>{card.blocked ? "חסום מהזמנות" : card.user.status === "APPROVED" ? "פעיל" : "ממתין לאישור"}</ToneBadge>

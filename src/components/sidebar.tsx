@@ -184,7 +184,7 @@ function AuthSection({
             collapsed ? "flex-col text-center" : ""
           }`}
         >
-          <span className="w-9 h-9 rounded-full bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 font-bold flex items-center justify-center ring-1 ring-bronze-200 shadow-sm shrink-0">
+          <span className="w-9 h-9 rounded-full bg-linear-to-b from-bronze-50 to-bronze-100 text-bronze-700 font-semibold flex items-center justify-center ring-1 ring-bronze-200 shadow-sm shrink-0">
             {initial}
           </span>
           {!collapsed && (

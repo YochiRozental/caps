@@ -88,14 +88,14 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
       {state === "verifying" && (
         <>
           <span className="mx-auto w-10 h-10 rounded-full border-2 border-brand-200 border-t-brand-600 animate-spin block" aria-hidden="true" />
-          <h2 className="font-display text-xl font-bold text-stone-900">אנחנו מאמתים את התשלום שלך</h2>
+          <h2 className="text-xl font-semibold text-stone-900">אנחנו מאמתים את התשלום שלך</h2>
           <p className="text-sm text-stone-600">המשמרת תופעל מיד עם קבלת אישור התשלום. אין צורך לשלם שוב.</p>
           {unavailable && <p className="text-sm text-bronze-700">מערכת האימות עמוסה כרגע. אנחנו ממשיכים לבדוק אוטומטית.</p>}
         </>
       )}
       {state === "delayed" && (
         <>
-          <h2 className="font-display text-xl font-bold text-stone-900">אישור התשלום מתעכב</h2>
+          <h2 className="text-xl font-semibold text-stone-900">אישור התשלום מתעכב</h2>
           <p className="text-sm text-stone-600">
             העסקה עדיין בבדיקה מול חברת הסליקה. <strong>אין לבצע תשלום נוסף.</strong> אם התשלום הושלם, המשמרת תופעל אוטומטית ברגע שהאישור יתקבל.
           </p>
@@ -106,7 +106,7 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
       )}
       {state === "activated" && (
         <>
-          <h2 className="font-display text-2xl font-bold text-stone-900">הרכישה בוצעה בהצלחה!</h2>
+          <h2 className="text-2xl font-semibold text-stone-900">הרכישה בוצעה בהצלחה!</h2>
           <p className="text-sm text-stone-700">המשמרת הופעלה והמפגשים שלכם שמורים. תודה שבחרתם בהקפסולה!</p>
           <EntryCodePanel order={entryOrder} />
           <button type="button" className="btn btn-secondary btn-sm" onClick={onDismiss}>סגירה</button>
@@ -114,14 +114,14 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
       )}
       {(state === "failed" || state === "cancelled") && (
         <>
-          <h2 className="font-display text-xl font-bold text-stone-900">{state === "failed" ? "התשלום לא אושר" : "התשלום בוטל"}</h2>
+          <h2 className="text-xl font-semibold text-stone-900">{state === "failed" ? "התשלום לא אושר" : "התשלום בוטל"}</h2>
           <p className="text-sm text-stone-600">לא בוצע חיוב והמשמרת לא הופעלה. אפשר לחזור ולנסות שוב.</p>
           <button type="button" className="btn btn-primary" onClick={onDismiss}>חזרה לעמוד המשמרות</button>
         </>
       )}
       {(state === "mismatch" || state === "review") && (
         <>
-          <h2 className="font-display text-xl font-bold text-stone-900">התשלום הועבר לבדיקה</h2>
+          <h2 className="text-xl font-semibold text-stone-900">התשלום הועבר לבדיקה</h2>
           <p className="text-sm text-stone-600">
             התשלום דורש בדיקה של ההנהלה ולכן המשמרת לא הופעלה אוטומטית. ההנהלה קיבלה הודעה ותיצור קשר. <strong>אין לבצע תשלום נוסף.</strong>
           </p>
@@ -129,7 +129,7 @@ export function ShiftPurchaseReturn({ paymentId, onActivated, onDismiss }: { pay
       )}
       {state === "not-found" && (
         <>
-          <h2 className="font-display text-xl font-bold text-stone-900">לא נמצאה רכישה להצגה</h2>
+          <h2 className="text-xl font-semibold text-stone-900">לא נמצאה רכישה להצגה</h2>
           <button type="button" className="btn btn-secondary" onClick={onDismiss}>לעמוד המשמרות</button>
         </>
       )}
@@ -184,7 +184,7 @@ export function OpenShiftPurchase({ onChanged }: { onChanged: () => void }) {
 
   return (
     <section className="card p-5 space-y-3" data-testid="open-shift-purchase">
-      <h3 className="font-display text-lg font-bold text-stone-900">רכישת משמרת ממתינה לתשלום</h3>
+      <h3 className="text-lg font-semibold text-stone-900">רכישת משמרת ממתינה לתשלום</h3>
       <p className="text-sm text-stone-600">
         {open.room.name} · {dateLabel(open.startDate)} עד {dateLabel(open.endDate)} · <strong>{shekel(open.totalAgorot)}</strong> ל-12 מפגשים ({installmentsText(open.maxPayments)}). המפגשים שמורים עד {new Date(open.holdExpiresAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}.
       </p>

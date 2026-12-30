@@ -121,7 +121,7 @@ export default async function AdminDashboardPage() {
                     className="w-11 h-11 [&>svg]:w-5 [&>svg]:h-5"
                   />
                   <div className="flex-1 min-w-32">
-                    <p className="font-bold text-stone-800">{a.user.name}</p>
+                    <p className="font-semibold text-stone-800">{a.user.name}</p>
                     <p className="text-xs text-stone-500">
                       {ROOM_LABELS[a.room.key]}
                       {a.user.phone ? ` · ${a.user.phone}` : ""}
