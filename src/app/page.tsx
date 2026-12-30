@@ -70,7 +70,7 @@ export default async function Home() {
       <section className="relative -mx-4 sm:-mx-6 lg:-mx-8 -mt-6 sm:-mt-10 bg-hero-wall">
         <div className="grid lg:grid-cols-[5fr_7fr] lg:min-h-[40rem] xl:min-h-[44rem]">
           <div className="relative z-10 order-2 lg:order-1 px-6 sm:px-10 lg:ps-10 lg:pe-6 pt-4 pb-14 lg:py-20 flex flex-col justify-center">
-            <h1 className="text-6xl sm:text-7xl font-bold leading-none text-brand-800 mb-5">
+            <h1 className="text-[length:min(3.75rem,17vw)] sm:text-7xl font-bold leading-none text-brand-800 mb-5">
               הקפסולה
             </h1>
             <p className="text-2xl sm:text-3xl font-semibold leading-snug text-bronze-700 max-w-md">
