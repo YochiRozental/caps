@@ -100,7 +100,7 @@ export function WindowsTab({ onChanged, tell }: { onChanged: () => void; tell: (
         שינוי שעות או מחיר חל על <strong>הזמנות חדשות ועל שינויים שיאושרו מכאן והלאה</strong>. משמרות קיימות, מופעים וחיובים שכבר נקבעו אינם משתנים.
         שעות משמרת שאינן נחוצות אפשר להשבית (אין מחיקה, כי משמרות קיימות מצביעות עליהן). המחיר הוא בשקלים שלמים.
       </p>
-      <div className="card overflow-x-auto">
+      <div className="card relative overflow-x-auto">
         <table className="table-base [&_td]:px-2! [&_th]:px-2!">
           <thead>
             <tr>

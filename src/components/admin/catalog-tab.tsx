@@ -83,7 +83,7 @@ export function CatalogTab() {
         כרטיסייה פעילה מופיעה במחירון ובמסכי הרכישה. שינוי חל על <strong>רכישות חדשות בלבד</strong>: כרטיסיות שנרכשו ותשלומים בתהליך אינם משתנים.
         כרטיסייה שאינה נחוצה אפשר להשבית. כרטיסיות חדר סדנאות מוצגות במחירון ואינן נמכרות ברכישה עצמאית.
       </p>
-      <div className="card overflow-x-auto">
+      <div className="card relative overflow-x-auto">
         <table className="table-base [&_td]:px-2! [&_th]:px-2!">
           <thead>
             <tr>

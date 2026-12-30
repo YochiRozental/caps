@@ -121,7 +121,7 @@ export function BookingPricingTab() {
         ברירות המחדל עודכנו לאחרונה: {fmtDateTime(pricing.updatedAt)}
         {pricing.updatedByName && <> על ידי {pricing.updatedByName}</>}
       </p>
-      <div className="card overflow-x-auto">
+      <div className="card relative overflow-x-auto">
         <table className="table-base">
           <thead>
             <tr>

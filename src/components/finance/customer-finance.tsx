@@ -150,7 +150,7 @@ export function CustomerFinance({ id }: { id: string }) {
         {card.payments.length === 0 ? (
           <EmptyState icon="card">אין תשלומים.</EmptyState>
         ) : (
-          <div className="card overflow-x-auto mt-3">
+          <div className="card relative overflow-x-auto mt-3">
             <table className="table-base">
               <thead><tr><th scope="col">תאריך</th><th scope="col">מטרה</th><th scope="col">סכום</th><th scope="col">הוחזר</th><th scope="col">סטטוס</th><th scope="col"><span className="sr-only">פעולות</span></th></tr></thead>
               <tbody>

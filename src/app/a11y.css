@@ -96,6 +96,74 @@ html[data-a11y-text] [data-a11y-sidebar][data-a11y-collapsed] {
   width: 80px;
 }
 
+/* טקסט מוגדל במסך צר: ריווחים ב-rem גדלים יחד עם הטקסט ולא משאירים לתוכן מקום, ולכן כאן הם נקבעים בפיקסלים ומאפשרים שבירת שורות.
+ * ה-breakpoint בפיקסלים ואינו מושפע מגודל הגופן. בגודל טקסט רגיל אין לכללים האלה השפעה. */
+@media (max-width: 639px) {
+  html:is([data-a11y-text="150"], [data-a11y-text="175"], [data-a11y-text="200"]) #main-content {
+    padding-inline: 16px;
+    overflow-wrap: break-word;
+    /* ה-hero בדף הבית נמתח עד קצות המסך בעזרת שוליים שליליים, שחייבים להתאים לריווח */
+    & > div > .bg-hero-wall {
+      margin-inline: -16px;
+    }
+    & .bg-hero-wall .grid > * {
+      min-width: 0;
+      padding-inline: 16px;
+    }
+    & .bg-hero-wall .grid > .relative.order-1 {
+      padding-inline: 0;
+    }
+    & .bg-hero-wall h1 {
+      font-size: 17vw;
+    }
+    & .grid > * {
+      min-width: 0;
+    }
+    & .btn {
+      white-space: normal;
+      text-align: center;
+      padding-inline: 16px !important;
+    }
+    & .card {
+      padding-inline: 12px;
+    }
+    & .badge {
+      white-space: normal;
+    }
+    /* טבלאות נגללות בתוך המעטפת שלהן ולא שוברות מילים */
+    & table {
+      overflow-wrap: normal;
+    }
+    & .flex {
+      flex-wrap: wrap;
+    }
+    & .flex > * {
+      min-width: 0;
+    }
+    /* שתי עמודות צרות שוברות מילים באמצע */
+    & .grid.grid-cols-2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    /* לוח השנה: שבעה ימים בשורה, והחצים נשארים משני צדי שם החודש */
+    & div:has(> .select-none) {
+      padding-inline: 8px;
+    }
+    & .select-none {
+      & > .flex {
+        flex-wrap: nowrap;
+      }
+      & .grid-cols-7 {
+        gap: 0;
+      }
+      & .grid-cols-7 button {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
+      }
+    }
+  }
+}
+
 /* ---------- הדגשת קישורים ---------- */
 html[data-a11y-links="on"] a:not(.btn):not([class*="btn-"]) {
   text-decoration: underline !important;

@@ -684,7 +684,7 @@ export function UnknownTab({ version, onChanged, tell }: Props) {
       {items.length === 0 ? (
         <EmptyState icon="list">אין פעולות במצב לא ידוע.</EmptyState>
       ) : (
-        <div className="card overflow-x-auto">
+        <div className="card relative overflow-x-auto">
           <table className="table-base" data-testid="unknown-table">
             <thead>
               <tr>
