@@ -401,7 +401,7 @@ export default function AdminUsersPage() {
             : "אין משתמשים עדיין."}
         </EmptyState>
       ) : (
-        <div className="card overflow-x-auto">
+        <div className="card relative overflow-x-auto">
           <table className="table-base min-w-max w-full">
             <thead>
               <tr>
