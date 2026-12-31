@@ -26,6 +26,12 @@ type Appointment = {
 
 const PX_PER_MINUTE = 0.9;
 
+/** שמות קצרים למקרא החדרים בעמוד זה בלבד, כדי שיתאימו לשלושה בשורה */
+const LEGEND_LABELS: Partial<Record<RoomKey, string>> = {
+  WORKSHOP: "סדנאות",
+  ROOM1_2: "1+2",
+};
+
 /** רקע חלון פתוח לפי מסלול; שעות מחוץ לחלונות מוצגות באפור מקווקו */
 const OPEN_BAND: Record<ActivityType, string> = {
   BOYS: "bg-sky-50 border-sky-200",
@@ -339,12 +345,12 @@ export default function AdminCalendarPage() {
               {ROOM_KEYS.map((key) => (
                 <li
                   key={key}
-                  className="flex items-center gap-2 text-sm text-stone-600"
+                  className="flex items-center gap-2 text-sm text-stone-600 whitespace-nowrap"
                 >
                   <span
                     className={`w-3 h-3 shrink-0 rounded ${ROOM_ACCENTS[key].dot}`}
                   />
-                  {ROOM_LABELS[key]}
+                  {LEGEND_LABELS[key] ?? ROOM_LABELS[key]}
                 </li>
               ))}
             </ul>
