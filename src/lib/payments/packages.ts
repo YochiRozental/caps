@@ -680,18 +680,18 @@ export async function requestPackageCancellation(params: {
 
   // מסתירים קיום חבילה של אחרים
   const pkg = await prisma.hoursPackage.findFirst({ where: { id: packageId, userId } });
-  if (!pkg) throw new PaymentFlowError("החבילה לא נמצאה", "NOT_FOUND");
+  if (!pkg) throw new PaymentFlowError("הכרטיסייה לא נמצאה", "NOT_FOUND");
   if (pkg.expiresAt.getTime() <= now.getTime() || pkg.minutesRemaining <= 0) {
-    throw new PaymentFlowError("ניתן להגיש בקשת ביטול רק לחבילה פעילה שנותרה בה יתרה", "INVALID");
+    throw new PaymentFlowError("ניתן להגיש בקשת ביטול רק לכרטיסייה פעילה שנותרה בה יתרה", "INVALID");
   }
   const approved = await prisma.packageCancellationRequest.count({ where: { packageId, status: "APPROVED" } });
-  if (approved > 0) throw new PaymentFlowError("בקשת הביטול לחבילה זו כבר אושרה", "CONFLICT");
+  if (approved > 0) throw new PaymentFlowError("בקשת הביטול לכרטיסייה זו כבר אושרה", "CONFLICT");
 
   try {
     const request = await prisma.packageCancellationRequest.create({ data: { packageId, userId, reason } });
     return { id: request.id, status: request.status, createdAt: request.createdAt };
   } catch (err) {
-    if (isUniqueViolation(err)) throw new PaymentFlowError("כבר קיימת בקשת ביטול פתוחה לחבילה זו", "CONFLICT");
+    if (isUniqueViolation(err)) throw new PaymentFlowError("כבר קיימת בקשת ביטול פתוחה לכרטיסייה זו", "CONFLICT");
     throw err;
   }
 }

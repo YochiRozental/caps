@@ -14,7 +14,7 @@ import { listCatalog } from "@/lib/payments/catalog-db";
 import { purchaseIdFromSearch, purchaseStatusHref } from "@/lib/payments/embedded-checkout";
 
 /**
- * יתרת שעות, רכישת חבילות והיסטוריית תשלומים. חלק מ"הכרטיס שלי". קיים רק כשזרימת התשלום פעילה (סביבת פיתוח);
+ * יתרת שעות, רכישת חבילות והיסטוריית תשלומים. "הכרטיסיות שלי". קיים רק כשזרימת התשלום פעילה (סביבת פיתוח);
  * בכל סביבה אחרת 404. הנתונים עצמם נטענים מהשרת ב-API ומוגבלים למשתמש המחובר.
  */
 // השער נקרא ממשתני סביבה בזמן ריצה, ולכן העמוד אסור שיוכן מראש בזמן build (אחרת ייקבע 404 לצמיתות)
@@ -61,7 +61,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="w-full">
-      <PageHeader eyebrow="האזור האישי" title="חבילות שעות ויתרה" subtitle="יתרת הדקות שלכם, רכישת חבילות והיסטוריית תשלומים" />
+      <PageHeader eyebrow="האזור האישי" title="הכרטיסיות שלי" subtitle="יתרת הדקות שלכם, רכישת כרטיסיות והיסטוריית תשלומים" />
       {needsAdult && <AdultDeclarationGate />}
       <HoursCenter returnedPurchaseId={returnedPurchaseId} canPurchase={user.status === "APPROVED" && user.role === "CLIENT" && !needsAdult} packages={packages} />
     </div>

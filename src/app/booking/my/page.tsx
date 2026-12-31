@@ -68,7 +68,7 @@ export default function MyAppointmentsPage() {
           parts.push(`${durationText(d.minutesRestored)} הוחזרו ליתרה.`);
         if (d.creditedMinutes)
           parts.push(
-            `${durationText(d.creditedMinutes)} הומרו לזיכוי תקף 30 יום (החבילה המקורית פגה).`,
+            `${durationText(d.creditedMinutes)} הומרו לזיכוי תקף 30 יום (הכרטיסייה המקורית פגה).`,
           );
         if (d.outcome === "CANCELLED_NO_REFUND")
           parts.push(

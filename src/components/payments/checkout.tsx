@@ -61,7 +61,7 @@ function noticeForOutcome(outcome: string): Notice | null {
     case "BALANCE_CHANGED_REFUNDED":
       return {
         tone: "error",
-        text: "יתרת החבילה השתנתה בזמן התשלום, ולכן ההזמנה לא אושרה והסכום ששולם הוחזר במלואו. לא נוכו דקות. יש להתחיל הזמנה חדשה.",
+        text: "יתרת הכרטיסייה השתנתה בזמן התשלום, ולכן ההזמנה לא אושרה והסכום ששולם הוחזר במלואו. לא נוכו דקות. יש להתחיל הזמנה חדשה.",
       };
     case "LATE_REFUND_FAILED":
     case "BALANCE_CHANGED_REFUND_FAILED":
@@ -363,8 +363,8 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
           <Alert tone="error">
             ההזמנה לא אושרה, והסכום ששולם (
             {shekel(details.payment!.refundedAgorot)}) הוחזר במלואו. אם שולמו גם
-            דקות מחבילה, הן לא נוכו. זה קורה כשההחזקה פגה לפני אימות התשלום, או
-            כשיתרת החבילה השתנתה בזמן התשלום.
+            דקות מכרטיסייה, הן לא נוכו. זה קורה כשההחזקה פגה לפני אימות התשלום, או
+            כשיתרת הכרטיסייה השתנתה בזמן התשלום.
           </Alert>
         ) : chargedNoRefund ? (
           <Alert tone="error">
@@ -534,7 +534,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
               <p className="text-sm text-stone-600">
                 היתרה שלכם מכסה את ההזמנה במלואה:{" "}
                 <strong>{durationText(plan.packageMinutes)}</strong> יינוכו
-                מהחבילה ללא תשלום בכסף.
+                מהכרטיסייה ללא תשלום בכסף.
               </p>
               <button
                 type="button"
@@ -579,7 +579,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
               <p className="text-sm text-stone-600">
                 היתרה שלכם ({durationText(plan.packageMinutes)}) לא מכסה את כל
                 ההזמנה. אפשר לשלם את ההפרש בכסף:
-                <strong> {shekel(plan.cashAgorot)}</strong>. הדקות מהחבילה
+                <strong> {shekel(plan.cashAgorot)}</strong>. הדקות מהכרטיסייה
                 יינוכו רק אחרי שהתשלום יאומת.
               </p>
               <button
@@ -643,7 +643,7 @@ export function Checkout({ appointmentId }: { appointmentId: string }) {
                 href="/profile/hours"
                 className="block text-center text-sm text-brand-700 hover:underline"
               >
-                רכישת חבילת שעות במחיר משתלם יותר
+                רכישת כרטיסיית שעות במחיר משתלם יותר
               </Link>
             </>
           )}
