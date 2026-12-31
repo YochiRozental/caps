@@ -452,7 +452,7 @@ export function ManualRefundsPanel({ version, onChanged, tell }: { version: numb
         {rows.length === 0 ? (
           <EmptyState icon="list">אין החזרים ממתינים.</EmptyState>
         ) : (
-          <div className="card overflow-x-auto mt-3">
+          <div className="card relative overflow-x-auto mt-3">
             <table className="table-base">
               <thead><tr><th scope="col">נדרש</th><th scope="col">לקוח</th><th scope="col">סכום החזר</th><th scope="col">העסקה המקורית</th><th scope="col">סיבה</th><th scope="col"><span className="sr-only">פעולות</span></th></tr></thead>
               <tbody>
