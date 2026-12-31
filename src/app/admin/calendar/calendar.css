@@ -1,0 +1,205 @@
+/*
+ * יומן החדרים (/admin/calendar) בלבד: העמוד מתאים לגובה המסך ורק טבלת השעות נגללת.
+ * כל הכללים תלויים ב-.cal-page, ולכן אין להם השפעה על עמודים אחרים (גם כשהקובץ נשאר טעון אחרי ניווט).
+ * הגבהים הם מינימום ולא קבועים: במסך נמוך או בטקסט מוגדל מאוד העמוד נגלל כרגיל, ושום תוכן לא נחתך.
+ */
+
+/* שרשרת הגובה: body -> מעטפת -> main -> העמוד */
+body:has(.cal-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+body:has(.cal-page) > div:has(> [data-a11y-sidebar]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 0;
+}
+body:has(.cal-page) [data-a11y-sidebar] + div {
+  flex: 1 0 auto;
+}
+body:has(.cal-page) #main-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  padding-block: 0.75rem;
+}
+.cal-page,
+.cal-grid {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+@media (min-width: 768px) {
+  /* באנר צור קשר והפוטר הכלליים מוסתרים בעמוד זה בלבד, אחרת העמוד כולו נגלל */
+  body:has(.cal-page) :is(#contact, footer) {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  body:has(.cal-page) > div:has(> [data-a11y-sidebar]) {
+    flex-direction: row;
+  }
+  body:has(.cal-page) [data-a11y-sidebar] + div {
+    flex: 1 1 0%;
+  }
+  /* התפריט לא קובע את גובה העמוד: הוא בגובה המסך, ואם אין בו מקום - הוא נגלל בתוך עצמו */
+  body:has(.cal-page) [data-a11y-sidebar] {
+    height: auto;
+    max-height: 100dvh;
+    align-self: stretch;
+    contain: size;
+  }
+}
+
+/* פריסה: בעמודה אחת כשצר (לוח השנה מעל הטבלה), שתי עמודות כשיש מקום. יחידות em מגיבות גם להגדלת טקסט */
+.cal-page {
+  container-type: inline-size;
+}
+.cal-grid {
+  gap: 0.75rem;
+}
+.cal-side {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.cal-card {
+  display: flex;
+  flex-direction: column;
+}
+.cal-scroll-wrap {
+  position: relative;
+  height: 70dvh;
+  min-height: 18rem;
+}
+@container (min-width: 36rem) {
+  .cal-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 26%, 17rem);
+  }
+  .cal-side {
+    order: 0;
+    align-self: start;
+  }
+  .cal-card {
+    max-height: 100dvh;
+  }
+  .cal-scroll-wrap {
+    height: auto;
+    flex: 1 1 0;
+    min-height: 16rem;
+  }
+}
+
+/* טבלת השעות: הגלילה היחידה, עם פס גלילה ברור */
+.cal-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overflow-y: scroll;
+  scroll-padding-top: 5rem;
+  scrollbar-width: auto;
+  scrollbar-color: var(--color-bronze-400) var(--color-cream-200);
+}
+
+/* שעות הפעילות בשורה אחת במקום רשימה אנכית */
+.cal-hours ul {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  row-gap: 0.25rem;
+}
+.cal-hours ul > li {
+  margin: 0;
+}
+
+/* לוח שנה מכווץ. בהגדלת טקסט כללי הנגישות (a11y.css) גוברים */
+.cal-side .select-none > div:first-child,
+.cal-side .select-none > div:nth-child(2) {
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+.cal-side .select-none button {
+  height: 2rem;
+}
+.cal-side .select-none button[data-iso] {
+  width: 2rem;
+}
+.cal-side .select-none .grid {
+  row-gap: 0.125rem;
+}
+
+/* מסך נמוך (מחשב נייד): צמצום נוסף בלוח, במקרא ובתפריט */
+@media (min-width: 768px) and (max-height: 820px) {
+  .cal-side .select-none button {
+    height: 1.75rem;
+  }
+  .cal-side .select-none button[data-iso] {
+    width: 1.75rem;
+  }
+  body:has(.cal-page) [data-a11y-sidebar] nav {
+    padding-block: 0.5rem;
+    gap: 0;
+  }
+  body:has(.cal-page) [data-a11y-sidebar] nav :is(a, button) {
+    padding-block: 0.375rem;
+  }
+}
+
+/* כפתור הנגישות הצף (פינה שמאלית תחתונה) לא יכסה את הלוח והמקרא */
+@media (min-width: 768px) {
+  body:has(.cal-page) #main-content {
+    padding-inline-end: 4.5rem;
+  }
+}
+
+/* מסך נמוך מאוד (כ-650px): המקרא ורשימת החדרים בצפיפות גבוהה יותר */
+@media (min-width: 768px) and (max-height: 700px) {
+  body:has(.cal-page) #main-content {
+    padding-block: 0.5rem;
+  }
+  .cal-side {
+    gap: 0.375rem;
+  }
+  .cal-side .select-none button {
+    height: 1.625rem;
+  }
+  .cal-side .select-none button[data-iso] {
+    width: 1.625rem;
+  }
+  .cal-side .cal-info {
+    padding-block: 0.375rem;
+  }
+  .cal-side .cal-info p {
+    margin-bottom: 0.25rem;
+  }
+  .cal-side .cal-info ul {
+    row-gap: 0.125rem;
+  }
+  .cal-side .cal-info li {
+    margin-block: 0 0.125rem;
+  }
+  .cal-side .cal-info .badge {
+    padding-block: 0;
+  }
+}
+
+/* שורות הטבלה לעולם לא נשברות, גם בטקסט מוגדל: כללי ה-flex-wrap של a11y.css היו מזיזים עמודות ממקומן.
+ * הטבלה נגללת לרוחב בתוך עצמה */
+html[data-a11y-text] #main-content .cal-scroll .flex.cal-row {
+  flex-wrap: nowrap;
+}
+html[data-a11y-text] #main-content .cal-scroll .cal-row > .flex-1 {
+  flex-basis: 0;
+  min-width: 5.5rem;
+}
+
+/* טבעת המיקוד בתוך האזור, כדי שלא תיחתך בשולי הכרטיס */
+.cal-scroll:focus-visible {
+  outline-offset: -3px;
+}
