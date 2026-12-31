@@ -335,14 +335,14 @@ export default function AdminCalendarPage() {
             <p className="text-base font-semibold text-stone-900 mb-3">
               חדרים
             </p>
-            <ul className="space-y-2">
+            <ul className="grid grid-cols-3 items-start gap-x-2 gap-y-2">
               {ROOM_KEYS.map((key) => (
                 <li
                   key={key}
                   className="flex items-center gap-2 text-sm text-stone-600"
                 >
                   <span
-                    className={`w-3 h-3 rounded ${ROOM_ACCENTS[key].dot}`}
+                    className={`w-3 h-3 shrink-0 rounded ${ROOM_ACCENTS[key].dot}`}
                   />
                   {ROOM_LABELS[key]}
                 </li>
