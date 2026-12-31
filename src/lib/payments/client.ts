@@ -168,7 +168,7 @@ export const PAYMENT_STATUS_TEXT: Record<string, { label: string; tone: "pending
 
 export const REFUND_REASON_TEXT: Record<string, string> = {
   late_payment_no_confirmation: "התשלום התקבל אחרי שההחזקה פגה",
-  balance_changed_during_payment: "יתרת החבילה השתנתה בזמן התשלום",
+  balance_changed_during_payment: "יתרת הכרטיסייה השתנתה בזמן התשלום",
   cancellation_24h_or_more: "ביטול הזמנה לפחות 24 שעות מראש",
   admin_approved_exception: "חריג שאושר על ידי מנהל",
 };
