@@ -308,7 +308,7 @@ export function SecureCheckoutModal(props: CheckoutModalProps) {
                   </p>
                   {waitingLong && (
                     <p className="text-sm text-bronze-700 bg-bronze-50 border border-bronze-200 rounded-xl px-4 py-3">
-                      האישור מתעכב. אם השלמתם את התשלום אפשר לסגור את החלונית: החבילה תופעל אוטומטית כשהאישור יתקבל.
+                      האישור מתעכב. אם השלמתם את התשלום אפשר לסגור את החלונית: הכרטיסייה תופעל אוטומטית כשהאישור יתקבל.
                     </p>
                   )}
                 </>

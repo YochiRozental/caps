@@ -14,6 +14,7 @@ import { A11Y_BOOT_SCRIPT } from "@/lib/a11y/boot-script";
 import { SITE_URL, SITE_NAME, SITE_TITLE, SITE_DESCRIPTION, isIndexableSite } from "@/lib/site";
 import { getShiftsProvider } from "@/lib/shifts/gate";
 import { getFinanceProvider } from "@/lib/finance/gate";
+import { getFlowProvider } from "@/lib/payments/flow";
 
 const assistant = Assistant({
   variable: "--font-assistant",
@@ -40,6 +41,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   const showShifts = getShiftsProvider() !== null;
   const showFinance = getFinanceProvider() !== null;
+  const showCards = getFlowProvider() !== null;
 
   return (
     <html
@@ -56,7 +58,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SkipLink />
         <Providers>
           <AnnouncementBar />
-          <Sidebar showShifts={showShifts} showFinance={showFinance}>
+          <Sidebar showShifts={showShifts} showFinance={showFinance} showCards={showCards}>
             <main id="main-content" tabIndex={-1} className="flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
               {children}
             </main>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
@@ -15,6 +15,8 @@ type NavItem = {
   active: boolean;
   /** מונה ליד הפריט. 0 או חסר = לא מוצג */
   badge?: number;
+  /** קו מפריד מעל הפריט: תחילת קבוצה בתפריט */
+  separated?: boolean;
 };
 
 /** מספר השיחות הממתינות לטיפול: נטען בכל מעבר עמוד, כל דקה, ומיד אחרי טיפול בשיחה */
@@ -77,6 +79,24 @@ function NavLink({
       )}
     </Link>
   );
+}
+
+/** קישורי הלקוח, עם קו מפריד עדין בין הקבוצות */
+function ClientNavLinks({
+  links,
+  collapsed,
+  onNavigate,
+}: {
+  links: NavItem[];
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  return links.map((l) => (
+    <Fragment key={l.href}>
+      {l.separated && <div aria-hidden="true" data-nav-separator="" className="mx-3.5 my-1.5 shrink-0 border-t border-cream-200" />}
+      <NavLink link={l} collapsed={collapsed} onNavigate={onNavigate} />
+    </Fragment>
+  ));
 }
 
 function AdminNavGroup({
@@ -234,8 +254,10 @@ export function Sidebar({
   children,
   showShifts = false,
   showFinance = false,
+  showCards = false,
 }: {
   children: ReactNode;
+  showCards?: boolean;
   showShifts?: boolean;
   showFinance?: boolean;
 }) {
@@ -382,24 +404,41 @@ export function Sidebar({
         label: "הזמנת קליניקה",
         icon: "calendar",
         active: pathname === "/booking",
+        separated: true,
       },
     );
 
     if (isAuthenticated) {
-      links.push(
-        {
-          href: "/booking/my",
-          label: "לוחות הזמנים שלי",
-          icon: "calendarCheck",
-          active: pathname === "/booking/my",
-        },
-        {
-          href: "/profile",
-          label: "הכרטיס שלי",
-          icon: "user",
-          active: pathname === "/profile",
-        },
-      );
+      links.push({
+        href: "/booking/my",
+        label: "לוחות הזמנים שלי",
+        icon: "calendarCheck",
+        active: pathname === "/booking/my",
+      });
+      // אותם שערים של העמודים עצמם: בלי ספק תשלום / בלי משמרות העמוד אינו קיים
+      if (showCards) {
+        links.push({
+          href: "/profile/hours",
+          label: "הכרטיסיות שלי",
+          icon: "hourglass",
+          active: pathname === "/profile/hours",
+        });
+      }
+      if (showShifts) {
+        links.push({
+          href: "/profile/shifts",
+          label: "המשמרות שלי",
+          icon: "clock",
+          active: pathname === "/profile/shifts",
+        });
+      }
+      links.push({
+        href: "/profile",
+        label: "החשבון שלי",
+        icon: "user",
+        active: pathname === "/profile" || pathname === "/profile/ivr-pin",
+        separated: true,
+      });
     }
 
     links.push({
@@ -407,6 +446,8 @@ export function Sidebar({
       label: "צור קשר",
       icon: "phone",
       active: false, // הפריט הפעיל נקבע לפי העמוד בלבד, לא לפי גלילה
+      // למחובר "צור קשר" צמוד ל"החשבון שלי"; לאורח הוא קבוצה בפני עצמו
+      separated: !isAuthenticated,
     });
   }
 
@@ -489,14 +530,7 @@ export function Sidebar({
                 onNavigate={() => setDrawerOpen(false)}
               />
             ) : (
-              links.map((l) => (
-                <NavLink
-                  key={l.href}
-                  link={l}
-                  collapsed={false}
-                  onNavigate={() => setDrawerOpen(false)}
-                />
-              ))
+              <ClientNavLinks links={links} collapsed={false} onNavigate={() => setDrawerOpen(false)} />
             )}
           </nav>
           <div className="border-t border-cream-200/80 p-3">
@@ -562,9 +596,7 @@ export function Sidebar({
                 links={adminLinks}
               />
             ) : (
-              links.map((l) => (
-                <NavLink key={l.href} link={l} collapsed={collapsed} />
-              ))
+              <ClientNavLinks links={links} collapsed={collapsed} />
             )}
           </nav>
           <div className="border-t border-cream-200/80 p-3">

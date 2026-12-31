@@ -52,7 +52,7 @@ type Tab = "balance" | "buy" | "history";
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "balance", label: "היתרה שלי", icon: "clock" },
-  { id: "buy", label: "רכישת חבילה", icon: "card" },
+  { id: "buy", label: "רכישת כרטיסייה", icon: "card" },
   { id: "history", label: "היסטוריה", icon: "list" },
 ];
 
@@ -143,7 +143,7 @@ export function HoursCenter({
       {returnId && <PurchaseReturnPanel paymentId={returnId} onActivated={bump} onSettled={settleReturn} onBackToPurchase={backToPurchase} onDismiss={dismissReturn} />}
       {recovered && <Alert tone="success">{recovered}</Alert>}
       {/* שלוש לשוניות ברוחב שווה שתמיד נכנסות במסך (בלי גלילה אופקית). במסך צר מאוד האייקון מוסתר והטקסט מוקטן */}
-      <div role="tablist" aria-label="חבילות שעות" className="grid grid-cols-3 gap-1.5 sm:gap-2 sm:flex" onKeyDown={(e) => onTablistKeyDown(e, "hours", TABS.map((x) => x.id), tab, (id) => setTab(id as typeof tab))}>
+      <div role="tablist" aria-label="כרטיסיות שעות" className="grid grid-cols-3 gap-1.5 sm:gap-2 sm:flex" onKeyDown={(e) => onTablistKeyDown(e, "hours", TABS.map((x) => x.id), tab, (id) => setTab(id as typeof tab))}>
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -204,16 +204,16 @@ function BalanceTab({ onBuy }: { onBuy: () => void }) {
 
       {nothing ? (
         <EmptyState icon="clock">
-          אין לכם כרגע חבילה פעילה.
+          אין לכם כרגע כרטיסייה פעילה.
           <button type="button" onClick={onBuy} className="block mx-auto mt-3 btn btn-primary btn-sm">
-            לרכישת חבילה
+            לרכישת כרטיסייה
           </button>
         </EmptyState>
       ) : (
         <>
           {view.packages.length > 0 && (
             <section>
-              <SectionTitle hint="ניצול לפי תוקף: החבילה שפוקעת ראשונה מנוצלת ראשונה">חבילות פעילות</SectionTitle>
+              <SectionTitle hint="ניצול לפי תוקף: הכרטיסייה שפוקעת ראשונה מנוצלת ראשונה">כרטיסיות פעילות</SectionTitle>
               <ul className="grid gap-4 sm:grid-cols-2">
                 {view.packages.map((p) => (
                   <PackageCard key={p.id} pkg={p} onCancel={() => setCancelFor(p)} />
@@ -223,7 +223,7 @@ function BalanceTab({ onBuy }: { onBuy: () => void }) {
           )}
           {view.credits.length > 0 && (
             <section>
-              <SectionTitle hint="זיכויים מהחזרת דקות מחבילה שפג תוקפה. תקפים 30 יום, ומנוצלים לפני תשלום רגיל">זיכויים</SectionTitle>
+              <SectionTitle hint="זיכויים מהחזרת דקות מכרטיסייה שפג תוקפה. תקפים 30 יום, ומנוצלים לפני תשלום רגיל">זיכויים</SectionTitle>
               <ul className="grid gap-4 sm:grid-cols-2">
                 {view.credits.map((c) => (
                   <li key={c.id} className="card p-5" data-testid="credit">
@@ -241,11 +241,11 @@ function BalanceTab({ onBuy }: { onBuy: () => void }) {
 
       {view.exhaustedPackages.length > 0 && (
         <details className="card p-5">
-          <summary className="cursor-pointer text-sm font-semibold text-stone-700">חבילות שנוצלו במלואן ({view.exhaustedPackages.length})</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-stone-700">כרטיסיות שנוצלו במלואן ({view.exhaustedPackages.length})</summary>
           <ul className="mt-3 space-y-2 text-sm text-stone-600">
             {view.exhaustedPackages.map((p) => (
               <li key={p.id}>
-                חבילת {p.hours} שעות{p.workshop ? " (חדר סדנאות)" : ""} · נרכשה {dateText(p.purchasedAt)}
+                כרטיסיית {p.hours} שעות{p.workshop ? " (חדר סדנאות)" : ""} · נרכשה {dateText(p.purchasedAt)}
               </li>
             ))}
           </ul>
@@ -259,7 +259,7 @@ function BalanceTab({ onBuy }: { onBuy: () => void }) {
           <ul className="mt-3 space-y-2 text-sm text-stone-600">
             {view.expiredPackages.map((p) => (
               <li key={p.id}>
-                חבילת {p.hours} שעות{p.workshop ? " (חדר סדנאות)" : ""} · פגה ב-{dateText(p.expiresAt)} · נותרו {durationText(p.minutesRemaining)} שלא נוצלו
+                כרטיסיית {p.hours} שעות{p.workshop ? " (חדר סדנאות)" : ""} · פגה ב-{dateText(p.expiresAt)} · נותרו {durationText(p.minutesRemaining)} שלא נוצלו
               </li>
             ))}
             {view.expiredCredits.map((c) => (
@@ -277,7 +277,7 @@ function BalanceTab({ onBuy }: { onBuy: () => void }) {
           onClose={() => setCancelFor(null)}
           onSent={() => {
             setCancelFor(null);
-            setSuccess("בקשת הביטול נשלחה וממתינה לבדיקת מנהל. החבילה נשארת פעילה עד להחלטה.");
+            setSuccess("בקשת הביטול נשלחה וממתינה לבדיקת מנהל. הכרטיסייה נשארת פעילה עד להחלטה.");
             void load();
           }}
         />
@@ -295,7 +295,7 @@ function PackageCard({ pkg, onCancel }: { pkg: PackageView; onCancel: () => void
     <li className="card p-5 space-y-3" data-testid="package">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-lg font-semibold text-stone-900">חבילת {pkg.hours} שעות{pkg.workshop ? " · חדר סדנאות" : ""}</p>
+          <p className="text-lg font-semibold text-stone-900">כרטיסיית {pkg.hours} שעות{pkg.workshop ? " · חדר סדנאות" : ""}</p>
           <p className="text-xs text-stone-400 mt-0.5">שולם {shekel(pkg.pricePaidAgorot)}</p>
         </div>
         <p className="text-2xl font-bold text-brand-700 tabular-nums text-left">{durationText(pkg.minutesRemaining)}</p>
@@ -314,7 +314,7 @@ function PackageCard({ pkg, onCancel }: { pkg: PackageView; onCancel: () => void
       {req && <span className={`badge ${REQUEST_TEXT[req.status].cls}`}>{REQUEST_TEXT[req.status].label}</span>}
       {canRequest && (
         <button type="button" className="btn btn-secondary btn-sm" onClick={onCancel}>
-          בקשת ביטול חבילה
+          בקשת ביטול כרטיסייה
         </button>
       )}
     </li>
@@ -339,11 +339,11 @@ function CancelRequestDialog({ pkg, onClose, onSent }: { pkg: PackageView; onClo
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 p-4" role="presentation">
       <div role="dialog" aria-modal="true" aria-labelledby="cancel-dialog-title" className="card w-full max-w-md p-6 space-y-4 max-h-[90vh] overflow-y-auto">
         <h2 id="cancel-dialog-title" className="text-xl font-semibold text-stone-900">
-          בקשת ביטול חבילת {pkg.hours} שעות
+          בקשת ביטול כרטיסיית {pkg.hours} שעות
         </h2>
         <p className="text-sm text-stone-600">
-          הבקשה <strong>אינה מבטלת את החבילה ואינה מבצעת החזר אוטומטי</strong>. היא תיבדק על ידי מנהל בהתאם למדיניות ולדין, ועד להחלטה
-          החבילה נשארת פעילה וניתנת לשימוש.
+          הבקשה <strong>אינה מבטלת את הכרטיסייה ואינה מבצעת החזר אוטומטי</strong>. היא תיבדק על ידי מנהל בהתאם למדיניות ולדין, ועד להחלטה
+          הכרטיסייה נשארת פעילה וניתנת לשימוש.
         </p>
         <div>
           <label htmlFor="cancel-reason" className="field-label">
@@ -400,8 +400,8 @@ function savePurchase(p: StoredPurchase | null) {
 const RESOLUTION_MESSAGE: Record<Exclude<PurchaseResolution, "activated" | "pending">, PurchaseMessage> = {
   failed: { tone: "error", text: "התשלום נכשל ולא בוצע חיוב. לא נוספה יתרה. אפשר לנסות שוב." },
   cancelled: { tone: "warn", text: "התשלום בוטל ולא בוצע חיוב. לא נוספה יתרה." },
-  mismatch: { tone: "error", text: "סכום התשלום אינו תואם לחבילה ולכן היא לא הופעלה. אנא צרו קשר." },
-  review: { tone: "warn", text: "התשלום דורש בדיקה של ההנהלה, ולכן החבילה לא הופעלה אוטומטית. ההנהלה קיבלה הודעה ותיצור קשר. אין צורך לשלם שוב." },
+  mismatch: { tone: "error", text: "סכום התשלום אינו תואם לכרטיסייה ולכן היא לא הופעלה. אנא צרו קשר." },
+  review: { tone: "warn", text: "התשלום דורש בדיקה של ההנהלה, ולכן הכרטיסייה לא הופעלה אוטומטית. ההנהלה קיבלה הודעה ותיצור קשר. אין צורך לשלם שוב." },
 };
 
 /** הרכישה הפתוחה כפי שהשרת מחזיר (GET /api/payments/packages/open) */
@@ -501,7 +501,7 @@ function BuyTab({
         closeModal();
         if (resolution === "activated") {
           // הצלחה מוצגת רק אחרי שהשרת אישר שהחבילה הופעלה
-          setMessage({ tone: "success", text: `התשלום אושר והחבילה הופעלה: ${durationText((res.data.package?.hours ?? p.hours) * 60)} נוספו ליתרה שלכם.` });
+          setMessage({ tone: "success", text: `התשלום אושר והכרטיסייה הופעלה: ${durationText((res.data.package?.hours ?? p.hours) * 60)} נוספו ליתרה שלכם.` });
           onActivated();
         } else {
           setMessage(RESOLUTION_MESSAGE[resolution]);
@@ -929,11 +929,11 @@ function BuyTab({
           <SectionTitle
             hint={
               workshop
-                ? "כרטיסיית חדר סדנאות תקפה שנה מיום הרכישה, ומנוצלת רק להזמנות בחדר סדנאות (חבילה רגילה אינה מנוצלת בו)"
-                : "כל חבילה תקפה שנה מיום הרכישה, לכל החדרים מלבד חדר סדנאות, וניצולה לפי דקות"
+                ? "כרטיסיית חדר סדנאות תקפה שנה מיום הרכישה, ומנוצלת רק להזמנות בחדר סדנאות (כרטיסייה רגילה אינה מנוצלת בו)"
+                : "כל כרטיסייה תקפה שנה מיום הרכישה, לכל החדרים מלבד חדר סדנאות, וניצולה לפי דקות"
             }
           >
-            {workshop ? "חבילות שעות לחדר סדנאות" : "חבילות שעות"}
+            {workshop ? "כרטיסיות שעות לחדר סדנאות" : "כרטיסיות שעות"}
           </SectionTitle>
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {packages
@@ -1028,7 +1028,7 @@ function describe(e: HistoryEntry): { title: string; detail?: string; icon: Icon
   const where = e.roomName && e.startTime ? `${e.roomName} · ${dateTimeText(e.startTime)}` : undefined;
   switch (e.kind) {
     case "PACKAGE_PURCHASE":
-      return { title: e.amountAgorot === 0 ? `קבלת ${e.hours ?? ""} שעות במתנה` : `רכישת חבילת ${e.hours ?? ""} שעות`, icon: "card" };
+      return { title: e.amountAgorot === 0 ? `קבלת ${e.hours ?? ""} שעות במתנה` : `רכישת כרטיסיית ${e.hours ?? ""} שעות`, icon: "card" };
     case "BOOKING_PAYMENT":
       return {
         title: "תשלום על הזמנה",
@@ -1040,7 +1040,7 @@ function describe(e: HistoryEntry): { title: string; detail?: string; icon: Icon
     case "MINUTES_RESTORED":
       return {
         title: e.convertedToCredit
-          ? `החזרת ${durationText(e.minutes ?? 0)}: הומרו לזיכוי כי החבילה המקורית פגה`
+          ? `החזרת ${durationText(e.minutes ?? 0)}: הומרו לזיכוי כי הכרטיסייה המקורית פגה`
           : `החזרת ${durationText(e.minutes ?? 0)} ליתרה`,
         detail: where,
         icon: "arrowUp",
