@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MonthCalendar } from "@/components/month-calendar";
-import { PageHeader, ROOM_ACCENTS } from "@/components/ui";
+import { ROOM_ACCENTS } from "@/components/ui";
 import { ActivityBadge, DayHours } from "@/components/hours-summary";
 import { ROOM_KEYS, ROOM_LABELS } from "@/lib/rooms";
 import {
@@ -13,6 +13,7 @@ import {
 import { todayIsoDate } from "@/lib/slots";
 import { useDayHours } from "@/lib/use-day-hours";
 import type { RoomKey } from "@/generated/prisma/client";
+import "./calendar.css";
 
 type Appointment = {
   id: string;
@@ -112,15 +113,22 @@ export default function AdminCalendarPage() {
   const dayClosed = !!dayHours && dayHours.windows.length === 0;
 
   return (
-    <div>
-      <PageHeader
-        eyebrow="תצוגה יומית"
-        title="יומן החדרים"
-        subtitle="לחיצה על הזמנה ביומן מאפשרת לבטל אותה"
-      />
-      <div className="grid xl:grid-cols-[1fr_290px] gap-6 items-start">
-        <div className="card overflow-hidden order-2 xl:order-1">
-          <div className="px-5 py-4 border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
+    <div className="cal-page">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+        <div>
+          <p className="eyebrow">תצוגה יומית</p>
+          <h1 className="text-2xl font-bold text-stone-900 leading-tight">
+            יומן החדרים
+          </h1>
+        </div>
+        <p className="text-sm text-stone-500">
+          לחיצה על הזמנה ביומן מאפשרת לבטל אותה
+        </p>
+        <div className="hairline-bronze w-full mt-1" />
+      </div>
+      <div className="cal-grid">
+        <div className="cal-card card overflow-hidden">
+          <div className="px-4 py-2 border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
             <p className="text-lg font-semibold text-stone-900">
               {new Date(`${date}T00:00:00`).toLocaleDateString("he-IL", {
                 weekday: "long",
@@ -142,7 +150,7 @@ export default function AdminCalendarPage() {
           </div>
 
           {dayHours && (
-            <div className="px-5 py-3 border-b border-cream-200 bg-cream-50 flex flex-wrap items-center justify-between gap-3">
+            <div className="px-4 py-1.5 border-b border-cream-200 bg-cream-50 flex flex-wrap items-center justify-between gap-3">
               {dayClosed ? (
                 <p className="text-sm font-semibold text-red-700">
                   {dayHours.closed ? "יום סגור" : "אין פעילות ביום זה"}
@@ -150,7 +158,9 @@ export default function AdminCalendarPage() {
                   מוצגים בכל זאת.
                 </p>
               ) : (
-                <DayHours day={dayHours} />
+                <div className="cal-hours">
+                  <DayHours day={dayHours} />
+                </div>
               )}
               <label className="flex items-center gap-2 text-xs text-stone-600 cursor-pointer">
                 <input
@@ -163,117 +173,145 @@ export default function AdminCalendarPage() {
             </div>
           )}
 
-          <div className="overflow-x-auto">
-            <div className="flex min-w-[640px]">
-              <div className="w-16 shrink-0 border-l border-cream-100 bg-bronze-50/50">
-                <div className="h-12 border-b border-cream-200" />
-                <div className="relative" style={{ height: DAY_HEIGHT }}>
-                  {HOUR_MARKS.map((h) => (
+          <div className="cal-scroll-wrap">
+            <div
+              className="cal-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="טבלת השעות של היום, ניתנת לגלילה"
+            >
+              {/* שורת הכותרות נפרדת ודביקה: כל התאים בגובה הכותרת הארוכה ביותר, בלי חיתוך */}
+              <div className="min-w-min">
+                <div className="cal-row sticky top-0 z-30 flex border-b border-cream-200 bg-white">
+                  <div className="sticky right-0 z-10 w-16 shrink-0 border-l border-cream-100 bg-bronze-50" />
+                  {ROOM_KEYS.map((roomKey) => {
+                    const [name, ...details] = ROOM_LABELS[roomKey].split(" (");
+                    return (
+                      <div
+                        key={roomKey}
+                        className="flex-1 min-w-[5.5rem] min-h-12 border-l border-cream-100 last:border-l-0 px-1 py-1 flex flex-col items-center justify-center text-center leading-tight text-sm font-semibold text-stone-700"
+                      >
+                        <span>
+                          <span
+                            className={`inline-block me-1.5 w-2 h-2 rounded-full ${ROOM_ACCENTS[roomKey].dot}`}
+                          />
+                          {name}
+                        </span>
+                        {details.length > 0 && (
+                          <span className="text-[0.6875rem] font-normal text-stone-500">
+                            ({details.join(" (")}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="cal-row flex">
+                  <div className="sticky right-0 z-20 w-16 shrink-0 border-l border-cream-100 bg-bronze-50">
+                  <div className="relative my-3" style={{ height: DAY_HEIGHT }}>
+                    {HOUR_MARKS.map((h) => (
+                      <div
+                        key={h}
+                        className="absolute right-2 text-xs text-stone-400 tabular-nums -translate-y-1/2"
+                        style={{ top: topOf(h * 60) }}
+                      >
+                        {String(h).padStart(2, "0")}:00
+                      </div>
+                    ))}
+                  </div>
+                  </div>
+
+                  {ROOM_KEYS.map((roomKey) => (
                     <div
-                      key={h}
-                      className="absolute right-2 text-xs text-stone-400 tabular-nums -translate-y-1/2"
-                      style={{ top: topOf(h * 60) }}
+                      key={roomKey}
+                      className="flex-1 min-w-[5.5rem] border-l border-cream-100 last:border-l-0"
                     >
-                      {String(h).padStart(2, "0")}:00
+                    <div
+                      className={`relative my-3 ${dayHours ? CLOSED_BG : ""}`}
+                      style={{ height: DAY_HEIGHT }}
+                    >
+                      {dayHours?.windows.map((w, i) => (
+                        <div
+                          key={i}
+                          aria-hidden="true"
+                          className={`absolute w-full border-y ${OPEN_BAND[w.activity]}`}
+                          style={{
+                            top: topOf(w.startMinutes),
+                            height:
+                              (w.endMinutes - w.startMinutes) * PX_PER_MINUTE,
+                          }}
+                        />
+                      ))}
+                      {HOUR_MARKS.map((h) => (
+                        <div
+                          key={h}
+                          className="absolute w-full border-t border-black/5"
+                          style={{ top: topOf(h * 60) }}
+                        />
+                      ))}
+
+                      {timed
+                        .filter((t) => t.a.room.key === roomKey)
+                        .map(
+                          ({
+                            a,
+                            start,
+                            end,
+                            startMinutes,
+                            endMinutes,
+                            outside,
+                          }) => {
+                            const top = topOf(startMinutes);
+                            const height = Math.max(
+                              (endMinutes - startMinutes) * PX_PER_MINUTE,
+                              20,
+                            );
+
+                            return (
+                              <button
+                                key={a.id}
+                                onClick={() => handleCancel(a.id)}
+                                disabled={cancellingId === a.id}
+                                title={
+                                  outside
+                                    ? "מחוץ לשעות הפעילות · לחץ לביטול ההזמנה"
+                                    : "לחץ לביטול ההזמנה"
+                                }
+                                className={`absolute right-1.5 left-1.5 rounded-lg border text-right px-2 py-1 overflow-hidden shadow-sm transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-800 disabled:opacity-50 cursor-pointer ${ROOM_ACCENTS[roomKey].block} ${outside ? "border-dashed border-amber-500 ring-2 ring-amber-300" : ""}`}
+                                style={{ top, height }}
+                              >
+                                <p className="text-xs font-semibold truncate">
+                                  {a.user.name}
+                                </p>
+                                <p className="text-[11px] opacity-75 tabular-nums truncate">
+                                  <span dir="ltr">
+                                    {start.toLocaleTimeString("he-IL", {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                    {"–"}
+                                    {end.toLocaleTimeString("he-IL", {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                </p>
+                              </button>
+                            );
+                          },
+                        )}
+                    </div>
                     </div>
                   ))}
                 </div>
               </div>
-
-              {ROOM_KEYS.map((roomKey) => (
-                <div
-                  key={roomKey}
-                  className="flex-1 min-w-[140px] border-l border-cream-100 last:border-l-0"
-                >
-                  <div className="h-12 border-b border-cream-200 flex items-center justify-center gap-2 text-sm font-semibold text-stone-700">
-                    <span
-                      className={`w-2 h-2 rounded-full ${ROOM_ACCENTS[roomKey].dot}`}
-                    />
-                    {ROOM_LABELS[roomKey]}
-                  </div>
-                  <div
-                    className={`relative ${dayHours ? CLOSED_BG : ""}`}
-                    style={{ height: DAY_HEIGHT }}
-                  >
-                    {dayHours?.windows.map((w, i) => (
-                      <div
-                        key={i}
-                        aria-hidden="true"
-                        className={`absolute w-full border-y ${OPEN_BAND[w.activity]}`}
-                        style={{
-                          top: topOf(w.startMinutes),
-                          height:
-                            (w.endMinutes - w.startMinutes) * PX_PER_MINUTE,
-                        }}
-                      />
-                    ))}
-                    {HOUR_MARKS.map((h) => (
-                      <div
-                        key={h}
-                        className="absolute w-full border-t border-black/5"
-                        style={{ top: topOf(h * 60) }}
-                      />
-                    ))}
-
-                    {timed
-                      .filter((t) => t.a.room.key === roomKey)
-                      .map(
-                        ({
-                          a,
-                          start,
-                          end,
-                          startMinutes,
-                          endMinutes,
-                          outside,
-                        }) => {
-                          const top = topOf(startMinutes);
-                          const height = Math.max(
-                            (endMinutes - startMinutes) * PX_PER_MINUTE,
-                            20,
-                          );
-
-                          return (
-                            <button
-                              key={a.id}
-                              onClick={() => handleCancel(a.id)}
-                              disabled={cancellingId === a.id}
-                              title={
-                                outside
-                                  ? "מחוץ לשעות הפעילות · לחץ לביטול ההזמנה"
-                                  : "לחץ לביטול ההזמנה"
-                              }
-                              className={`absolute right-1.5 left-1.5 rounded-lg border text-right px-2 py-1 overflow-hidden shadow-sm transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-800 disabled:opacity-50 cursor-pointer ${ROOM_ACCENTS[roomKey].block} ${outside ? "border-dashed border-amber-500 ring-2 ring-amber-300" : ""}`}
-                              style={{ top, height }}
-                            >
-                              <p className="text-xs font-semibold truncate">
-                                {a.user.name}
-                              </p>
-                              <p className="text-[11px] opacity-75 tabular-nums truncate">
-                                <span dir="ltr">
-                                  {start.toLocaleTimeString("he-IL", {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  })}
-                                  {"–"}
-                                  {end.toLocaleTimeString("he-IL", {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  })}
-                                </span>
-                              </p>
-                            </button>
-                          );
-                        },
-                      )}
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         </div>
 
-        <div className="space-y-4 order-1 xl:order-2">
-          <div className="card p-4">
+        <div className="cal-side">
+          <div className="card p-3">
             <MonthCalendar
               value={date}
               onChange={setDate}
@@ -281,15 +319,15 @@ export default function AdminCalendarPage() {
               markedLabel="יש הזמנות"
               onMonthChange={loadMonth}
             />
-            <p className="text-xs text-stone-400 mt-3 text-center">
+            <p className="text-xs text-stone-400 mt-1 text-center">
               נקודה מתחת לתאריך מציינת יום עם הזמנות
             </p>
           </div>
-          <div className="card p-4">
-            <p className="text-base font-semibold text-stone-900 mb-3">
+          <div className="cal-info card px-3 py-2.5">
+            <p className="text-sm font-semibold text-stone-900 mb-1.5">
               מקרא שעות
             </p>
-            <ul className="space-y-2 text-sm text-stone-600">
+            <ul className="space-y-1 text-xs text-stone-600">
               <li className="flex items-center gap-2">
                 <ActivityBadge activity="GIRLS" /> שעות פתוחות למסלול בנות
               </li>
@@ -311,15 +349,15 @@ export default function AdminCalendarPage() {
               </li>
             </ul>
           </div>
-          <div className="card p-4">
-            <p className="text-base font-semibold text-stone-900 mb-3">
+          <div className="cal-info card px-3 py-2.5">
+            <p className="text-sm font-semibold text-stone-900 mb-1.5">
               חדרים
             </p>
-            <ul className="space-y-2">
+            <ul className="flex flex-wrap gap-x-3 gap-y-1">
               {ROOM_KEYS.map((key) => (
                 <li
                   key={key}
-                  className="flex items-center gap-2 text-sm text-stone-600"
+                  className="flex items-center gap-1.5 text-xs text-stone-600"
                 >
                   <span
                     className={`w-3 h-3 rounded ${ROOM_ACCENTS[key].dot}`}
