@@ -316,14 +316,13 @@ export default function AdminCalendarPage() {
               מקרא שעות
             </p>
             <ul className="space-y-2 text-sm text-stone-600">
-              <li className="flex items-center gap-2">
-                <ActivityBadge activity="GIRLS" /> שעות פתוחות למסלול בנות
-              </li>
-              <li className="flex items-center gap-2">
-                <ActivityBadge activity="BOYS" /> שעות פתוחות למסלול בנים
-              </li>
-              <li className="flex items-center gap-2">
-                <ActivityBadge activity="FAMILIES" /> שעות פתוחות לכל הלקוחות
+              <li>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ActivityBadge activity="GIRLS" />
+                  <ActivityBadge activity="BOYS" />
+                  <ActivityBadge activity="FAMILIES" />
+                </div>
+                <p className="mt-2">שעות פתוחות לפי מסלול</p>
               </li>
               <li className="flex items-center gap-2">
                 <span
@@ -333,7 +332,7 @@ export default function AdminCalendarPage() {
               </li>
               <li className="flex items-center gap-2">
                 <span className="w-5 h-5 rounded border border-dashed border-amber-500 ring-2 ring-amber-300" />{" "}
-                ההזמנה מחוץ לשעות הפעילות
+                הזמנה מחוץ לשעות הפעילות
               </li>
             </ul>
           </div>
